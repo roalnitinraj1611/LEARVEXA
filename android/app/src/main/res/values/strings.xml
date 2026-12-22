@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LEARVEXA</string>
+    <string name="device_admin_description">Used exclusively for optional Dedicated Focus Kiosk Lock mode when explicitly provisioned by the user.</string>
+</resources>

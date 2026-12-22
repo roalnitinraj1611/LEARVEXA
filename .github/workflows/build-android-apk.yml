@@ -1,0 +1,169 @@
+name: Build LEARVEXA Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Standalone Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK Platform 35 is installed
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build LEARVEXA web bundle
+        run: npm run build
+
+      - name: Create isolated Capacitor Android project
+        run: |
+          rm -rf capacitor-build
+          mkdir -p capacitor-build
+          cp -r dist capacitor-build/dist
+          cp capacitor.config.json capacitor-build/capacitor.config.json
+          cd capacitor-build
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android permissions & LEARVEXA icons
+        run: |
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from PIL import Image, ImageDraw
+
+          manifest_path = "capacitor-build/android/app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          tree = ET.parse(manifest_path)
+          root = tree.getroot()
+
+          existing_perms = {
+              el.get(android_ns + "name")
+              for el in root.findall("uses-permission")
+          }
+          for perm in [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.VIBRATE",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.WAKE_LOCK",
+          ]:
+              if perm not in existing_perms:
+                  el = ET.Element("uses-permission", {android_ns + "name": perm})
+                  root.insert(0, el)
+
+          existing_features = {
+              el.get(android_ns + "name")
+              for el in root.findall("uses-feature")
+          }
+          for feat in [
+              "android.hardware.camera",
+              "android.hardware.microphone",
+          ]:
+              if feat not in existing_features:
+                  el = ET.Element(
+                      "uses-feature",
+                      {android_ns + "name": feat, android_ns + "required": "false"},
+                  )
+                  root.insert(0, el)
+
+          tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+
+          # Generate launcher icons from public/pwa-512x512.png
+          icon_src_path = "public/pwa-512x512.png"
+          if os.path.exists(icon_src_path):
+              src = Image.open(icon_src_path).convert("RGBA")
+              res_dir = "capacitor-build/android/app/src/main/res"
+
+              mipmap_sizes = {
+                  "mipmap-mdpi": (48, 108),
+                  "mipmap-hdpi": (72, 162),
+                  "mipmap-xhdpi": (96, 216),
+                  "mipmap-xxhdpi": (144, 324),
+                  "mipmap-xxxhdpi": (192, 432),
+              }
+              for folder, (legacy_px, fg_px) in mipmap_sizes.items():
+                  out_dir = os.path.join(res_dir, folder)
+                  os.makedirs(out_dir, exist_ok=True)
+
+                  # Square legacy launcher icon
+                  sq = src.resize((legacy_px, legacy_px), Image.Resampling.LANCZOS)
+                  sq.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+
+                  # Circular round launcher icon
+                  mask = Image.new("L", (legacy_px, legacy_px), 0)
+                  draw = ImageDraw.Draw(mask)
+                  draw.ellipse((0, 0, legacy_px - 1, legacy_px - 1), fill=255)
+                  rd = Image.new("RGBA", (legacy_px, legacy_px), (0, 0, 0, 0))
+                  rd.paste(sq, (0, 0), mask)
+                  rd.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+
+                  # Adaptive icon foreground (safe-zone 66%)
+                  inner_px = int(fg_px * 0.66)
+                  inner = src.resize((inner_px, inner_px), Image.Resampling.LANCZOS)
+                  fg = Image.new("RGBA", (fg_px, fg_px), (0, 0, 0, 0))
+                  offset = (fg_px - inner_px) // 2
+                  fg.paste(inner, (offset, offset), inner)
+                  fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+
+              values_dir = os.path.join(res_dir, "values")
+              os.makedirs(values_dir, exist_ok=True)
+              bg_xml = os.path.join(values_dir, "ic_launcher_background.xml")
+              with open(bg_xml, "w", encoding="utf-8") as f:
+                  f.write(
+                      '<?xml version="1.0" encoding="utf-8"?>\n'
+                      "<resources>\n"
+                      '    <color name="ic_launcher_background">#050810</color>\n'
+                      "</resources>\n"
+                  )
+          PY
+
+      - name: Compile Android Debug APK
+        working-directory: capacitor-build/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Stage APK for download
+        run: |
+          mkdir -p apk-output
+          cp capacitor-build/android/app/build/outputs/apk/debug/app-debug.apk apk-output/LEARVEXA-Android.apk
+          ls -lh apk-output/LEARVEXA-Android.apk
+
+      - name: Upload LEARVEXA APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEARVEXA-Android-APK
+          path: apk-output/LEARVEXA-Android.apk
+          retention-days: 30

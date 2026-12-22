@@ -1,0 +1,530 @@
+import {
+  AlarmAlertMode,
+  AlarmRingtoneCategory,
+  AlarmSoundId,
+  AlarmVibrationMode,
+} from './types';
+import { getCustomRingtoneBlob } from './storage';
+
+export const VIBRATION_PATTERN_SPECS: Record<
+  AlarmVibrationMode,
+  { label: string; pattern: number[]; repeatMs: number; description: string }
+> = {
+  strong: {
+    label: 'Strong Vibration',
+    pattern: [900, 140, 900, 140, 1100],
+    repeatMs: 3250,
+    description: 'High-duty wake bursts designed for heavy sleepers.',
+  },
+  continuous: {
+    label: 'Continuous Vibration',
+    pattern: [1500, 80, 1500, 80],
+    repeatMs: 3180,
+    description: 'Sustained near-continuous motor drive until dismissed.',
+  },
+  pulse: {
+    label: 'Pulse Vibration',
+    pattern: [420, 180, 420, 180, 700, 220],
+    repeatMs: 2200,
+    description: 'Sharp rhythmic escalating alarm pulse cadence.',
+  },
+};
+
+export interface RingtoneCatalogItem {
+  id: AlarmSoundId;
+  name: string;
+  category: AlarmRingtoneCategory;
+  categoryLabel: string;
+  loudnessLabel: 'Very Loud' | 'Loud' | 'Balanced';
+  description: string;
+}
+
+export const ALARM_RINGTONE_CATALOG: RingtoneCatalogItem[] = [
+  {
+    id: 'classic_twin_bell',
+    name: 'Classic Twin Bell',
+    category: 'traditional',
+    categoryLabel: 'Traditional Alarm',
+    loudnessLabel: 'Very Loud',
+    description: 'Rapid metallic hammer strike between dual brass bells.',
+  },
+  {
+    id: 'mechanical_ring',
+    name: 'Mechanical Brass Ring',
+    category: 'traditional',
+    categoryLabel: 'Traditional Alarm',
+    loudnessLabel: 'Loud',
+    description: 'Vintage wind-up clock resonance with crisp upper harmonics.',
+  },
+  {
+    id: 'urgent_beacon',
+    name: 'Digital Siren Beacon',
+    category: 'digital',
+    categoryLabel: 'Digital Alarm',
+    loudnessLabel: 'Very Loud',
+    description: 'High-penetration dual-tone digital siren for heavy sleepers.',
+  },
+  {
+    id: 'emerald_pulse',
+    name: 'Emerald Digital Pulse',
+    category: 'digital',
+    categoryLabel: 'Digital Alarm',
+    loudnessLabel: 'Loud',
+    description: 'Crisp repeating 4-beat digital watch chime.',
+  },
+  {
+    id: 'sharp_quartz_beep',
+    name: 'Sharp Quartz Beep',
+    category: 'digital',
+    categoryLabel: 'Digital Alarm',
+    loudnessLabel: 'Very Loud',
+    description: 'Classic rapid quadruple-beep bedside digital clock pattern.',
+  },
+  {
+    id: 'temple_bronze_bell',
+    name: 'Temple Bronze Bell',
+    category: 'bell',
+    categoryLabel: 'Bell',
+    loudnessLabel: 'Loud',
+    description: 'Rich, bright strike bell with strong penetrating sustain.',
+  },
+  {
+    id: 'deep_chime',
+    name: 'Resonant Morning Bell',
+    category: 'bell',
+    categoryLabel: 'Bell',
+    loudnessLabel: 'Balanced',
+    description: 'Clear harmonic bell chord with warm overtones.',
+  },
+  {
+    id: 'hyper_synth_alarm',
+    name: 'Hyper Synth Arpeggio',
+    category: 'electronic',
+    categoryLabel: 'Electronic',
+    loudnessLabel: 'Very Loud',
+    description: 'Rising high-energy electronic synth sequence.',
+  },
+  {
+    id: 'cyber_siren_pro',
+    name: 'Electronic Pulse Pro',
+    category: 'electronic',
+    categoryLabel: 'Electronic',
+    loudnessLabel: 'Very Loud',
+    description: 'Alternating square-wave electro alarm cadence.',
+  },
+  {
+    id: 'dawn_birdsong_chime',
+    name: 'Dawn Birdsong Chime',
+    category: 'nature',
+    categoryLabel: 'Nature-Inspired',
+    loudnessLabel: 'Balanced',
+    description: 'Bright morning warble paired with gentle wake chimes.',
+  },
+  {
+    id: 'mountain_stream_rise',
+    name: 'Morning Cascade Rise',
+    category: 'nature',
+    categoryLabel: 'Nature-Inspired',
+    loudnessLabel: 'Balanced',
+    description: 'Ascending acoustic nature intervals designed for calm focus.',
+  },
+];
+
+export function getRingtoneInfo(soundId: AlarmSoundId, customName?: string): RingtoneCatalogItem {
+  if (soundId === 'custom_audio') {
+    return {
+      id: 'custom_audio',
+      name: customName || 'Custom Local Audio',
+      category: 'custom',
+      categoryLabel: 'Custom Ringtone',
+      loudnessLabel: 'Loud',
+      description: 'User-selected audio file stored locally on your device.',
+    };
+  }
+  return (
+    ALARM_RINGTONE_CATALOG.find((item) => item.id === soundId) ||
+    ALARM_RINGTONE_CATALOG[2]
+  );
+}
+
+interface PlaybackOptions {
+  soundId: AlarmSoundId;
+  volumePercent?: number;
+  highVolumeBoost?: boolean;
+  gradualVolume?: boolean;
+  vibration?: boolean;
+  vibrationMode?: AlarmVibrationMode;
+  alertMode?: AlarmAlertMode;
+  customRingtoneId?: string;
+  loop?: boolean;
+}
+
+class SmartAlarmAudioEngine {
+  private ctx: AudioContext | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private masterGain: GainNode | null = null;
+  private loopTimer: number | null = null;
+  private vibrationTimer: number | null = null;
+  private vibrationPreviewStopTimer: number | null = null;
+  private customAudioEl: HTMLAudioElement | null = null;
+  private customObjectUrl: string | null = null;
+  private previewStopTimer: number | null = null;
+  private activeNodes: AudioNode[] = [];
+
+  private ensureGraph(): { ctx: AudioContext; destination: AudioNode; masterGain: GainNode } {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this.ctx = new AudioCtx();
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return {
+      ctx: this.ctx,
+      destination: this.masterGain!,
+      masterGain: this.masterGain!,
+    };
+  }
+
+  private computeTargetGain(volumePercent = 90, highVolumeBoost = true): number {
+    const normalized = Math.max(0.08, Math.min(1, volumePercent / 100));
+    const boostMultiplier = highVolumeBoost ? 1.45 : 0.85;
+    return Math.min(1.5, normalized * boostMultiplier);
+  }
+
+  private scheduleSynthBurst(soundId: AlarmSoundId, dest: AudioNode, ctx: AudioContext): number {
+    const now = ctx.currentTime;
+
+    const triggerTone = (
+      freq: number,
+      startOffset: number,
+      dur: number,
+      type: OscillatorType,
+      level = 0.55,
+      freqEnd?: number
+    ) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      if (freqEnd) {
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + startOffset + dur);
+      }
+      g.gain.setValueAtTime(0.001, now + startOffset);
+      g.gain.linearRampToValueAtTime(level, now + startOffset + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + dur + 0.02);
+      this.activeNodes.push(osc, g);
+    };
+
+    switch (soundId) {
+      case 'classic_twin_bell': {
+        for (let i = 0; i < 14; i++) {
+          const t = i * 0.065;
+          triggerTone(i % 2 === 0 ? 1960 : 2120, t, 0.055, 'triangle', 0.65);
+          triggerTone(i % 2 === 0 ? 2940 : 3180, t, 0.045, 'sine', 0.35);
+        }
+        return 1150;
+      }
+      case 'mechanical_ring': {
+        for (let i = 0; i < 10; i++) {
+          const t = i * 0.08;
+          triggerTone(1480, t, 0.07, 'square', 0.35);
+          triggerTone(2220, t, 0.06, 'triangle', 0.45);
+        }
+        return 1100;
+      }
+      case 'urgent_beacon': {
+        triggerTone(880, 0, 0.28, 'sawtooth', 0.62, 1180);
+        triggerTone(1180, 0.3, 0.28, 'sawtooth', 0.62, 880);
+        triggerTone(960, 0.62, 0.26, 'square', 0.48, 1320);
+        return 1050;
+      }
+      case 'sharp_quartz_beep': {
+        [0, 0.14, 0.28, 0.42].forEach((offset) => {
+          triggerTone(2450, offset, 0.09, 'square', 0.55);
+          triggerTone(1225, offset, 0.09, 'triangle', 0.3);
+        });
+        return 1000;
+      }
+      case 'emerald_pulse': {
+        [0, 0.22, 0.44].forEach((offset, idx) => {
+          triggerTone(idx === 2 ? 988 : 740, offset, 0.16, 'triangle', 0.6);
+          triggerTone(idx === 2 ? 1480 : 1110, offset, 0.14, 'sine', 0.35);
+        });
+        return 1100;
+      }
+      case 'temple_bronze_bell': {
+        triggerTone(587, 0, 1.15, 'sine', 0.68);
+        triggerTone(1174, 0, 0.85, 'triangle', 0.42);
+        triggerTone(1760, 0, 0.55, 'sine', 0.25);
+        return 1350;
+      }
+      case 'deep_chime': {
+        triggerTone(528, 0, 0.9, 'sine', 0.62);
+        triggerTone(792, 0.18, 0.8, 'sine', 0.45);
+        triggerTone(1056, 0.36, 0.75, 'triangle', 0.3);
+        return 1300;
+      }
+      case 'hyper_synth_alarm': {
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((f, i) => {
+          triggerTone(f, i * 0.11, 0.12, 'sawtooth', 0.48);
+          triggerTone(f * 0.5, i * 0.11, 0.12, 'triangle', 0.4);
+        });
+        return 900;
+      }
+      case 'cyber_siren_pro': {
+        triggerTone(740, 0, 0.22, 'square', 0.52);
+        triggerTone(1108, 0.22, 0.22, 'square', 0.52);
+        triggerTone(880, 0.44, 0.22, 'sawtooth', 0.55);
+        triggerTone(1318, 0.66, 0.22, 'sawtooth', 0.55);
+        return 1000;
+      }
+      case 'dawn_birdsong_chime': {
+        triggerTone(1320, 0, 0.14, 'sine', 0.48, 1760);
+        triggerTone(1680, 0.18, 0.16, 'sine', 0.45, 2090);
+        triggerTone(1046, 0.42, 0.45, 'triangle', 0.42);
+        triggerTone(1568, 0.52, 0.42, 'sine', 0.35);
+        return 1300;
+      }
+      case 'mountain_stream_rise': {
+        const freqs = [440, 554.37, 659.25, 880];
+        freqs.forEach((f, idx) => {
+          triggerTone(f, idx * 0.18, 0.36, 'sine', 0.48);
+        });
+        return 1250;
+      }
+      default: {
+        triggerTone(880, 0, 0.35, 'triangle', 0.6);
+        return 1000;
+      }
+    }
+  }
+
+  public getVibrationPattern(mode: AlarmVibrationMode = 'strong'): number[] {
+    return VIBRATION_PATTERN_SPECS[mode]?.pattern ?? VIBRATION_PATTERN_SPECS.strong.pattern;
+  }
+
+  public triggerVibration(
+    patternOrMode: number[] | AlarmVibrationMode = 'strong'
+  ): boolean {
+    const pattern = Array.isArray(patternOrMode)
+      ? patternOrMode
+      : this.getVibrationPattern(patternOrMode);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        return navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore unsupported vibrate errors
+    }
+    return false;
+  }
+
+  public startVibrationLoop(
+    mode: AlarmVibrationMode = 'strong',
+    loop = true
+  ): boolean {
+    this.stopVibration();
+    const spec = VIBRATION_PATTERN_SPECS[mode] ?? VIBRATION_PATTERN_SPECS.strong;
+    const triggered = this.triggerVibration(spec.pattern);
+    if (loop) {
+      this.vibrationTimer = window.setInterval(() => {
+        this.triggerVibration(spec.pattern);
+      }, spec.repeatMs);
+    }
+    return triggered;
+  }
+
+  public testVibration(mode: AlarmVibrationMode = 'strong', durationMs = 2400): boolean {
+    this.stopVibration();
+    const spec = VIBRATION_PATTERN_SPECS[mode] ?? VIBRATION_PATTERN_SPECS.strong;
+    const ok = this.triggerVibration(spec.pattern);
+    this.vibrationPreviewStopTimer = window.setTimeout(() => {
+      this.stopVibration();
+    }, durationMs);
+    return ok;
+  }
+
+  public stopVibration(): void {
+    if (this.vibrationTimer !== null) {
+      clearInterval(this.vibrationTimer);
+      this.vibrationTimer = null;
+    }
+    if (this.vibrationPreviewStopTimer !== null) {
+      clearTimeout(this.vibrationPreviewStopTimer);
+      this.vibrationPreviewStopTimer = null;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  public async startPlayback(opts: PlaybackOptions): Promise<{
+    usingCustomAudio: boolean;
+    blockedByAutoplay: boolean;
+    vibrationTriggered: boolean;
+  }> {
+    this.stopAll();
+
+    const shouldLoop = opts.loop !== false;
+    const vibrationMode: AlarmVibrationMode = opts.vibrationMode ?? 'strong';
+    const alertMode: AlarmAlertMode = opts.alertMode ?? 'sound_vibration';
+    const enableVibration = alertMode === 'vibration_only' || opts.vibration !== false;
+
+    const vibrationTriggered = enableVibration
+      ? this.startVibrationLoop(vibrationMode, shouldLoop)
+      : false;
+
+    // Vibration Only mode intentionally skips audible ringtone playback
+    if (alertMode === 'vibration_only') {
+      if (!shouldLoop) {
+        this.previewStopTimer = window.setTimeout(() => {
+          this.stopVibration();
+        }, 2400);
+      }
+      return {
+        usingCustomAudio: false,
+        blockedByAutoplay: false,
+        vibrationTriggered,
+      };
+    }
+
+    const targetGain = this.computeTargetGain(opts.volumePercent, opts.highVolumeBoost);
+
+    if (opts.soundId === 'custom_audio' && opts.customRingtoneId) {
+      try {
+        const stored = await getCustomRingtoneBlob(opts.customRingtoneId);
+        if (stored && stored.data) {
+          const blob = new Blob([stored.data], { type: stored.mimeType || 'audio/mpeg' });
+          this.customObjectUrl = URL.createObjectURL(blob);
+          const el = new Audio(this.customObjectUrl);
+          el.loop = shouldLoop;
+          el.volume =
+            opts.gradualVolume && shouldLoop
+              ? 0.2
+              : Math.min(1, (opts.volumePercent ?? 90) / 100);
+          this.customAudioEl = el;
+          await el.play();
+
+          if (opts.gradualVolume && shouldLoop) {
+            const startTs = Date.now();
+            const targetVol = Math.min(1, (opts.volumePercent ?? 90) / 100);
+            this.loopTimer = window.setInterval(() => {
+              if (!this.customAudioEl) return;
+              const progress = Math.min(1, (Date.now() - startTs) / 15000);
+              this.customAudioEl.volume = Math.min(1, 0.2 + (targetVol - 0.2) * progress);
+            }, 1200);
+          }
+          return {
+            usingCustomAudio: true,
+            blockedByAutoplay: false,
+            vibrationTriggered,
+          };
+        }
+      } catch {
+        // Fall through cleanly to synthesized backup tone
+      }
+    }
+
+    try {
+      const { ctx, destination, masterGain } = this.ensureGraph();
+      const now = ctx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+
+      if (opts.gradualVolume && shouldLoop) {
+        masterGain.gain.setValueAtTime(Math.max(0.08, targetGain * 0.2), now);
+        masterGain.gain.linearRampToValueAtTime(targetGain, now + 15);
+      } else {
+        masterGain.gain.setValueAtTime(targetGain, now);
+      }
+
+      const effectiveSound: AlarmSoundId =
+        opts.soundId === 'custom_audio' ? 'urgent_beacon' : opts.soundId;
+
+      const intervalMs = this.scheduleSynthBurst(effectiveSound, destination, ctx);
+
+      if (shouldLoop) {
+        this.loopTimer = window.setInterval(() => {
+          if (!this.ctx || !this.masterGain) return;
+          this.scheduleSynthBurst(effectiveSound, this.masterGain, this.ctx);
+        }, intervalMs);
+      } else {
+        this.previewStopTimer = window.setTimeout(() => {
+          this.stopAll();
+        }, Math.max(1500, intervalMs + 250));
+      }
+
+      return {
+        usingCustomAudio: false,
+        blockedByAutoplay: false,
+        vibrationTriggered,
+      };
+    } catch {
+      return {
+        usingCustomAudio: false,
+        blockedByAutoplay: true,
+        vibrationTriggered,
+      };
+    }
+  }
+
+  public async preview(opts: Omit<PlaybackOptions, 'loop' | 'gradualVolume'>): Promise<void> {
+    await this.startPlayback({
+      ...opts,
+      gradualVolume: false,
+      loop: false,
+    });
+  }
+
+  public stopAll(): void {
+    if (this.loopTimer !== null) {
+      clearInterval(this.loopTimer);
+      this.loopTimer = null;
+    }
+    if (this.previewStopTimer !== null) {
+      clearTimeout(this.previewStopTimer);
+      this.previewStopTimer = null;
+    }
+    if (this.customAudioEl) {
+      this.customAudioEl.pause();
+      this.customAudioEl.src = '';
+      this.customAudioEl = null;
+    }
+    if (this.customObjectUrl) {
+      URL.revokeObjectURL(this.customObjectUrl);
+      this.customObjectUrl = null;
+    }
+    this.activeNodes.forEach((n) => {
+      try {
+        n.disconnect();
+      } catch {
+        // Ignore
+      }
+    });
+    this.activeNodes = [];
+    this.stopVibration();
+  }
+}
+
+export const alarmAudioEngine = new SmartAlarmAudioEngine();

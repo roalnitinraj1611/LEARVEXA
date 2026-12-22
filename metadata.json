@@ -1,0 +1,12 @@
+{
+  "name": "LEARVEXA",
+  "description": "LEARVEXA — Your All-in-One Student Solution. Smart AI-Powered Student Ecosystem for study management, PDF learning, smart alarms, attendance tracking, digital tools, exam preparation and wellness.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

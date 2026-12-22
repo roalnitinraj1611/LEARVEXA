@@ -1,0 +1,15 @@
+{
+  "appId": "com.learvexa.app",
+  "appName": "LEARVEXA",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#050810",
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

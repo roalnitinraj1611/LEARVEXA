@@ -1,0 +1,2498 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  LayoutDashboard,
+  Shield,
+  AlarmClock,
+  BookOpen,
+  Calendar,
+  BarChart3,
+  Settings,
+  UserCheck,
+  Calculator,
+  Briefcase,
+  HeartPulse,
+  ListChecks,
+  Menu,
+  X,
+  ChevronLeft,
+  Sun,
+  Moon,
+  CheckSquare,
+  ScanLine,
+  HelpCircle,
+  Heart,
+  Zap,
+  BellRing,
+} from 'lucide-react';
+import {
+  ActiveFocusState,
+  AlarmConfiguration,
+  AlarmHistory,
+  AppDatabaseState,
+  AttendanceSettings,
+  CalculationHistoryItem,
+  DashboardCardId,
+  DisciplineWeights,
+  ExamRecord,
+  FlashcardItem,
+  FocusModeType,
+  FocusSession,
+  HealthSubSectionId,
+  MockTestAttempt,
+  NavSection,
+  PDFDocumentRecord,
+  PDFProgress,
+  ScheduledFocusRule,
+  StudyNote,
+  Subject,
+  ThemeMode,
+  TimetableEntry,
+  UserProfile,
+} from './core/types';
+import {
+  createFocusSessionState,
+  evaluateDueScheduledAutoLock,
+  focusCompletionRingEngine,
+  formatAwayDuration,
+  getNextArmedAutoLock,
+  loadActiveFocusState,
+  markAutoLockKeyHandled,
+  pauseForAppSwitchState,
+  playFocusTransitionChime,
+  reconcileFocusState,
+  resumeFromAppSwitchState,
+  resumeFromEmergencyBreakState,
+  saveActiveFocusState,
+  startEmergencyBreakState,
+  togglePauseFocusState,
+} from './core/focusLockEngine';
+import { dispatchBrowserNotification } from './core/notificationEngine';
+import {
+  clearAllJobDocBlobs,
+  createInitialSampleState,
+  createInitialVitalProState,
+  getCurrentDayOfWeek,
+  getTodayDateStr,
+  loadDatabase,
+  saveDatabase,
+} from './core/storage';
+import { ErrorBoundary } from './core/ErrorBoundary';
+import {
+  classifyDurationCategory,
+  getDayOfWeekFromDateStr,
+} from './core/attendanceEngine';
+import { getEnabledMainModules } from './core/moduleControls';
+import { DashboardView } from './modules/dashboard/DashboardView';
+import { FocusLockView } from './modules/focus/FocusLockView';
+import { FocusLockOverlay } from './modules/focus/FocusLockOverlay';
+import { SmartAlarmView } from './modules/alarm/SmartAlarmView';
+import { PdfLibraryView } from './modules/pdf/PdfLibraryView';
+import { DocumentScannerView } from './modules/scanner/DocumentScannerView';
+import { TimetableView } from './modules/timetable/TimetableView';
+import { LibraryAttendanceView } from './modules/attendance/LibraryAttendanceView';
+import { CalculatorView } from './modules/calculator/CalculatorView';
+import { CalcSpeedMasterView } from './modules/calcspeed/CalcSpeedMasterView';
+import { AnalyticsView } from './modules/analytics/AnalyticsView';
+import { JobUtilityCenterView } from './modules/jobutility/JobUtilityCenterView';
+import { SettingsView } from './modules/settings/SettingsView';
+import { HealthHubView } from './modules/vitalpro/HealthHubView';
+import { StudyPlanMasterView } from './modules/studyplan/StudyPlanMasterView';
+import {
+  OfflineIndicator,
+  PWAInstallButton,
+  PWAUpdateBanner,
+} from './components/PWAControls';
+import {
+  NotificationBellControl,
+  NotificationToastBanner,
+} from './components/NotificationCenter';
+import { useSmartNotifications } from './core/useSmartNotifications';
+import {
+  FIRST_TIME_GUIDE_KEY,
+  FirstTimeGuideModal,
+} from './components/FirstTimeGuideModal';
+import {
+  LEARVEXA_BRAND,
+  LearvexaLogo,
+  LearvexaSplashScreen,
+} from './components/LearvexaBrand';
+
+type NavGroupId = 'overview' | 'daily' | 'practice' | 'library' | 'wellbeing';
+
+const NAV_GROUP_ORDER: Array<{ id: NavGroupId; label: string }> = [
+  { id: 'overview', label: '' },
+  { id: 'daily', label: 'Daily Study' },
+  { id: 'practice', label: 'Practice & Math' },
+  { id: 'library', label: 'Library & Tools' },
+  { id: 'wellbeing', label: 'Wellness & App' },
+];
+
+const MAIN_NAV_ITEMS: Array<{
+  id: NavSection;
+  label: string;
+  shortLabel: string;
+  group: NavGroupId;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'dashboard', label: 'Home', shortLabel: 'Home', group: 'overview', icon: LayoutDashboard },
+  { id: 'focus', label: 'Focus Lock', shortLabel: 'Focus', group: 'daily', icon: Shield },
+  { id: 'study-plan', label: 'Study Plan Master', shortLabel: 'Plan', group: 'daily', icon: ListChecks },
+  { id: 'attendance', label: 'Library Attendance', shortLabel: 'Attend', group: 'daily', icon: UserCheck },
+  { id: 'timetable', label: 'Timetable', shortLabel: 'Schedule', group: 'daily', icon: Calendar },
+  { id: 'alarm', label: 'Smart Alarm', shortLabel: 'Alarm', group: 'daily', icon: AlarmClock },
+  { id: 'calc-speed', label: 'Calc Speed Master', shortLabel: 'Speed Math', group: 'practice', icon: Zap },
+  { id: 'omr', label: 'OMR Sheet', shortLabel: 'OMR', group: 'practice', icon: CheckSquare },
+  { id: 'analytics', label: 'Study Analytics', shortLabel: 'Stats', group: 'practice', icon: BarChart3 },
+  { id: 'calculator', label: 'Calculator', shortLabel: 'Calc', group: 'practice', icon: Calculator },
+  { id: 'pdf', label: 'PDF Library', shortLabel: 'Library', group: 'library', icon: BookOpen },
+  { id: 'scanner', label: 'Document Scanner', shortLabel: 'Scanner', group: 'library', icon: ScanLine },
+  { id: 'job-utility', label: 'Job Utility Center', shortLabel: 'Job Tools', group: 'library', icon: Briefcase },
+  { id: 'health', label: 'Health', shortLabel: 'Health', group: 'wellbeing', icon: HeartPulse },
+  { id: 'settings', label: 'Settings', shortLabel: 'Settings', group: 'wellbeing', icon: Settings },
+];
+
+interface SnoozedAlarmEntry {
+  alarmId: string;
+  alarmLabel: string;
+  wakeAtMs: number;
+  snoozeMinutes: number;
+}
+
+const SNOOZE_STORAGE_KEY = 'vyroniq_snooze_queue_v1';
+const LAST_ALARM_CHECK_KEY = 'vyroniq_alarm_last_check_ms';
+
+export default function App() {
+  const [db, setDb] = useState<AppDatabaseState>(() => loadDatabase());
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [healthSubSection, setHealthSubSection] =
+    useState<HealthSubSectionId>('dashboard');
+  const [analyticsMode, setAnalyticsMode] = useState<
+    'discipline' | 'exam' | 'mock-test'
+  >('discipline');
+  const [examTrackerTab, setExamTrackerTab] = useState<'upcoming' | 'history'>('upcoming');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [showFirstTimeGuide, setShowFirstTimeGuide] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FIRST_TIME_GUIDE_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showSplash, setShowSplash] = useState(true);
+
+  // Persistent Active Focus Lock Session State (survives reload / app reopen)
+  const [activeFocus, setActiveFocus] = useState<ActiveFocusState | null>(() =>
+    loadActiveFocusState()
+  );
+  const [focusFullscreenOpen, setFocusFullscreenOpen] = useState<boolean>(() => {
+    const initial = loadActiveFocusState();
+    return Boolean(
+      initial &&
+        (initial.mode === 'Strict' ||
+          initial.mode === 'DedicatedKiosk' ||
+          initial.emergencyBreak?.active)
+    );
+  });
+  const [lastCompletedFocusReport, setLastCompletedFocusReport] =
+    useState<FocusSession | null>(null);
+  const [focusCompletionAlert, setFocusCompletionAlert] = useState<{
+    sessionId: string;
+    subjectName: string;
+    studyTarget: string;
+    actualMinutes: number;
+    mode: FocusModeType;
+    ringing: boolean;
+  } | null>(null);
+  const [focusAwayNotice, setFocusAwayNotice] = useState<string>('');
+  const activeFocusRef = useRef<ActiveFocusState | null>(activeFocus);
+  activeFocusRef.current = activeFocus;
+
+  useEffect(() => {
+    return () => {
+      focusCompletionRingEngine.stop();
+    };
+  }, []);
+
+  // Active Ringing Alarm & Snooze Queue State
+  const [ringingAlarm, setRingingAlarm] = useState<AlarmConfiguration | null>(null);
+  const [snoozedAlarms, setSnoozedAlarms] = useState<SnoozedAlarmEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(SNOOZE_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as SnoozedAlarmEntry[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
+
+  // Persist DB & Active Focus changes locally
+  useEffect(() => {
+    saveDatabase(db);
+  }, [db]);
+
+  useEffect(() => {
+    saveActiveFocusState(activeFocus);
+  }, [activeFocus]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SNOOZE_STORAGE_KEY, JSON.stringify(snoozedAlarms));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [snoozedAlarms]);
+
+  // Synchronize light/dark theme class on <html>
+  useEffect(() => {
+    const isDark = db.vitalPro.themeMode !== 'light';
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#050810' : '#F4F7FB');
+    }
+  }, [db.vitalPro.themeMode]);
+
+  const handleSetThemeMode = (themeMode: ThemeMode) => {
+    setDb((prev) => ({
+      ...prev,
+      vitalPro: {
+        ...prev.vitalPro,
+        themeMode,
+      },
+    }));
+  };
+
+  // Helper to update today's AnalyticsRecord when real activity occurs
+  const recordDailyDelta = (
+    prev: AppDatabaseState,
+    delta: {
+      studyMinutes?: number;
+      completedSessions?: number;
+      interruptedSessions?: number;
+      pdfPagesRead?: number;
+      alarmsCompleted?: number;
+    }
+  ): AppDatabaseState['analyticsRecords'] => {
+    const today = getTodayDateStr();
+    const list = [...prev.analyticsRecords];
+    const idx = list.findIndex((r) => r.date === today);
+    if (idx >= 0) {
+      const existing = list[idx];
+      list[idx] = {
+        ...existing,
+        studyMinutes: existing.studyMinutes + (delta.studyMinutes || 0),
+        completedSessions:
+          existing.completedSessions + (delta.completedSessions || 0),
+        interruptedSessions:
+          existing.interruptedSessions + (delta.interruptedSessions || 0),
+        pdfPagesRead: existing.pdfPagesRead + (delta.pdfPagesRead || 0),
+        alarmsCompleted: existing.alarmsCompleted + (delta.alarmsCompleted || 0),
+        isSampleData: false,
+      };
+    } else {
+      list.push({
+        date: today,
+        studyMinutes: delta.studyMinutes || 0,
+        completedSessions: delta.completedSessions || 0,
+        interruptedSessions: delta.interruptedSessions || 0,
+        pdfPagesRead: delta.pdfPagesRead || 0,
+        alarmsCompleted: delta.alarmsCompleted || 0,
+        isSampleData: false,
+      });
+    }
+    return list;
+  };
+
+  // Wall-clock Focus Countdown + Automatic Emergency Break Resume
+  useEffect(() => {
+    if (!activeFocus) return;
+    const timer = window.setInterval(() => {
+      setActiveFocus((prev) => {
+        if (!prev) return prev;
+        const { nextState, event } = reconcileFocusState(prev, Date.now());
+        if (event === 'break_ended_resumed') {
+          playFocusTransitionChime('resume');
+          setFocusFullscreenOpen(true);
+          if (db.preferences.focusFullscreenPreferred) {
+            try {
+              document.documentElement.requestFullscreen?.().catch(() => {});
+            } catch {
+              // Ignore iframe fullscreen restrictions
+            }
+          }
+        }
+        return nextState;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [activeFocus !== null, db.preferences.focusFullscreenPreferred]);
+
+  // Auto-finalize Focus session when countdown hits 0
+  useEffect(() => {
+    if (
+      activeFocus &&
+      !activeFocus.emergencyBreak?.active &&
+      !activeFocus.autoPausedAway &&
+      !activeFocus.isRunning &&
+      activeFocus.remainingSeconds === 0
+    ) {
+      handleCompleteFocusSession(undefined, { triggeredByTimerEnd: true });
+    }
+  }, [
+    activeFocus?.remainingSeconds,
+    activeFocus?.isRunning,
+    activeFocus?.emergencyBreak?.active,
+    activeFocus?.autoPausedAway,
+  ]);
+
+  // Strict / Kiosk App-Switch Auto-Pause & Auto-Resume (no fake study minutes while away)
+  useEffect(() => {
+    const resumeIfAway = () => {
+      const curr = activeFocusRef.current;
+      if (!curr || !curr.autoPausedAway || curr.emergencyBreak?.active) return;
+
+      const { nextState, awaySeconds } = resumeFromAppSwitchState(curr, Date.now());
+      activeFocusRef.current = nextState;
+      setActiveFocus(nextState);
+      setFocusAwayNotice(
+        awaySeconds >= 1
+          ? `App switch detected — timer auto-paused for ${formatAwayDuration(
+              awaySeconds
+            )} while you were away and resumed automatically.`
+          : 'Welcome back — timer auto-resumed automatically.'
+      );
+      playFocusTransitionChime('resume');
+    };
+
+    const pauseIfStrictAway = () => {
+      const curr = activeFocusRef.current;
+      if (!curr) return;
+      const isStrict = curr.mode === 'Strict' || curr.mode === 'DedicatedKiosk';
+      if (
+        db.preferences.focusAutoPauseOnSwitch === false ||
+        !isStrict ||
+        curr.emergencyBreak?.active ||
+        !curr.isRunning ||
+        curr.isPaused ||
+        curr.autoPausedAway
+      ) {
+        return;
+      }
+
+      const pausedState = pauseForAppSwitchState(curr, Date.now());
+      activeFocusRef.current = pausedState;
+      saveActiveFocusState(pausedState);
+      setActiveFocus(pausedState);
+    };
+
+    // Recover gracefully if user returned by reopening the app after an away auto-pause
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      activeFocusRef.current?.autoPausedAway
+    ) {
+      resumeIfAway();
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        pauseIfStrictAway();
+      } else if (document.visibilityState === 'visible') {
+        resumeIfAway();
+      }
+    };
+
+    const onPageHide = () => {
+      pauseIfStrictAway();
+    };
+
+    const onPageShow = () => {
+      if (document.visibilityState === 'visible') {
+        resumeIfAway();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [db.preferences.focusAutoPauseOnSwitch]);
+
+  // Automatic Scheduled Time Focus Lock Watcher (auto-opens & locks entire app at set times)
+  useEffect(() => {
+    const checkSchedules = () => {
+      if (activeFocus) return;
+      const due = evaluateDueScheduledAutoLock(db, Date.now());
+      if (!due) return;
+
+      markAutoLockKeyHandled(due.triggerKey);
+      const nextSession = createFocusSessionState({
+        subjectId: due.subjectId,
+        studyTarget: due.studyTarget,
+        mode: due.mode,
+        plannedMinutes: due.plannedMinutes,
+        remainingSecondsOverride: due.remainingSeconds,
+        scheduledRuleId: due.triggerKey,
+        allowPdfInsideLock: due.allowPdfInsideLock,
+        maxEmergencyBreaks: db.preferences.focusMaxEmergencyBreaks ?? 2,
+      });
+
+      setActiveFocus(nextSession);
+      setFocusFullscreenOpen(true);
+      setActiveSection('focus');
+      playFocusTransitionChime('lock');
+
+      if (due.autoFullscreen && db.preferences.focusFullscreenPreferred) {
+        try {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } catch {
+          // Ignore iframe fullscreen restrictions
+        }
+      }
+    };
+
+    checkSchedules();
+    const interval = window.setInterval(checkSchedules, 1000);
+    return () => clearInterval(interval);
+  }, [
+    activeFocus,
+    db.focusSchedules,
+    db.timetable,
+    db.preferences.focusAutoLockTimetable,
+    db.preferences.focusFullscreenPreferred,
+  ]);
+
+  const dispatchWakeNotification = (alarm: AlarmConfiguration) => {
+    if (
+      db.preferences.notificationsEnabled &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(`LEARVEXA Smart Alarm · ${alarm.label}`, {
+          body: `Scheduled for ${alarm.time}. Open LEARVEXA to complete or snooze.`,
+        });
+      } catch {
+        // Ignore notification errors inside restricted frames
+      }
+    }
+  };
+
+  // Detect missed alarms that occurred while tab/app was closed earlier today
+  useEffect(() => {
+    const checkMissedAlarms = () => {
+      const nowMs = Date.now();
+      const today = getTodayDateStr();
+      const todayDay = getCurrentDayOfWeek();
+      const lastCheckRaw = Number(localStorage.getItem(LAST_ALARM_CHECK_KEY) || '0');
+      localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+
+      if (!lastCheckRaw || nowMs - lastCheckRaw < 120_000) return;
+
+      const startOfToday = new Date(`${today}T00:00:00`).getTime();
+      const windowStart = Math.max(startOfToday, lastCheckRaw);
+
+      setDb((prev) => {
+        const missedEntries: AlarmHistory[] = [];
+        for (const alarm of prev.alarms) {
+          if (!alarm.enabled) continue;
+          if (alarm.repeatDays.length > 0 && !alarm.repeatDays.includes(todayDay)) continue;
+
+          const [hh, mm] = alarm.time.split(':').map(Number);
+          const scheduledDate = new Date(`${today}T00:00:00`);
+          scheduledDate.setHours(hh || 0, mm || 0, 0, 0);
+          const scheduledMs = scheduledDate.getTime();
+
+          if (scheduledMs >= windowStart && scheduledMs <= nowMs - 120_000) {
+            const alreadyLoggedToday = prev.alarmHistory.some(
+              (h) =>
+                h.alarmId === alarm.id &&
+                (h.triggeredDate === today || h.triggeredAt.startsWith(today))
+            );
+            if (!alreadyLoggedToday) {
+              missedEntries.push({
+                id: `ah_miss_${alarm.id}_${scheduledMs}`,
+                alarmId: alarm.id,
+                alarmLabel: alarm.label,
+                triggeredAt: scheduledDate.toISOString(),
+                dismissedAt: new Date(nowMs).toISOString(),
+                triggeredDate: today,
+                mathScore: 'Missed',
+                memoryLevelReached: 0,
+                qrVerified: false,
+                outcome: 'missed',
+                isSampleData: false,
+              });
+            }
+          }
+        }
+        if (missedEntries.length === 0) return prev;
+        return {
+          ...prev,
+          alarmHistory: [...missedEntries, ...prev.alarmHistory],
+        };
+      });
+    };
+
+    checkMissedAlarms();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkMissedAlarms();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  // Live Smart Alarm + Snooze Queue watcher while app is open
+  useEffect(() => {
+    const checkAlarms = () => {
+      const nowMs = Date.now();
+      localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+      if (ringingAlarm) return;
+
+      // 1. Check due snoozed alarms first
+      const dueSnooze = snoozedAlarms.find((s) => s.wakeAtMs <= nowMs);
+      if (dueSnooze) {
+        const matched = db.alarms.find((a) => a.id === dueSnooze.alarmId);
+        setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== dueSnooze.alarmId));
+        if (matched) {
+          setRingingAlarm(matched);
+          setActiveSection('alarm');
+          dispatchWakeNotification(matched);
+          return;
+        }
+      }
+
+      // 2. Check scheduled alarms for current minute
+      const now = new Date(nowMs);
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+      const todayDate = getTodayDateStr();
+      const todayDay = getCurrentDayOfWeek();
+
+      const due = db.alarms.find((a) => {
+        if (!a.enabled || a.time !== hhmm) return false;
+        if (a.repeatDays.length > 0 && !a.repeatDays.includes(todayDay)) return false;
+        return !triggeredAlarmKeysRef.current.has(`${todayDate}_${hhmm}_${a.id}`);
+      });
+
+      if (due) {
+        triggeredAlarmKeysRef.current.add(`${todayDate}_${hhmm}_${due.id}`);
+        setRingingAlarm(due);
+        setActiveSection('alarm');
+        dispatchWakeNotification(due);
+      }
+    };
+    const interval = window.setInterval(checkAlarms, 1500);
+    return () => clearInterval(interval);
+  }, [db.alarms, ringingAlarm, snoozedAlarms]);
+
+  const handleStartFocusSession = (config: {
+    subjectId: string;
+    studyTarget: string;
+    mode: FocusModeType;
+    plannedMinutes: number;
+    remainingSecondsOverride?: number;
+    allowPdfInsideLock?: boolean;
+  }) => {
+    focusCompletionRingEngine.stop();
+    focusCompletionRingEngine.unlock();
+    setFocusCompletionAlert(null);
+    playFocusTransitionChime('lock');
+    setLastCompletedFocusReport(null);
+    setFocusAwayNotice('');
+    setActiveFocus(
+      createFocusSessionState({
+        ...config,
+        maxEmergencyBreaks: db.preferences.focusMaxEmergencyBreaks ?? 2,
+      })
+    );
+  };
+
+  const handleDismissFocusCompletionAlert = () => {
+    focusCompletionRingEngine.stop();
+    setFocusCompletionAlert(null);
+  };
+
+  const handleCompleteFocusSession = (
+    notes?: string,
+    options?: { triggeredByTimerEnd?: boolean }
+  ) => {
+    if (!activeFocus) return;
+    if (activeFocus.scheduledRuleId) {
+      markAutoLockKeyHandled(activeFocus.scheduledRuleId);
+    }
+    const elapsedSeconds =
+      activeFocus.plannedMinutes * 60 - activeFocus.remainingSeconds;
+    const actualMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+    const subjectName =
+      db.subjects.find((s) => s.id === activeFocus.subjectId)?.name || 'General Study';
+    const awayNote =
+      activeFocus.tabSwitches > 0
+        ? `App switches: ${activeFocus.tabSwitches} (${formatAwayDuration(
+            activeFocus.totalAwaySeconds || 0
+          )} auto-paused)`
+        : '';
+    const mergedNotes = [notes, awayNote].filter(Boolean).join(' · ') || undefined;
+    const newSession: FocusSession = {
+      id: `fs_${Date.now()}`,
+      subjectId: activeFocus.subjectId,
+      studyTarget: `${subjectName} — ${activeFocus.studyTarget}`,
+      mode: activeFocus.mode,
+      plannedMinutes: activeFocus.plannedMinutes,
+      actualMinutes,
+      startTime: activeFocus.startedAtIso,
+      endTime: new Date().toISOString(),
+      status: 'completed' as const,
+      interruptions: activeFocus.interruptions,
+      notes: mergedNotes,
+      isSampleData: false,
+    };
+
+    setDb((prev) => ({
+      ...prev,
+      focusSessions: [newSession, ...prev.focusSessions],
+      analyticsRecords: recordDailyDelta(prev, {
+        studyMinutes: actualMinutes,
+        completedSessions: 1,
+      }),
+    }));
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+    setLastCompletedFocusReport(newSession);
+    setFocusAwayNotice('');
+    setActiveFocus(null);
+    setFocusFullscreenOpen(false);
+    setActiveSection('focus');
+
+    if (options?.triggeredByTimerEnd) {
+      const soundOn = db.preferences.focusCompletionSound !== false;
+      const notifOn = db.preferences.focusCompletionNotification !== false;
+      const vibrateOn = db.preferences.focusCompletionVibration !== false;
+
+      if (soundOn || vibrateOn) {
+        focusCompletionRingEngine.start({
+          withSound: soundOn,
+          withVibration: vibrateOn,
+          maxDurationMs: 45000,
+          onAutoStop: () => {
+            setFocusCompletionAlert((prev) =>
+              prev && prev.sessionId === newSession.id
+                ? { ...prev, ringing: false }
+                : prev
+            );
+          },
+        });
+      }
+
+      if (notifOn) {
+        void dispatchBrowserNotification(
+          `Focus Lock Complete · ${subjectName}`,
+          `${actualMinutes}m session finished: ${activeFocus.studyTarget}`,
+          'learvexa-focus-complete',
+          {
+            requireInteraction: true,
+            vibrate: vibrateOn ? [300, 140, 300, 140, 450] : undefined,
+          }
+        );
+      }
+
+      setFocusCompletionAlert({
+        sessionId: newSession.id,
+        subjectName,
+        studyTarget: activeFocus.studyTarget,
+        actualMinutes,
+        mode: activeFocus.mode,
+        ringing: soundOn || vibrateOn,
+      });
+    }
+  };
+
+  const handleEmergencyExitFocus = (reason: string) => {
+    if (!activeFocus) return;
+    if (activeFocus.scheduledRuleId) {
+      markAutoLockKeyHandled(activeFocus.scheduledRuleId);
+    }
+    const elapsedSeconds =
+      activeFocus.plannedMinutes * 60 - activeFocus.remainingSeconds;
+    const actualMinutes = Math.round(elapsedSeconds / 60);
+    const newSession: FocusSession = {
+      id: `fs_${Date.now()}`,
+      subjectId: activeFocus.subjectId,
+      studyTarget: activeFocus.studyTarget,
+      mode: activeFocus.mode,
+      plannedMinutes: activeFocus.plannedMinutes,
+      actualMinutes,
+      startTime: activeFocus.startedAtIso,
+      endTime: new Date().toISOString(),
+      status: 'emergency_exit' as const,
+      interruptions: activeFocus.interruptions + 1,
+      notes: `Emergency exit: ${reason}`,
+      isSampleData: false,
+    };
+    setDb((prev) => ({
+      ...prev,
+      focusSessions: [newSession, ...prev.focusSessions],
+      analyticsRecords: recordDailyDelta(prev, {
+        studyMinutes: actualMinutes,
+        interruptedSessions: 1,
+      }),
+    }));
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+    setActiveFocus(null);
+    setFocusFullscreenOpen(false);
+  };
+
+  const handleStartEmergencyBreak = (durationMinutes: number, reason: string) => {
+    setActiveFocus((prev) =>
+      prev ? startEmergencyBreakState(prev, durationMinutes, reason) : prev
+    );
+  };
+
+  const handleEndEmergencyBreakEarly = () => {
+    playFocusTransitionChime('resume');
+    setActiveFocus((prev) => (prev ? resumeFromEmergencyBreakState(prev) : prev));
+  };
+
+  const handleQuickStartFromDashboard = () => {
+    if (activeFocus) {
+      setActiveSection('focus');
+      setFocusFullscreenOpen(true);
+      return;
+    }
+    setActiveSection('focus');
+  };
+
+  const handleNavigate = (section: NavSection) => {
+    const vitalToSubMap: Partial<Record<NavSection, HealthSubSectionId>> = {
+      'vital-command': 'dashboard',
+      'vital-run': 'run_walk',
+      'vital-studio': 'yoga',
+      'vital-breathing': 'breathing',
+      'vital-study-care': 'posture',
+      'vital-health': 'sleep',
+      'vital-analytics': 'analytics',
+      'vital-notifications': 'settings',
+    };
+    if (section === 'health') {
+      setActiveSection('health');
+    } else if (vitalToSubMap[section]) {
+      setActiveSection('health');
+      setHealthSubSection(vitalToSubMap[section]!);
+    } else {
+      if (section === 'analytics') {
+        setAnalyticsMode('discipline');
+      }
+      setActiveSection(section);
+    }
+    setMobileMoreOpen(false);
+  };
+
+  const handleOpenExamTracker = (initialTab: 'upcoming' | 'history' = 'upcoming') => {
+    setExamTrackerTab(initialTab);
+    setAnalyticsMode('exam');
+    setActiveSection('analytics');
+    setMobileMoreOpen(false);
+  };
+
+  const handleSaveExam = (exam: ExamRecord) => {
+    setDb((prev) => {
+      const current = prev.exams || [];
+      const exists = current.some((e) => e.id === exam.id);
+      const exams = exists
+        ? current.map((e) => (e.id === exam.id ? exam : e))
+        : [exam, ...current];
+      return { ...prev, exams };
+    });
+  };
+
+  const handleDeleteExam = (examId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      exams: (prev.exams || []).filter((e) => e.id !== examId),
+    }));
+  };
+
+  // Atomic One-Session-Per-Day Library Attendance Handlers
+  const handleLibraryCheckIn = () => {
+    const today = getTodayDateStr();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    setDb((prev) => {
+      const existing = prev.libraryAttendance.find(
+        (r) => r.attendanceDate === today
+      );
+      if (existing) return prev;
+
+      return {
+        ...prev,
+        libraryAttendance: [
+          {
+            attendanceId: `att_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+            attendanceDate: today,
+            attendanceDay: getDayOfWeekFromDateStr(today),
+            checkInTimestamp: nowMs,
+            checkOutTimestamp: null,
+            durationSeconds: 0,
+            attendanceStatus: 'PRESENT',
+            durationCategory: 'TIME_PASS',
+            missingCheckOut: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          ...prev.libraryAttendance,
+        ],
+      };
+    });
+  };
+
+  const handleLibraryCheckOut = () => {
+    const today = getTodayDateStr();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    setDb((prev) => {
+      const target = prev.libraryAttendance.find(
+        (r) => r.attendanceDate === today && r.checkOutTimestamp === null
+      );
+      if (!target) return prev;
+
+      const durationSeconds = Math.max(
+        0,
+        Math.floor((nowMs - target.checkInTimestamp) / 1000)
+      );
+      const durationCategory = classifyDurationCategory(
+        durationSeconds,
+        prev.attendanceSettings
+      );
+
+      return {
+        ...prev,
+        libraryAttendance: prev.libraryAttendance.map((r) =>
+          r.attendanceId === target.attendanceId
+            ? {
+                ...r,
+                checkOutTimestamp: nowMs,
+                durationSeconds,
+                attendanceStatus: 'PRESENT',
+                durationCategory,
+                missingCheckOut: false,
+                updatedAt: nowIso,
+              }
+            : r
+        ),
+      };
+    });
+  };
+
+  const handleAuthorizeAttendanceCorrection = (
+    attendanceId: string,
+    checkOutTimeHHMM: string | null,
+    note: string
+  ) => {
+    const nowIso = new Date().toISOString();
+    setDb((prev) => ({
+      ...prev,
+      libraryAttendance: prev.libraryAttendance.map((rec) => {
+        if (rec.attendanceId !== attendanceId) return rec;
+        if (checkOutTimeHHMM === null) {
+          return {
+            ...rec,
+            checkOutTimestamp: rec.checkInTimestamp,
+            durationSeconds: 0,
+            attendanceStatus: 'PRESENT',
+            durationCategory: 'TIME_PASS',
+            missingCheckOut: true,
+            correctionNote: note,
+            updatedAt: nowIso,
+          };
+        }
+        const [hh, mm] = checkOutTimeHHMM.split(':').map(Number);
+        const candidateDate = new Date(`${rec.attendanceDate}T00:00:00`);
+        candidateDate.setHours(hh || 0, mm || 0, 0, 0);
+        const checkOutMs = Math.max(rec.checkInTimestamp, candidateDate.getTime());
+        const durationSeconds = Math.max(
+          0,
+          Math.floor((checkOutMs - rec.checkInTimestamp) / 1000)
+        );
+        const durationCategory = classifyDurationCategory(
+          durationSeconds,
+          prev.attendanceSettings
+        );
+        return {
+          ...rec,
+          checkOutTimestamp: checkOutMs,
+          durationSeconds,
+          attendanceStatus: 'PRESENT',
+          durationCategory,
+          missingCheckOut: false,
+          correctionNote: note,
+          updatedAt: nowIso,
+        };
+      }),
+    }));
+  };
+
+  const activeFocusSubjectName = activeFocus
+    ? db.subjects.find((s) => s.id === activeFocus.subjectId)?.name || 'General Study'
+    : '';
+
+  const smartNotifs = useSmartNotifications(db);
+  const handleSendSampleAlert = () => {
+    void smartNotifs.pushNotification({
+      category: 'timetable',
+      title: 'LEARVEXA Live Alert Active',
+      body: 'Timetable classes, exam countdowns, hydration cues, and attendance streaks are monitored automatically.',
+      targetSection: 'dashboard',
+      dedupeKey: `test_${Date.now()}`,
+    });
+  };
+
+  const isDistractionLess = db.preferences.distractionLessMode !== false;
+  const isStrictFocusActive = Boolean(
+    activeFocus &&
+      (activeFocus.mode === 'Strict' ||
+        activeFocus.mode === 'DedicatedKiosk' ||
+        activeFocus.emergencyBreak?.active)
+  );
+  const nextArmedLock = !activeFocus ? getNextArmedAutoLock(db) : null;
+
+  const handleToggleDistractionLess = () => {
+    setDb((prev) => ({
+      ...prev,
+      preferences: {
+        ...prev.preferences,
+        distractionLessMode: !(prev.preferences.distractionLessMode !== false),
+      },
+    }));
+  };
+
+  const enabledMainSet = getEnabledMainModules(db.preferences);
+  const visibleNavItems = MAIN_NAV_ITEMS.filter((item) =>
+    enabledMainSet.has(item.id)
+  );
+  const mobilePrimaryTabs = visibleNavItems.slice(0, 4);
+  const mobileSecondaryTabs = visibleNavItems.slice(4);
+  const showBrandTagline =
+    !isDistractionLess && db.preferences.showBrandTagline !== false;
+
+  return (
+    <div className="min-h-[100dvh] bg-[#050607] text-[#F5F7F7] flex flex-col md:flex-row overflow-x-clip">
+      {/* Desktop Sidebar Navigation */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#0D1012] border-r border-white/[0.08] px-3.5 py-5 justify-between z-30 overflow-y-auto">
+        <div className="space-y-4">
+          <div className="px-2 space-y-2.5">
+            <div className="min-w-0">
+              <LearvexaLogo size="md" />
+              {showBrandTagline && (
+                <p className="mt-1.5 text-[10px] text-[#818CF8] font-medium leading-snug">
+                  {LEARVEXA_BRAND.tagline}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  handleSetThemeMode(
+                    db.vitalPro.themeMode === 'dark' ? 'light' : 'dark'
+                  )
+                }
+                aria-label="Toggle theme"
+                className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              >
+                {db.vitalPro.themeMode === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Light Mode</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4 text-[#438BFF] shrink-0" />
+                    <span>Dark Mode</span>
+                  </>
+                )}
+              </button>
+              <NotificationBellControl
+                variant="compact"
+                notifications={smartNotifs.notifications}
+                unreadCount={smartNotifs.unreadCount}
+                permissionState={smartNotifs.permissionState}
+                notificationsEnabled={db.preferences.notificationsEnabled}
+                onRequestPermission={smartNotifs.requestPermission}
+                onTestAlert={handleSendSampleAlert}
+                onNavigate={(sec) => {
+                  if (sec === 'analytics') {
+                    handleOpenExamTracker('upcoming');
+                  } else {
+                    handleNavigate(sec);
+                  }
+                }}
+                onMarkRead={smartNotifs.markRead}
+                onRemoveNotification={smartNotifs.removeNotification}
+                onMarkAllRead={smartNotifs.markAllRead}
+                onClearHistory={smartNotifs.clearHistory}
+              />
+            </div>
+          </div>
+
+          <nav className="space-y-3" aria-label="Main navigation">
+            {NAV_GROUP_ORDER.map((group) => {
+              const items = visibleNavItems.filter((item) => item.group === group.id);
+              if (items.length === 0) return null;
+              return (
+                <div key={group.id} className="space-y-1">
+                  {group.label && (
+                    <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#929B9B]/75">
+                      {group.label}
+                    </div>
+                  )}
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeSection === item.id;
+                    const isHealthTab = item.id === 'health';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleNavigate(item.id)}
+                        className={`w-full min-h-[38px] px-3 rounded-xl text-[13px] font-medium flex items-center gap-2.5 transition-colors whitespace-nowrap ${
+                          isActive
+                            ? isHealthTab
+                              ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/35'
+                              : 'bg-[#00D68F]/12 text-[#00D68F] border border-[#00D68F]/25'
+                            : 'text-[#929B9B] hover:text-[#F5F7F7] hover:bg-[#121719] border border-transparent'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isHealthTab && !isActive ? 'text-cyan-400' : ''
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-2.5 mt-4">
+          {/* Next Armed Auto-Lock Countdown in Sidebar */}
+          {nextArmedLock && (
+            <button
+              type="button"
+              onClick={() => handleNavigate('focus')}
+              className="w-full text-left rounded-xl bg-[#121719] border border-white/[0.08] hover:border-[#00D68F]/40 px-3 py-2.5 space-y-0.5"
+            >
+              <div className="text-[10px] font-medium text-[#00D68F]">
+                Auto-Lock Armed
+              </div>
+              <div className="text-xs font-mono tabular-nums text-[#F5F7F7]">
+                Starts {nextArmedLock.rule.startTime} (in {nextArmedLock.startsInMinutes}m)
+              </div>
+            </button>
+          )}
+          {/* Active Focus Mini Status in Sidebar */}
+          {activeFocus && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection('focus');
+                setFocusFullscreenOpen(true);
+              }}
+              className="w-full text-left rounded-xl bg-[#121719] border border-[#00D68F]/40 p-3.5 space-y-1"
+            >
+              <div className="text-[11px] font-medium text-[#00D68F]">
+                Focus Active
+              </div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7]">
+                {String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:
+                {String(activeFocus.remainingSeconds % 60).padStart(2, '0')}
+              </div>
+              <div className="text-[11px] text-[#929B9B] truncate">
+                {activeFocusSubjectName}
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowFirstTimeGuide(true)}
+            className="w-full min-h-[38px] px-3 rounded-xl bg-[#121719] hover:bg-[#171D20] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] flex items-center gap-2 transition-colors"
+          >
+            <HelpCircle className="w-4 h-4 text-[#00D68F]" />
+            Quick Guide
+          </button>
+          <PWAInstallButton variant="sidebar" />
+          <div className="pt-2 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B] whitespace-nowrap">
+            <span>Made in India</span>
+            <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" aria-label="heart" />
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Native Top App Bar */}
+      <header className="md:hidden sticky top-0 z-30 min-h-[54px] pt-[env(safe-area-inset-top)] px-3.5 py-1.5 bg-[#0D1012]/90 backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          {activeSection !== 'dashboard' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNavigate('dashboard')}
+                className="min-h-[44px] min-w-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-[#F5F7F7] active:scale-95 transition-transform shrink-0"
+                aria-label="Back to Home"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <span className="font-display text-base font-semibold tracking-tight text-[#F5F7F7] truncate">
+                {MAIN_NAV_ITEMS.find((i) => i.id === activeSection)?.label || 'LEARVEXA'}
+              </span>
+            </>
+          ) : (
+            <div className="min-w-0 py-0.5">
+              <LearvexaLogo size="sm" />
+              {showBrandTagline && (
+                <span className="block mt-0.5 text-[9px] text-[#818CF8] font-medium truncate">
+                  {LEARVEXA_BRAND.tagline}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowFirstTimeGuide(true)}
+            aria-label="Open Quick Guide"
+            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#121719] border border-white/[0.08] text-[#929B9B] hover:text-[#00D68F] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleSetThemeMode(db.vitalPro.themeMode === 'dark' ? 'light' : 'dark')
+            }
+            aria-label="Toggle theme"
+            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#121719] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0"
+          >
+            {db.vitalPro.themeMode === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#438BFF]" />
+            )}
+          </button>
+          <NotificationBellControl
+            variant="compact"
+            notifications={smartNotifs.notifications}
+            unreadCount={smartNotifs.unreadCount}
+            permissionState={smartNotifs.permissionState}
+            notificationsEnabled={db.preferences.notificationsEnabled}
+            onRequestPermission={smartNotifs.requestPermission}
+            onTestAlert={handleSendSampleAlert}
+            onNavigate={(sec) => {
+              if (sec === 'analytics') {
+                handleOpenExamTracker('upcoming');
+              } else {
+                handleNavigate(sec);
+              }
+            }}
+            onMarkRead={smartNotifs.markRead}
+            onRemoveNotification={smartNotifs.removeNotification}
+            onMarkAllRead={smartNotifs.markAllRead}
+            onClearHistory={smartNotifs.clearHistory}
+          />
+          <PWAInstallButton variant="compact" />
+        </div>
+      </header>
+
+      {!isStrictFocusActive && !isDistractionLess && (
+        <NotificationToastBanner
+          toast={smartNotifs.activeToast}
+          onDismiss={smartNotifs.dismissToast}
+          onOpen={(item) => {
+            smartNotifs.markRead(item.id);
+            smartNotifs.dismissToast();
+            if (item.category === 'exam') {
+              handleOpenExamTracker('upcoming');
+            } else {
+              handleNavigate(item.targetSection);
+            }
+          }}
+        />
+      )}
+      {!isStrictFocusActive && <OfflineIndicator />}
+      {!isStrictFocusActive && <PWAUpdateBanner />}
+
+      {/* Main Content Viewport */}
+      <main className="flex-1 md:pl-64 min-w-0">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10">
+          <ErrorBoundary resetKey={activeSection}>
+          {activeSection === 'dashboard' && (
+            <DashboardView
+              db={db}
+              activeFocusState={
+                activeFocus
+                  ? {
+                      isRunning: activeFocus.isRunning,
+                      remainingSeconds: activeFocus.remainingSeconds,
+                      subjectName: activeFocusSubjectName,
+                      studyTarget: activeFocus.studyTarget,
+                    }
+                  : null
+              }
+              onNavigate={handleNavigate}
+              onOpenExamTracker={handleOpenExamTracker}
+              onSaveExam={handleSaveExam}
+              onDeleteExam={handleDeleteExam}
+              onQuickStartFocus={handleQuickStartFromDashboard}
+              onLibraryCheckIn={handleLibraryCheckIn}
+              onLibraryCheckOut={handleLibraryCheckOut}
+              onToggleAlarm={(alarmId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  alarms: prev.alarms.map((a) =>
+                    a.id === alarmId ? { ...a, enabled: !a.enabled } : a
+                  ),
+                }));
+              }}
+              onUpdateCardOrder={(dashboardCardOrder: DashboardCardId[]) => {
+                setDb((prev) => ({
+                  ...prev,
+                  preferences: {
+                    ...prev.preferences,
+                    dashboardCardOrder,
+                  },
+                }));
+              }}
+              onToggleDistractionLess={handleToggleDistractionLess}
+            />
+          )}
+
+          {activeSection === 'focus' && (
+            <FocusLockView
+              db={db}
+              activeSession={activeFocus}
+              lastCompletedSession={lastCompletedFocusReport}
+              onDismissLastReport={() => setLastCompletedFocusReport(null)}
+              onSetFullscreenOpen={setFocusFullscreenOpen}
+              onStartSession={handleStartFocusSession}
+              onSaveFocusSchedule={(rule: ScheduledFocusRule) => {
+                setDb((prev) => {
+                  const list = prev.focusSchedules || [];
+                  const exists = list.some((r) => r.id === rule.id);
+                  return {
+                    ...prev,
+                    focusSchedules: exists
+                      ? list.map((r) => (r.id === rule.id ? rule : r))
+                      : [rule, ...list],
+                  };
+                });
+              }}
+              onDeleteFocusSchedule={(ruleId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  focusSchedules: (prev.focusSchedules || []).filter(
+                    (r) => r.id !== ruleId
+                  ),
+                }));
+              }}
+              onAddSubject={(subject: Subject) => {
+                setDb((prev) => ({
+                  ...prev,
+                  subjects: [...prev.subjects, subject],
+                }));
+              }}
+              onUpdateCompletionAlertPrefs={(patch) => {
+                setDb((prev) => ({
+                  ...prev,
+                  preferences: {
+                    ...prev.preferences,
+                    ...patch,
+                  },
+                }));
+              }}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeSection === 'alarm' && (
+            <SmartAlarmView
+              db={db}
+              ringingAlarm={ringingAlarm}
+              snoozedAlarms={snoozedAlarms}
+              onTriggerTestAlarm={(alarm) => setRingingAlarm(alarm)}
+              onSnoozeAlarm={(alarm, minutes) => {
+                const wakeAtMs = Date.now() + minutes * 60_000;
+                const today = getTodayDateStr();
+                setSnoozedAlarms((prev) => [
+                  ...prev.filter((s) => s.alarmId !== alarm.id),
+                  {
+                    alarmId: alarm.id,
+                    alarmLabel: alarm.label,
+                    wakeAtMs,
+                    snoozeMinutes: minutes,
+                  },
+                ]);
+                setDb((prev) => ({
+                  ...prev,
+                  alarmHistory: [
+                    {
+                      id: `ah_${Date.now()}`,
+                      alarmId: alarm.id,
+                      alarmLabel: alarm.label,
+                      triggeredAt: new Date().toISOString(),
+                      dismissedAt: new Date().toISOString(),
+                      triggeredDate: today,
+                      snoozedMinutes: minutes,
+                      mathScore: 'Snoozed',
+                      memoryLevelReached: 0,
+                      qrVerified: false,
+                      outcome: 'snoozed',
+                      isSampleData: false,
+                    },
+                    ...prev.alarmHistory,
+                  ],
+                }));
+                setRingingAlarm(null);
+              }}
+              onCancelSnooze={(alarmId) => {
+                setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== alarmId));
+              }}
+              onDismissAlarm={(historyEntry: Omit<AlarmHistory, 'id'>) => {
+                const today = getTodayDateStr();
+                setDb((prev) => {
+                  const target = prev.alarms.find((a) => a.id === historyEntry.alarmId);
+                  const shouldAutoDisableOneTime =
+                    target &&
+                    target.repeatDays.length === 0 &&
+                    (historyEntry.outcome === 'completed' ||
+                      historyEntry.outcome === 'emergency_dismissed');
+                  return {
+                    ...prev,
+                    alarms: shouldAutoDisableOneTime
+                      ? prev.alarms.map((a) =>
+                          a.id === target.id ? { ...a, enabled: false } : a
+                        )
+                      : prev.alarms,
+                    alarmHistory: [
+                      {
+                        ...historyEntry,
+                        id: `ah_${Date.now()}`,
+                        triggeredDate: historyEntry.triggeredDate || today,
+                        isSampleData: false,
+                      },
+                      ...prev.alarmHistory,
+                    ],
+                    analyticsRecords: recordDailyDelta(prev, {
+                      alarmsCompleted:
+                        historyEntry.outcome === 'completed' ? 1 : 0,
+                    }),
+                  };
+                });
+                setRingingAlarm(null);
+              }}
+              onSaveAlarm={(alarm) => {
+                // Allow a newly saved/updated alarm to ring if scheduled for the current minute
+                const now = new Date();
+                const currKey = `${getTodayDateStr()}_${String(now.getHours()).padStart(
+                  2,
+                  '0'
+                )}:${String(now.getMinutes()).padStart(2, '0')}_${alarm.id}`;
+                triggeredAlarmKeysRef.current.delete(currKey);
+                setDb((prev) => {
+                  const exists = prev.alarms.some((a) => a.id === alarm.id);
+                  const alarms = exists
+                    ? prev.alarms.map((a) => (a.id === alarm.id ? alarm : a))
+                    : [alarm, ...prev.alarms];
+                  return { ...prev, alarms };
+                });
+              }}
+              onDeleteAlarm={(id) => {
+                setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== id));
+                setDb((prev) => ({
+                  ...prev,
+                  alarms: prev.alarms.filter((a) => a.id !== id),
+                }));
+              }}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeSection === 'scanner' && (
+            <DocumentScannerView
+              onSendToPdfLibrary={(doc: PDFDocumentRecord) => {
+                setDb((prev) => ({
+                  ...prev,
+                  pdfDocuments: [doc, ...prev.pdfDocuments],
+                }));
+              }}
+            />
+          )}
+
+          {activeSection === 'pdf' && (
+            <PdfLibraryView
+              db={db}
+              onAddPdfDocument={(doc: PDFDocumentRecord) => {
+                setDb((prev) => ({
+                  ...prev,
+                  pdfDocuments: [doc, ...prev.pdfDocuments],
+                }));
+              }}
+              onRenamePdfDocument={(docId: string, newTitle: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  pdfDocuments: prev.pdfDocuments.map((d) =>
+                    d.id === docId ? { ...d, title: newTitle } : d
+                  ),
+                }));
+              }}
+              onDeletePdfDocument={(docId: string) => {
+                setDb((prev) => {
+                  const nextProg = { ...prev.pdfProgress };
+                  delete nextProg[docId];
+                  return {
+                    ...prev,
+                    pdfDocuments: prev.pdfDocuments.filter((d) => d.id !== docId),
+                    pdfProgress: nextProg,
+                  };
+                });
+              }}
+              onUpdatePdfProgress={(progress: PDFProgress, pagesDelta: number) => {
+                setDb((prev) => ({
+                  ...prev,
+                  pdfDocuments: prev.pdfDocuments.map((d) =>
+                    d.id === progress.documentId
+                      ? { ...d, lastOpenedAt: new Date().toISOString() }
+                      : d
+                  ),
+                  pdfProgress: {
+                    ...prev.pdfProgress,
+                    [progress.documentId]: progress,
+                  },
+                  analyticsRecords:
+                    pagesDelta > 0
+                      ? recordDailyDelta(prev, { pdfPagesRead: pagesDelta })
+                      : prev.analyticsRecords,
+                }));
+              }}
+              onAddStudyNote={(
+                note: Omit<StudyNote, 'id' | 'createdAt' | 'updatedAt'>
+              ) => {
+                const nowIso = new Date().toISOString();
+                setDb((prev) => ({
+                  ...prev,
+                  studyNotes: [
+                    {
+                      ...note,
+                      id: `note_${Date.now()}`,
+                      createdAt: nowIso,
+                      updatedAt: nowIso,
+                    },
+                    ...prev.studyNotes,
+                  ],
+                }));
+              }}
+              onUpdateStudyNote={(updated: StudyNote) => {
+                setDb((prev) => ({
+                  ...prev,
+                  studyNotes: prev.studyNotes.map((n) =>
+                    n.id === updated.id ? updated : n
+                  ),
+                }));
+              }}
+              onDeleteStudyNote={(noteId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  studyNotes: prev.studyNotes.filter((n) => n.id !== noteId),
+                }));
+              }}
+              onSaveFlashcard={(card: FlashcardItem) => {
+                setDb((prev) => {
+                  const list = prev.flashcards || [];
+                  const exists = list.some((c) => c.id === card.id);
+                  return {
+                    ...prev,
+                    flashcards: exists
+                      ? list.map((c) => (c.id === card.id ? card : c))
+                      : [card, ...list],
+                  };
+                });
+              }}
+              onDeleteFlashcard={(cardId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  flashcards: (prev.flashcards || []).filter(
+                    (c) => c.id !== cardId
+                  ),
+                }));
+              }}
+            />
+          )}
+
+          {activeSection === 'timetable' && (
+            <TimetableView
+              db={db}
+              onSaveEntry={(entry: TimetableEntry) => {
+                setDb((prev) => {
+                  const exists = prev.timetable.some((t) => t.id === entry.id);
+                  const timetable = exists
+                    ? prev.timetable.map((t) => (t.id === entry.id ? entry : t))
+                    : [...prev.timetable, entry];
+                  return { ...prev, timetable };
+                });
+              }}
+              onDeleteEntry={(id: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  timetable: prev.timetable.filter((t) => t.id !== id),
+                }));
+              }}
+              onReorderEntry={(id: string, direction: 'up' | 'down') => {
+                setDb((prev) => {
+                  const sorted = [...prev.timetable].sort(
+                    (a, b) => a.orderIndex - b.orderIndex
+                  );
+                  const idx = sorted.findIndex((t) => t.id === id);
+                  if (idx < 0) return prev;
+                  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+                  if (targetIdx < 0 || targetIdx >= sorted.length) return prev;
+                  const temp = sorted[idx];
+                  sorted[idx] = sorted[targetIdx];
+                  sorted[targetIdx] = temp;
+                  const reindexed = sorted.map((item, i) => ({
+                    ...item,
+                    orderIndex: i,
+                  }));
+                  return { ...prev, timetable: reindexed };
+                });
+              }}
+              onAddSubject={(subject: Subject) => {
+                setDb((prev) => ({
+                  ...prev,
+                  subjects: [...prev.subjects, subject],
+                }));
+              }}
+              onDeleteSubject={(subjectId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  subjects: prev.subjects.filter((s) => s.id !== subjectId),
+                  preferences:
+                    prev.preferences.defaultSubjectId === subjectId
+                      ? { ...prev.preferences, defaultSubjectId: undefined }
+                      : prev.preferences,
+                }));
+              }}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeSection === 'attendance' && (
+            <LibraryAttendanceView
+              db={db}
+              onCheckIn={handleLibraryCheckIn}
+              onCheckOut={handleLibraryCheckOut}
+              onAuthorizeCorrection={handleAuthorizeAttendanceCorrection}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeSection === 'study-plan' && (
+            <StudyPlanMasterView
+              db={db}
+              onSaveStudyPlan={(plan, setActive) => {
+                setDb((prev) => {
+                  const list = prev.studyPlans || [];
+                  const exists = list.some((p) => p.id === plan.id);
+                  const nextPlans = exists
+                    ? list.map((p) => (p.id === plan.id ? plan : p))
+                    : [plan, ...list];
+                  return {
+                    ...prev,
+                    studyPlans: nextPlans,
+                    activeStudyPlanId:
+                      setActive || !prev.activeStudyPlanId
+                        ? plan.id
+                        : prev.activeStudyPlanId,
+                  };
+                });
+              }}
+              onDeleteStudyPlan={(planId) => {
+                setDb((prev) => {
+                  const nextPlans = (prev.studyPlans || []).filter(
+                    (p) => p.id !== planId
+                  );
+                  return {
+                    ...prev,
+                    studyPlans: nextPlans,
+                    activeStudyPlanId:
+                      prev.activeStudyPlanId === planId
+                        ? nextPlans[0]?.id ?? null
+                        : prev.activeStudyPlanId,
+                  };
+                });
+              }}
+              onSelectActiveStudyPlan={(planId) => {
+                setDb((prev) => ({
+                  ...prev,
+                  activeStudyPlanId: planId,
+                }));
+              }}
+            />
+          )}
+
+          {activeSection === 'calculator' && (
+            <CalculatorView
+              db={db}
+              onAddCalculation={(item: CalculationHistoryItem) => {
+                setDb((prev) => ({
+                  ...prev,
+                  calculatorHistory: [item, ...prev.calculatorHistory].slice(0, 50),
+                }));
+              }}
+              onClearHistory={() => {
+                setDb((prev) => ({ ...prev, calculatorHistory: [] }));
+              }}
+            />
+          )}
+
+          {activeSection === 'calc-speed' && <CalcSpeedMasterView />}
+
+          {(activeSection === 'analytics' || activeSection === 'omr') && (
+            <AnalyticsView
+              db={db}
+              initialMode={activeSection === 'omr' ? 'mock-test' : analyticsMode}
+              initialExamTab={examTrackerTab}
+              onUpdateWeights={(weights: DisciplineWeights) => {
+                setDb((prev) => ({ ...prev, disciplineWeights: weights }));
+              }}
+              onSaveExam={handleSaveExam}
+              onDeleteExam={handleDeleteExam}
+              onSaveMockTest={(attempt: MockTestAttempt) => {
+                setDb((prev) => ({
+                  ...prev,
+                  mockTests: [attempt, ...(prev.mockTests || [])],
+                }));
+              }}
+              onDeleteMockTest={(attemptId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  mockTests: (prev.mockTests || []).filter(
+                    (m) => m.id !== attemptId
+                  ),
+                }));
+              }}
+            />
+          )}
+
+          {activeSection === 'job-utility' && (
+            <JobUtilityCenterView
+              db={db}
+              onNavigate={handleNavigate}
+              onSaveResume={(profile) => {
+                setDb((prev) => {
+                  const exists = prev.resumeProfiles.some((r) => r.id === profile.id);
+                  return {
+                    ...prev,
+                    resumeProfiles: exists
+                      ? prev.resumeProfiles.map((r) => (r.id === profile.id ? profile : r))
+                      : [profile, ...prev.resumeProfiles],
+                  };
+                });
+              }}
+              onDeleteResume={(id) => {
+                setDb((prev) => ({
+                  ...prev,
+                  resumeProfiles: prev.resumeProfiles.filter((r) => r.id !== id),
+                }));
+              }}
+              onSavePreset={(preset) => {
+                setDb((prev) => {
+                  const exists = prev.govtPresets.some((p) => p.id === preset.id);
+                  return {
+                    ...prev,
+                    govtPresets: exists
+                      ? prev.govtPresets.map((p) => (p.id === preset.id ? preset : p))
+                      : [...prev.govtPresets, preset],
+                  };
+                });
+              }}
+              onDeletePreset={(id) => {
+                setDb((prev) => ({
+                  ...prev,
+                  govtPresets: prev.govtPresets.filter((p) => p.id !== id),
+                }));
+              }}
+              onAddJobDoc={(doc) => {
+                setDb((prev) => ({
+                  ...prev,
+                  jobDocuments: [doc, ...prev.jobDocuments],
+                }));
+              }}
+              onUpdateJobDoc={(doc) => {
+                setDb((prev) => ({
+                  ...prev,
+                  jobDocuments: prev.jobDocuments.map((d) => (d.id === doc.id ? doc : d)),
+                }));
+              }}
+              onDeleteJobDoc={(id) => {
+                setDb((prev) => ({
+                  ...prev,
+                  jobDocuments: prev.jobDocuments.filter((d) => d.id !== id),
+                }));
+              }}
+              onSaveChecklist={(applicationChecklist) => {
+                setDb((prev) => ({ ...prev, applicationChecklist }));
+              }}
+            />
+          )}
+
+          {/* Single Consolidated Health Module inside VYRONIQ */}
+          {activeSection === 'health' && (
+            <HealthHubView
+              db={db}
+              activeSubSection={healthSubSection}
+              onSelectSubSection={setHealthSubSection}
+              onNavigateMainApp={handleNavigate}
+              onUpdateWidgets={(dashboardWidgets) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: { ...prev.vitalPro, dashboardWidgets },
+                }))
+              }
+              onUpdatePreferredMetrics={(preferredMetrics) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: { ...prev.vitalPro, preferredMetrics },
+                }))
+              }
+              onSaveRun={(run) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: { ...prev.vitalPro, runs: [run, ...prev.vitalPro.runs] },
+                }))
+              }
+              onDeleteRun={(runId) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    runs: prev.vitalPro.runs.filter((r) => r.id !== runId),
+                  },
+                }))
+              }
+              onSaveYogaLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    yogaLogs: [log, ...prev.vitalPro.yogaLogs],
+                  },
+                }))
+              }
+              onDeleteYogaLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    yogaLogs: prev.vitalPro.yogaLogs.filter((y) => y.id !== id),
+                  },
+                }))
+              }
+              onSaveBreathingLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    breathingLogs: [log, ...prev.vitalPro.breathingLogs],
+                  },
+                }))
+              }
+              onDeleteBreathingLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    breathingLogs: prev.vitalPro.breathingLogs.filter((b) => b.id !== id),
+                  },
+                }))
+              }
+              onSaveActivityLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    activityLogs: [log, ...prev.vitalPro.activityLogs],
+                  },
+                }))
+              }
+              onDeleteActivityLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    activityLogs: prev.vitalPro.activityLogs.filter((a) => a.id !== id),
+                  },
+                }))
+              }
+              onAddSleepLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    sleepLogs: [log, ...prev.vitalPro.sleepLogs],
+                  },
+                }))
+              }
+              onUpdateSleepLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    sleepLogs: prev.vitalPro.sleepLogs.map((s) =>
+                      s.id === log.id ? log : s
+                    ),
+                  },
+                }))
+              }
+              onDeleteSleepLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    sleepLogs: prev.vitalPro.sleepLogs.filter((s) => s.id !== id),
+                  },
+                }))
+              }
+              onAddHydrationLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    hydrationLogs: [log, ...prev.vitalPro.hydrationLogs],
+                  },
+                }))
+              }
+              onUpdateHydrationLog={(log) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    hydrationLogs: prev.vitalPro.hydrationLogs.map((h) =>
+                      h.id === log.id ? log : h
+                    ),
+                  },
+                }))
+              }
+              onDeleteHydrationLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    hydrationLogs: prev.vitalPro.hydrationLogs.filter((h) => h.id !== id),
+                  },
+                }))
+              }
+              onAddNutritionLog={(entry) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    nutritionLogs: [entry, ...(prev.vitalPro.nutritionLogs || [])],
+                  },
+                }))
+              }
+              onUpdateNutritionLog={(entry) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    nutritionLogs: (prev.vitalPro.nutritionLogs || []).map((n) =>
+                      n.id === entry.id ? entry : n
+                    ),
+                  },
+                }))
+              }
+              onDeleteNutritionLog={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    nutritionLogs: (prev.vitalPro.nutritionLogs || []).filter(
+                      (n) => n.id !== id
+                    ),
+                  },
+                }))
+              }
+              onAddJournalEntry={(entry) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    wellnessJournal: [entry, ...prev.vitalPro.wellnessJournal],
+                  },
+                }))
+              }
+              onUpdateJournalEntry={(entry) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    wellnessJournal: prev.vitalPro.wellnessJournal.map((j) =>
+                      j.id === entry.id ? entry : j
+                    ),
+                  },
+                }))
+              }
+              onDeleteJournalEntry={(id) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    wellnessJournal: prev.vitalPro.wellnessJournal.filter(
+                      (j) => j.id !== id
+                    ),
+                  },
+                }))
+              }
+              onUpdateVitalSettings={(settings) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: { ...prev.vitalPro, settings },
+                }))
+              }
+              onToggleMorningRoutineToday={(itemId, date) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    morningRoutine: (prev.vitalPro.morningRoutine || []).map((item) => {
+                      if (item.id !== itemId) return item;
+                      const done = item.completedDates.includes(date);
+                      return {
+                        ...item,
+                        completedDates: done
+                          ? item.completedDates.filter((d) => d !== date)
+                          : [...item.completedDates, date],
+                      };
+                    }),
+                  },
+                }))
+              }
+              onAddMorningRoutineItem={(title, durationMinutes) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    morningRoutine: [
+                      ...(prev.vitalPro.morningRoutine || []),
+                      {
+                        id: `mr_${Date.now()}`,
+                        title,
+                        durationMinutes,
+                        completedDates: [],
+                      },
+                    ],
+                  },
+                }))
+              }
+              onDeleteMorningRoutineItem={(itemId) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    morningRoutine: (prev.vitalPro.morningRoutine || []).filter(
+                      (item) => item.id !== itemId
+                    ),
+                  },
+                }))
+              }
+              onUpdateNotifications={(notifications) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    settings: {
+                      ...prev.vitalPro.settings,
+                      notifications,
+                    },
+                  },
+                }))
+              }
+              onClearVitalProData={() =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...createInitialVitalProState(),
+                    themeMode: prev.vitalPro.themeMode,
+                  },
+                }))
+              }
+            />
+          )}
+
+          {activeSection === 'settings' && (
+            <SettingsView
+              db={db}
+              onUpdateProfile={(profile: UserProfile) => {
+                setDb((prev) => ({ ...prev, profile }));
+              }}
+              onUpdatePreferences={(preferences) => {
+                setDb((prev) => ({ ...prev, preferences }));
+              }}
+              onUpdateAttendanceSettings={(attendanceSettings: AttendanceSettings) => {
+                setDb((prev) => ({ ...prev, attendanceSettings }));
+              }}
+              onUpdateThemeMode={handleSetThemeMode}
+              onUpdateVitalSettings={(settings) =>
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: { ...prev.vitalPro, settings },
+                }))
+              }
+              onAddSubject={(subject: Subject) => {
+                setDb((prev) => ({
+                  ...prev,
+                  subjects: [...prev.subjects, subject],
+                }));
+              }}
+              onDeleteSubject={(subjectId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  subjects: prev.subjects.filter((s) => s.id !== subjectId),
+                  preferences:
+                    prev.preferences.defaultSubjectId === subjectId
+                      ? { ...prev.preferences, defaultSubjectId: undefined }
+                      : prev.preferences,
+                }));
+              }}
+              onImportDatabase={(nextState) => setDb(nextState)}
+              onClearSampleData={() => {
+                setDb((prev) => ({
+                  ...prev,
+                  timetable: prev.timetable.filter((t) => !t.isSampleData),
+                  focusSessions: prev.focusSessions.filter((f) => !f.isSampleData),
+                  alarmHistory: prev.alarmHistory.filter((h) => !h.isSampleData),
+                  analyticsRecords: prev.analyticsRecords.filter(
+                    (r) => !r.isSampleData
+                  ),
+                  preferences: { ...prev.preferences, showSampleBaseline: false },
+                }));
+              }}
+              onClearVitalProData={() => {
+                setDb((prev) => ({
+                  ...prev,
+                  vitalPro: {
+                    ...createInitialVitalProState(),
+                    themeMode: prev.vitalPro.themeMode,
+                  },
+                }));
+              }}
+              onResetSettingsOnly={() => {
+                const fresh = createInitialSampleState();
+                const freshVital = createInitialVitalProState();
+                setDb((prev) => ({
+                  ...prev,
+                  preferences: { ...fresh.preferences },
+                  attendanceSettings: { ...fresh.attendanceSettings },
+                  disciplineWeights: { ...fresh.disciplineWeights },
+                  vitalPro: {
+                    ...prev.vitalPro,
+                    themeMode: freshVital.themeMode,
+                    dashboardWidgets: freshVital.dashboardWidgets.map((w) => ({
+                      ...w,
+                    })),
+                    preferredMetrics: [...freshVital.preferredMetrics],
+                    settings: { ...freshVital.settings },
+                  },
+                }));
+              }}
+              onResetAllData={() => {
+                clearAllJobDocBlobs().catch(() => {});
+                setDb(createInitialSampleState());
+              }}
+            />
+          )}
+          </ErrorBoundary>
+          <footer className="mt-10 pt-5 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B]/80 md:hidden whitespace-nowrap">
+            <span>Made in India</span>
+            <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" aria-label="heart" />
+          </footer>
+        </div>
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[62px] pb-[env(safe-area-inset-bottom)] bg-[#0D1012]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-5 items-center"
+      >
+        {mobilePrimaryTabs.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleNavigate(item.id)}
+              className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${
+                isActive ? 'text-[#00D68F]' : 'text-[#929B9B]'
+              }`}
+            >
+              {isActive && (
+                <span className="absolute top-0 w-6 h-0.5 rounded-full bg-[#00D68F]" />
+              )}
+              <Icon className="w-5 h-5" />
+              <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen(true)}
+          className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${
+            mobileSecondaryTabs.some((t) => t.id === activeSection)
+              ? activeSection === 'health'
+                ? 'text-cyan-400'
+                : 'text-[#00D68F]'
+              : 'text-[#929B9B]'
+          }`}
+        >
+          {mobileSecondaryTabs.some((t) => t.id === activeSection) && (
+            <span
+              className={`absolute top-0 w-6 h-0.5 rounded-full ${
+                activeSection === 'health' ? 'bg-cyan-400' : 'bg-[#00D68F]'
+              }`}
+            />
+          )}
+          <Menu className="w-5 h-5" />
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+            More
+          </span>
+        </button>
+      </nav>
+
+      {/* Mobile Bottom Sheet for Remaining Navigation Modules */}
+      {mobileMoreOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMoreOpen(false);
+          }}
+          className="md:hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end"
+        >
+          <div className="mobile-sheet-enter w-full max-h-[86dvh] overflow-y-auto rounded-t-3xl bg-[#121719] border-t border-white/[0.1] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4">
+            <div className="w-10 h-1.5 bg-white/20 rounded-full mx-auto" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-[#F5F7F7]">
+                  All Modules
+                </h2>
+                <p className="text-[11px] text-[#929B9B]">
+                  Tap any tool to switch instantly
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#929B9B]"
+                aria-label="Close modules menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {activeFocus && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setActiveSection('focus');
+                  setFocusFullscreenOpen(true);
+                }}
+                className="w-full rounded-2xl bg-[#00D68F]/12 border border-[#00D68F]/35 px-4 py-3 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform"
+              >
+                <div className="text-left min-w-0">
+                  <div className="text-[11px] font-semibold text-[#00D68F]">
+                    Focus Timer Running
+                  </div>
+                  <div className="text-xs text-[#F5F7F7] truncate">
+                    {activeFocusSubjectName}
+                  </div>
+                </div>
+                <span className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7]">
+                  {String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:
+                  {String(activeFocus.remainingSeconds % 60).padStart(2, '0')}
+                </span>
+              </button>
+            )}
+
+            <div className="space-y-4 pb-2">
+              {NAV_GROUP_ORDER.map((group) => {
+                const items = mobileSecondaryTabs.filter(
+                  (item) => item.group === group.id
+                );
+                if (items.length === 0) return null;
+                return (
+                  <div key={group.id} className="space-y-2">
+                    {group.label && (
+                      <div className="px-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#929B9B]/80">
+                        {group.label}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeSection === item.id;
+                        const isHealth = item.id === 'health';
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleNavigate(item.id)}
+                            className={`min-h-[50px] px-3.5 rounded-2xl border flex items-center gap-2.5 text-left active:scale-[0.98] transition-transform ${
+                              isActive
+                                ? isHealth
+                                  ? 'bg-cyan-500/15 border-cyan-500 text-cyan-400'
+                                  : 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                                : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                isHealth ? 'text-cyan-400' : ''
+                              }`}
+                            />
+                            <span className="text-xs font-medium truncate">
+                              {item.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Global Ironclad Focus Lock Shield Portal */}
+      {activeFocus && (
+        <FocusLockOverlay
+          db={db}
+          activeSession={activeFocus}
+          fullscreenOpen={focusFullscreenOpen}
+          onSetFullscreenOpen={setFocusFullscreenOpen}
+          onTogglePause={() =>
+            setActiveFocus((prev) => (prev ? togglePauseFocusState(prev) : prev))
+          }
+          onCompleteSession={handleCompleteFocusSession}
+          onStartEmergencyBreak={handleStartEmergencyBreak}
+          onEndEmergencyBreakEarly={handleEndEmergencyBreakEarly}
+          onEmergencyExit={handleEmergencyExitFocus}
+          awayNotice={focusAwayNotice}
+          onDismissAwayNotice={() => setFocusAwayNotice('')}
+          onRecordTabSwitch={() =>
+            setActiveFocus((prev) =>
+              prev ? { ...prev, tabSwitches: prev.tabSwitches + 1 } : prev
+            )
+          }
+          onSaveQuickNote={(subjectId, title, content) => {
+            const nowIso = new Date().toISOString();
+            setDb((prev) => ({
+              ...prev,
+              studyNotes: [
+                {
+                  id: `note_${Date.now()}`,
+                  subjectId,
+                  title,
+                  content,
+                  createdAt: nowIso,
+                  updatedAt: nowIso,
+                },
+                ...prev.studyNotes,
+              ],
+            }));
+          }}
+          onAddPdfDocument={(doc: PDFDocumentRecord) => {
+            setDb((prev) => ({
+              ...prev,
+              pdfDocuments: [doc, ...prev.pdfDocuments],
+            }));
+          }}
+          onRenamePdfDocument={(docId: string, newTitle: string) => {
+            setDb((prev) => ({
+              ...prev,
+              pdfDocuments: prev.pdfDocuments.map((d) =>
+                d.id === docId ? { ...d, title: newTitle } : d
+              ),
+            }));
+          }}
+          onDeletePdfDocument={(docId: string) => {
+            setDb((prev) => {
+              const nextProg = { ...prev.pdfProgress };
+              delete nextProg[docId];
+              return {
+                ...prev,
+                pdfDocuments: prev.pdfDocuments.filter((d) => d.id !== docId),
+                pdfProgress: nextProg,
+              };
+            });
+          }}
+          onUpdatePdfProgress={(progress: PDFProgress, pagesDelta: number) => {
+            setDb((prev) => ({
+              ...prev,
+              pdfDocuments: prev.pdfDocuments.map((d) =>
+                d.id === progress.documentId
+                  ? { ...d, lastOpenedAt: new Date().toISOString() }
+                  : d
+              ),
+              pdfProgress: {
+                ...prev.pdfProgress,
+                [progress.documentId]: progress,
+              },
+              analyticsRecords:
+                pagesDelta > 0
+                  ? recordDailyDelta(prev, { pdfPagesRead: pagesDelta })
+                  : prev.analyticsRecords,
+            }));
+          }}
+          onAddStudyNote={(
+            note: Omit<StudyNote, 'id' | 'createdAt' | 'updatedAt'>
+          ) => {
+            const nowIso = new Date().toISOString();
+            setDb((prev) => ({
+              ...prev,
+              studyNotes: [
+                {
+                  ...note,
+                  id: `note_${Date.now()}`,
+                  createdAt: nowIso,
+                  updatedAt: nowIso,
+                },
+                ...prev.studyNotes,
+              ],
+            }));
+          }}
+          onUpdateStudyNote={(updated: StudyNote) => {
+            setDb((prev) => ({
+              ...prev,
+              studyNotes: prev.studyNotes.map((n) =>
+                n.id === updated.id ? updated : n
+              ),
+            }));
+          }}
+          onDeleteStudyNote={(noteId: string) => {
+            setDb((prev) => ({
+              ...prev,
+              studyNotes: prev.studyNotes.filter((n) => n.id !== noteId),
+            }));
+          }}
+          onSaveFlashcard={(card: FlashcardItem) => {
+            setDb((prev) => {
+              const list = prev.flashcards || [];
+              const exists = list.some((c) => c.id === card.id);
+              return {
+                ...prev,
+                flashcards: exists
+                  ? list.map((c) => (c.id === card.id ? card : c))
+                  : [card, ...list],
+              };
+            });
+          }}
+          onDeleteFlashcard={(cardId: string) => {
+            setDb((prev) => ({
+              ...prev,
+              flashcards: (prev.flashcards || []).filter(
+                (c) => c.id !== cardId
+              ),
+            }));
+          }}
+          onAddCalculation={(item: CalculationHistoryItem) => {
+            setDb((prev) => ({
+              ...prev,
+              calculatorHistory: [item, ...prev.calculatorHistory].slice(0, 50),
+            }));
+          }}
+          onClearCalcHistory={() => {
+            setDb((prev) => ({ ...prev, calculatorHistory: [] }));
+          }}
+        />
+      )}
+
+      {focusCompletionAlert && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#121719] border border-[#00D68F]/45 shadow-2xl p-6 text-center space-y-5">
+            <div className="mx-auto w-16 h-16 rounded-2xl bg-[#00D68F]/15 border border-[#00D68F]/40 flex items-center justify-center">
+              <BellRing
+                className={`w-8 h-8 text-[#00D68F] ${
+                  focusCompletionAlert.ringing ? 'animate-bounce' : ''
+                }`}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold tracking-wide text-[#00D68F]">
+                {focusCompletionAlert.ringing
+                  ? 'Focus Session Complete · Ringing'
+                  : 'Focus Session Complete'}
+              </p>
+              <h2 className="text-xl font-semibold text-[#F5F7F7]">
+                {focusCompletionAlert.subjectName}
+              </h2>
+              <p className="text-sm text-[#929B9B]">
+                {focusCompletionAlert.studyTarget}
+              </p>
+              <p className="text-xs font-mono tabular-nums text-[#F5F7F7]/80 pt-1">
+                {focusCompletionAlert.actualMinutes}m completed · {focusCompletionAlert.mode} mode
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={handleDismissFocusCompletionAlert}
+                className="flex-1 min-h-[46px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] transition-colors"
+              >
+                {focusCompletionAlert.ringing ? 'Stop Ring & Done' : 'Done'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleDismissFocusCompletionAlert();
+                  setActiveSection('focus');
+                }}
+                className="min-h-[46px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.12] text-sm font-medium text-[#F5F7F7] hover:bg-white/[0.04] transition-colors"
+              >
+                Start Next
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showFirstTimeGuide && !isStrictFocusActive && (
+        <FirstTimeGuideModal onClose={() => setShowFirstTimeGuide(false)} />
+      )}
+
+      {showSplash && !isStrictFocusActive && (
+        <LearvexaSplashScreen onDone={() => setShowSplash(false)} />
+      )}
+    </div>
+  );
+}

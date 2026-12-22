@@ -1,0 +1,150 @@
+import { AlarmConfiguration, DayOfWeek } from './types';
+
+export const ALARM_LABEL_PRESETS = [
+  'Wake Up',
+  'Study',
+  'Library',
+  'Revision',
+  'Morning Mock',
+  'Night Recall',
+];
+
+const JS_DAY_TO_DOW: DayOfWeek[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export interface NextAlarmOccurrence {
+  alarm: AlarmConfiguration;
+  triggerDate: Date;
+  isToday: boolean;
+  countdownLabel: string;
+}
+
+export function getNextAlarmOccurrence(
+  alarms: AlarmConfiguration[],
+  now: Date = new Date()
+): NextAlarmOccurrence | null {
+  const enabled = alarms.filter((a) => a.enabled);
+  if (enabled.length === 0) return null;
+
+  let best: { alarm: AlarmConfiguration; triggerDate: Date } | null = null;
+
+  for (const alarm of enabled) {
+    const [hhRaw, mmRaw] = alarm.time.split(':').map(Number);
+    const hh = Number.isFinite(hhRaw) ? hhRaw : 6;
+    const mm = Number.isFinite(mmRaw) ? mmRaw : 0;
+
+    for (let offsetDays = 0; offsetDays <= 7; offsetDays++) {
+      const candidate = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + offsetDays,
+        hh,
+        mm,
+        0,
+        0
+      );
+
+      if (candidate.getTime() <= now.getTime()) {
+        continue;
+      }
+
+      const candidateDow = JS_DAY_TO_DOW[candidate.getDay()];
+      if (alarm.repeatDays.length === 0 || alarm.repeatDays.includes(candidateDow)) {
+        if (!best || candidate.getTime() < best.triggerDate.getTime()) {
+          best = { alarm, triggerDate: candidate };
+        }
+        break;
+      }
+    }
+  }
+
+  if (!best) return null;
+
+  const diffMs = Math.max(0, best.triggerDate.getTime() - now.getTime());
+  const totalMins = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hrs = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+
+  let countdownLabel = 'in <1m';
+  if (days > 0) {
+    countdownLabel = `in ${days}d ${hrs}h`;
+  } else if (hrs > 0) {
+    countdownLabel = `in ${hrs}h ${mins}m`;
+  } else if (mins > 0) {
+    countdownLabel = `in ${mins}m`;
+  }
+
+  const isToday =
+    best.triggerDate.getFullYear() === now.getFullYear() &&
+    best.triggerDate.getMonth() === now.getMonth() &&
+    best.triggerDate.getDate() === now.getDate();
+
+  return {
+    alarm: best.alarm,
+    triggerDate: best.triggerDate,
+    isToday,
+    countdownLabel,
+  };
+}
+
+export function formatRepeatSchedule(repeatDays: DayOfWeek[]): string {
+  if (repeatDays.length === 0) return 'One-time';
+  if (repeatDays.length === 7) return 'Daily';
+  const weekdays: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  if (
+    repeatDays.length === 5 &&
+    weekdays.every((d) => repeatDays.includes(d))
+  ) {
+    return 'Mon–Fri';
+  }
+  const weekend: DayOfWeek[] = ['Sat', 'Sun'];
+  if (
+    repeatDays.length === 2 &&
+    weekend.every((d) => repeatDays.includes(d))
+  ) {
+    return 'Weekends';
+  }
+  return repeatDays.join(', ');
+}
+
+export function generateSecureQrToken(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+  return `LEARVEXA-QR-${hex}`;
+}
+
+export function maskQrTokenForDisplay(payload: string): string {
+  const trimmed = payload.trim();
+  if (!trimmed) return 'Not Linked';
+  if (trimmed.length <= 8) return `${trimmed.slice(0, 2)}••••${trimmed.slice(-2)}`;
+  return `${trimmed.slice(0, 6)}••••${trimmed.slice(-4)}`;
+}
+
+export function verifyScannedQrPayload(
+  scanned: string | null | undefined,
+  expected: string | null | undefined
+): boolean {
+  const a = (scanned ?? '').trim();
+  const b = (expected ?? '').trim();
+  if (!a || !b) return false;
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function resolveAlarmDismissMethod(alarm: AlarmConfiguration): 'normal' | 'qr' {
+  if (alarm.dismissMethod === 'qr') return 'qr';
+  if (alarm.dismissMethod === 'normal') return 'normal';
+  return alarm.challengesEnabled && alarm.enableQrChallenge ? 'qr' : 'normal';
+}
+

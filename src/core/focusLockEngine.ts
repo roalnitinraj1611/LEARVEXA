@@ -1,0 +1,670 @@
+import {
+  ActiveFocusState,
+  AppDatabaseState,
+  DayOfWeek,
+  FocusModeType,
+  ScheduledFocusRule,
+} from './types';
+
+const ACTIVE_FOCUS_STORAGE_KEY = 'vyroniq_active_focus_lock_v2';
+const TRIGGERED_SCHEDULE_KEY = 'vyroniq_triggered_autolock_v1';
+
+const DAY_MAP: DayOfWeek[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export interface DueAutoLockTrigger {
+  triggerKey: string; // YYYY-MM-DD_ruleId
+  ruleId: string;
+  title: string;
+  subjectId: string;
+  studyTarget: string;
+  mode: FocusModeType;
+  plannedMinutes: number;
+  remainingSeconds: number;
+  endTimeHHMM: string;
+  allowPdfInsideLock: boolean;
+  autoFullscreen: boolean;
+}
+
+export function getTodayDateKey(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function parseTimeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+export function computeWindowDurationMinutes(startHHMM: string, endHHMM: string): number {
+  const s = parseTimeToMinutes(startHHMM);
+  const e = parseTimeToMinutes(endHHMM);
+  let diff = e - s;
+  if (diff <= 0) diff += 24 * 60;
+  return Math.max(5, Math.min(480, diff));
+}
+
+export function loadActiveFocusState(nowMs = Date.now()): ActiveFocusState | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_FOCUS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveFocusState;
+    if (!parsed || !parsed.sessionId) return null;
+    const { nextState, event } = reconcileFocusState(parsed, nowMs);
+    // If session finished while closed, still return it with remainingSeconds = 0 so App finalizes & logs it
+    if (event === 'session_completed') {
+      return { ...nextState, remainingSeconds: 0, isRunning: false };
+    }
+    return nextState;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveFocusState(state: ActiveFocusState | null): void {
+  try {
+    if (!state) {
+      localStorage.removeItem(ACTIVE_FOCUS_STORAGE_KEY);
+    } else {
+      localStorage.setItem(ACTIVE_FOCUS_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadTriggeredAutoLockKeys(todayKey = getTodayDateKey()): Set<string> {
+  try {
+    const raw = localStorage.getItem(TRIGGERED_SCHEDULE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as { date?: string; keys?: string[] };
+    if (parsed.date !== todayKey || !Array.isArray(parsed.keys)) {
+      return new Set();
+    }
+    return new Set(parsed.keys);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markAutoLockKeyHandled(triggerKey: string, todayKey = getTodayDateKey()): void {
+  try {
+    const existing = loadTriggeredAutoLockKeys(todayKey);
+    existing.add(triggerKey);
+    localStorage.setItem(
+      TRIGGERED_SCHEDULE_KEY,
+      JSON.stringify({ date: todayKey, keys: Array.from(existing) })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function createFocusSessionState(config: {
+  subjectId: string;
+  studyTarget: string;
+  mode: FocusModeType;
+  plannedMinutes: number;
+  remainingSecondsOverride?: number;
+  scheduledRuleId?: string;
+  allowPdfInsideLock?: boolean;
+  maxEmergencyBreaks?: number;
+  nowMs?: number;
+}): ActiveFocusState {
+  const nowMs = config.nowMs ?? Date.now();
+  const remSecs =
+    typeof config.remainingSecondsOverride === 'number'
+      ? Math.max(10, Math.round(config.remainingSecondsOverride))
+      : Math.max(60, Math.round(config.plannedMinutes * 60));
+
+  const maxBreaks =
+    typeof config.maxEmergencyBreaks === 'number'
+      ? Math.max(0, Math.min(10, Math.round(config.maxEmergencyBreaks)))
+      : 2;
+
+  return {
+    sessionId: `afs_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+    subjectId: config.subjectId,
+    studyTarget: config.studyTarget,
+    mode: config.mode,
+    plannedMinutes: Math.max(1, Math.round(config.plannedMinutes)),
+    remainingSeconds: remSecs,
+    endsAtMs: nowMs + remSecs * 1000,
+    isRunning: true,
+    isPaused: false,
+    startedAtIso: new Date(nowMs).toISOString(),
+    interruptions: 0,
+    tabSwitches: 0,
+    scheduledRuleId: config.scheduledRuleId,
+    allowPdfInsideLock: config.allowPdfInsideLock ?? true,
+    emergencyBreakUsedCount: 0,
+    maxEmergencyBreaks: maxBreaks,
+    emergencyBreak: null,
+    autoPausedAway: false,
+    awayPausedAtMs: null,
+    totalAwaySeconds: 0,
+  };
+}
+
+export function startEmergencyBreakState(
+  state: ActiveFocusState,
+  durationMinutes: number,
+  reason: string,
+  nowMs = Date.now()
+): ActiveFocusState {
+  // Snapshot exact remaining study seconds before freezing study timer
+  const currentStudyRemaining =
+    state.isRunning && !state.isPaused && state.endsAtMs
+      ? Math.max(1, Math.ceil((state.endsAtMs - nowMs) / 1000))
+      : state.remainingSeconds;
+
+  const breakSecs = Math.max(60, Math.min(15 * 60, Math.round(durationMinutes * 60)));
+
+  return {
+    ...state,
+    remainingSeconds: currentStudyRemaining,
+    endsAtMs: null, // Freeze study timer wall-clock deadline while on emergency break
+    isPaused: true,
+    interruptions: state.interruptions + 1,
+    emergencyBreakUsedCount: state.emergencyBreakUsedCount + 1,
+    autoPausedAway: false,
+    awayPausedAtMs: null,
+    emergencyBreak: {
+      active: true,
+      durationSeconds: breakSecs,
+      remainingSeconds: breakSecs,
+      endsAtMs: nowMs + breakSecs * 1000,
+      reason: reason.trim() || 'Emergency Break',
+      startedAtIso: new Date(nowMs).toISOString(),
+    },
+  };
+}
+
+export function resumeFromEmergencyBreakState(
+  state: ActiveFocusState,
+  nowMs = Date.now()
+): ActiveFocusState {
+  const studyRem = Math.max(1, state.remainingSeconds);
+  return {
+    ...state,
+    isRunning: true,
+    isPaused: false,
+    endsAtMs: nowMs + studyRem * 1000,
+    emergencyBreak: null,
+    autoPausedAway: false,
+    awayPausedAtMs: null,
+  };
+}
+
+export function formatAwayDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds));
+  if (s < 60) return `${s}s`;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
+
+export function pauseForAppSwitchState(
+  state: ActiveFocusState,
+  nowMs = Date.now()
+): ActiveFocusState {
+  const isStrict = state.mode === 'Strict' || state.mode === 'DedicatedKiosk';
+  if (
+    !isStrict ||
+    state.emergencyBreak?.active ||
+    !state.isRunning ||
+    state.isPaused ||
+    state.autoPausedAway
+  ) {
+    return state;
+  }
+
+  const currentRemaining = state.endsAtMs
+    ? Math.max(1, Math.ceil((state.endsAtMs - nowMs) / 1000))
+    : Math.max(1, state.remainingSeconds);
+
+  return {
+    ...state,
+    remainingSeconds: currentRemaining,
+    endsAtMs: null,
+    isPaused: true,
+    autoPausedAway: true,
+    awayPausedAtMs: nowMs,
+    tabSwitches: state.tabSwitches + 1,
+  };
+}
+
+export function resumeFromAppSwitchState(
+  state: ActiveFocusState,
+  nowMs = Date.now()
+): { nextState: ActiveFocusState; awaySeconds: number } {
+  if (!state.autoPausedAway || state.emergencyBreak?.active) {
+    return { nextState: state, awaySeconds: 0 };
+  }
+
+  const awaySeconds =
+    typeof state.awayPausedAtMs === 'number' && state.awayPausedAtMs > 0
+      ? Math.max(0, Math.round((nowMs - state.awayPausedAtMs) / 1000))
+      : 0;
+  const studyRem = Math.max(1, state.remainingSeconds);
+
+  return {
+    nextState: {
+      ...state,
+      isRunning: true,
+      isPaused: false,
+      autoPausedAway: false,
+      awayPausedAtMs: null,
+      endsAtMs: nowMs + studyRem * 1000,
+      totalAwaySeconds: (state.totalAwaySeconds || 0) + awaySeconds,
+    },
+    awaySeconds,
+  };
+}
+
+export function togglePauseFocusState(
+  state: ActiveFocusState,
+  nowMs = Date.now()
+): ActiveFocusState {
+  if (state.emergencyBreak?.active) return state;
+  if (!state.isPaused) {
+    const rem = state.endsAtMs
+      ? Math.max(1, Math.ceil((state.endsAtMs - nowMs) / 1000))
+      : state.remainingSeconds;
+    return {
+      ...state,
+      isPaused: true,
+      remainingSeconds: rem,
+      endsAtMs: null,
+    };
+  }
+  return {
+    ...state,
+    isPaused: false,
+    endsAtMs: nowMs + Math.max(1, state.remainingSeconds) * 1000,
+  };
+}
+
+export function reconcileFocusState(
+  state: ActiveFocusState,
+  nowMs = Date.now()
+): {
+  nextState: ActiveFocusState;
+  event: 'none' | 'break_ended_resumed' | 'session_completed';
+} {
+  // 1. If Emergency Break is active, tick it against wall clock & auto-resume when 0
+  if (state.emergencyBreak && state.emergencyBreak.active) {
+    const breakRem = Math.ceil((state.emergencyBreak.endsAtMs - nowMs) / 1000);
+    if (breakRem <= 0) {
+      return {
+        nextState: resumeFromEmergencyBreakState(state, nowMs),
+        event: 'break_ended_resumed',
+      };
+    }
+    return {
+      nextState: {
+        ...state,
+        emergencyBreak: {
+          ...state.emergencyBreak,
+          remainingSeconds: breakRem,
+        },
+      },
+      event: 'none',
+    };
+  }
+
+  // 2. If paused in Normal mode, keep frozen
+  if (!state.isRunning || state.isPaused || state.endsAtMs === null) {
+    return { nextState: state, event: 'none' };
+  }
+
+  // 3. Recompute remaining study seconds from wall-clock deadline
+  const studyRem = Math.ceil((state.endsAtMs - nowMs) / 1000);
+  if (studyRem <= 0) {
+    return {
+      nextState: {
+        ...state,
+        remainingSeconds: 0,
+        isRunning: false,
+      },
+      event: 'session_completed',
+    };
+  }
+
+  return {
+    nextState: {
+      ...state,
+      remainingSeconds: studyRem,
+    },
+    event: 'none',
+  };
+}
+
+export function evaluateDueScheduledAutoLock(
+  db: AppDatabaseState,
+  nowMs = Date.now()
+): DueAutoLockTrigger | null {
+  const now = new Date(nowMs);
+  const todayKey = getTodayDateKey(nowMs);
+  const todayDay = DAY_MAP[now.getDay()];
+  const handled = loadTriggeredAutoLockKeys(todayKey);
+
+  const currentSecOfDay =
+    now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+
+  const candidates: ScheduledFocusRule[] = [
+    ...(db.focusSchedules || []),
+    ...(db.preferences.focusAutoLockTimetable !== false
+      ? db.timetable
+          .filter((t) => t.autoFocusLock && t.status === 'pending')
+          .map((t): ScheduledFocusRule => ({
+            id: `tt_${t.id}`,
+            title: t.title || 'Timetable Focus Lock',
+            subjectId: t.subjectId,
+            studyTarget: t.studyTarget || t.title || 'Scheduled Timetable Study',
+            startTime: t.startTime,
+            endTime: t.endTime,
+            days: t.dayOfWeek === 'Daily' ? [] : [t.dayOfWeek],
+            mode: 'Strict',
+            enabled: true,
+            autoFullscreen: true,
+            allowPdfInsideLock: true,
+            createdAt: new Date(nowMs).toISOString(),
+          }))
+      : []),
+  ];
+
+  for (const rule of candidates) {
+    if (!rule.enabled) continue;
+    if (rule.days.length > 0 && !rule.days.includes(todayDay)) continue;
+
+    const triggerKey = `${todayKey}_${rule.id}`;
+    if (handled.has(triggerKey)) continue;
+
+    const startMin = parseTimeToMinutes(rule.startTime);
+    const endMin = parseTimeToMinutes(rule.endTime);
+    const startSec = startMin * 60;
+    const endSec = endMin * 60;
+
+    // Currently supporting same-day windows cleanly, plus simple overnight before midnight
+    const isOvernight = endSec <= startSec;
+    const inWindow = isOvernight
+      ? currentSecOfDay >= startSec || currentSecOfDay < endSec
+      : currentSecOfDay >= startSec && currentSecOfDay < endSec;
+
+    if (!inWindow) continue;
+
+    let remainingSecs = isOvernight
+      ? currentSecOfDay >= startSec
+        ? 86400 - currentSecOfDay + endSec
+        : endSec - currentSecOfDay
+      : endSec - currentSecOfDay;
+
+    remainingSecs = Math.max(15, remainingSecs);
+    const totalPlanned = computeWindowDurationMinutes(rule.startTime, rule.endTime);
+
+    return {
+      triggerKey,
+      ruleId: rule.id,
+      title: rule.title,
+      subjectId: rule.subjectId,
+      studyTarget: rule.studyTarget || rule.title,
+      mode: rule.mode === 'Normal' ? 'Strict' : rule.mode,
+      plannedMinutes: totalPlanned,
+      remainingSeconds: remainingSecs,
+      endTimeHHMM: rule.endTime,
+      allowPdfInsideLock: rule.allowPdfInsideLock,
+      autoFullscreen: rule.autoFullscreen,
+    };
+  }
+
+  return null;
+}
+
+export function getNextArmedAutoLock(
+  db: AppDatabaseState,
+  nowMs = Date.now()
+): { rule: ScheduledFocusRule; startsInMinutes: number } | null {
+  const now = new Date(nowMs);
+  const todayDay = DAY_MAP[now.getDay()];
+  const todayKey = getTodayDateKey(nowMs);
+  const handled = loadTriggeredAutoLockKeys(todayKey);
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+
+  const rules: ScheduledFocusRule[] = [
+    ...(db.focusSchedules || []),
+    ...(db.preferences.focusAutoLockTimetable !== false
+      ? db.timetable
+          .filter((t) => t.autoFocusLock && t.status === 'pending')
+          .map((t): ScheduledFocusRule => ({
+            id: `tt_${t.id}`,
+            title: t.title || 'Timetable Focus Lock',
+            subjectId: t.subjectId,
+            studyTarget: t.studyTarget || t.title,
+            startTime: t.startTime,
+            endTime: t.endTime,
+            days: t.dayOfWeek === 'Daily' ? [] : [t.dayOfWeek],
+            mode: 'Strict',
+            enabled: true,
+            autoFullscreen: true,
+            allowPdfInsideLock: true,
+            createdAt: new Date(nowMs).toISOString(),
+          }))
+      : []),
+  ];
+
+  let best: { rule: ScheduledFocusRule; startsInMinutes: number } | null = null;
+  for (const r of rules) {
+    if (!r.enabled) continue;
+    if (r.days.length > 0 && !r.days.includes(todayDay)) continue;
+    if (handled.has(`${todayKey}_${r.id}`)) continue;
+    const startMin = parseTimeToMinutes(r.startTime);
+    if (startMin > nowMins) {
+      const diff = startMin - nowMins;
+      if (!best || diff < best.startsInMinutes) {
+        best = { rule: r, startsInMinutes: diff };
+      }
+    }
+  }
+  return best;
+}
+
+export function playFocusTransitionChime(type: 'lock' | 'resume' | 'complete'): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const freqs =
+      type === 'lock'
+        ? [392, 523.25]
+        : type === 'resume'
+        ? [440, 587.33, 880]
+        : [523.25, 659.25, 783.99];
+
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.14 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.45);
+    });
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1500);
+  } catch {
+    // Ignore autoplay blocks
+  }
+}
+
+export function formatEndClockFromRemaining(remainingSeconds: number, nowMs = Date.now()): string {
+  const end = new Date(nowMs + Math.max(0, remainingSeconds) * 1000);
+  return end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+class FocusCompletionRingEngine {
+  private ctx: AudioContext | null = null;
+  private loopTimer: number | null = null;
+  private stopTimer: number | null = null;
+  private playing = false;
+
+  private ensureContext(): AudioContext | null {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!this.ctx || this.ctx.state === 'closed') {
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Call inside a user click (e.g. Start Focus Lock) so audio can ring later without blocking. */
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore autoplay errors
+    }
+  }
+
+  private playBellCycle(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const startAt = now + idx * 0.16;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const overtoneGain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, startAt);
+
+        overtone.type = 'sine';
+        overtone.frequency.setValueAtTime(freq * 2, startAt);
+
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.24, startAt + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.85);
+
+        overtoneGain.gain.setValueAtTime(0.001, startAt);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.06, startAt + 0.02);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.55);
+
+        osc.connect(gain);
+        overtone.connect(overtoneGain);
+        gain.connect(ctx.destination);
+        overtoneGain.connect(ctx.destination);
+
+        osc.start(startAt);
+        overtone.start(startAt);
+        osc.stop(startAt + 0.9);
+        overtone.stop(startAt + 0.6);
+      });
+    } catch {
+      // Ignore playback errors
+    }
+  }
+
+  private triggerVibration(): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([300, 140, 300, 140, 450]);
+      }
+    } catch {
+      // Ignore unsupported vibration API
+    }
+  }
+
+  public preview(withVibration = false): void {
+    this.playBellCycle();
+    if (withVibration) this.triggerVibration();
+  }
+
+  public start(options?: {
+    withSound?: boolean;
+    withVibration?: boolean;
+    maxDurationMs?: number;
+    onAutoStop?: () => void;
+  }): void {
+    this.stop();
+    const withSound = options?.withSound !== false;
+    const withVibration = options?.withVibration !== false;
+    if (!withSound && !withVibration) return;
+
+    this.playing = true;
+    const runPulse = () => {
+      if (!this.playing) return;
+      if (withSound) this.playBellCycle();
+      if (withVibration) this.triggerVibration();
+    };
+
+    runPulse();
+    this.loopTimer = window.setInterval(runPulse, 2600);
+
+    const maxDurationMs = options?.maxDurationMs ?? 45000;
+    this.stopTimer = window.setTimeout(() => {
+      this.stop();
+      options?.onAutoStop?.();
+    }, maxDurationMs);
+  }
+
+  public stop(): void {
+    this.playing = false;
+    if (this.loopTimer !== null) {
+      window.clearInterval(this.loopTimer);
+      this.loopTimer = null;
+    }
+    if (this.stopTimer !== null) {
+      window.clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // Ignore unsupported vibration API
+    }
+  }
+
+  public isPlaying(): boolean {
+    return this.playing;
+  }
+}
+
+export const focusCompletionRingEngine = new FocusCompletionRingEngine();
+
