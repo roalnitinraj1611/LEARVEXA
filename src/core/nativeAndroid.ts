@@ -116,6 +116,66 @@ export async function hideNativeSplashScreen(): Promise<void> {
   }
 }
 
+interface PluginListenerHandle {
+  remove?: () => void | Promise<void>;
+}
+
+/**
+ * Safely attaches a Capacitor plugin listener whether the runtime returns a Promise
+ * (JS proxy) or a synchronous PluginListenerHandle (raw window.Capacitor.Plugins bridge).
+ */
+function attachAppListener(
+  appPlugin: AppPlugin,
+  eventName: 'backButton' | 'appUrlOpen' | 'appStateChange',
+  callback: (event: { canGoBack?: boolean; url?: string; isActive?: boolean }) => void
+): () => void {
+  let active = true;
+  let removeFn: (() => void | Promise<void>) | null = null;
+
+  const invokeSafeRemove = (fn: () => void | Promise<void>) => {
+    try {
+      void Promise.resolve(fn()).catch(() => {});
+    } catch {
+      // Ignore listener removal errors
+    }
+  };
+
+  try {
+    const maybeHandle = appPlugin.addListener(eventName, (event) => {
+      if (!active) return;
+      try {
+        callback(event);
+      } catch {
+        // Never crash native listener callback
+      }
+    }) as unknown as Promise<PluginListenerHandle> | PluginListenerHandle | undefined;
+
+    if (maybeHandle) {
+      void Promise.resolve(maybeHandle)
+        .then((handle) => {
+          if (handle && typeof handle.remove === 'function') {
+            if (!active) {
+              invokeSafeRemove(handle.remove.bind(handle));
+            } else {
+              removeFn = handle.remove.bind(handle);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // Ignore unsupported listener registration
+  }
+
+  return () => {
+    active = false;
+    if (removeFn) {
+      invokeSafeRemove(removeFn);
+      removeFn = null;
+    }
+  };
+}
+
 /**
  * Intercepts Android hardware back button / back gesture.
  * If handler returns true, navigation is handled inside the app.
@@ -123,38 +183,22 @@ export async function hideNativeSplashScreen(): Promise<void> {
  */
 export function registerNativeBackButton(onBack: () => boolean): () => void {
   const appPlugin = getPlugins()?.App;
-  if (!appPlugin) return () => {};
+  if (!appPlugin || typeof appPlugin.addListener !== 'function') return () => {};
 
-  let active = true;
-  let removeFn: (() => Promise<void>) | null = null;
-
-  void appPlugin
-    .addListener('backButton', () => {
-      if (!active) return;
-      const handled = onBack();
-      if (!handled) {
+  return attachAppListener(appPlugin, 'backButton', () => {
+    const handled = onBack();
+    if (!handled) {
+      try {
         if (typeof appPlugin.minimizeApp === 'function') {
-          void appPlugin.minimizeApp().catch(() => {});
+          void Promise.resolve(appPlugin.minimizeApp()).catch(() => {});
         } else if (typeof appPlugin.exitApp === 'function') {
-          void appPlugin.exitApp().catch(() => {});
+          void Promise.resolve(appPlugin.exitApp()).catch(() => {});
         }
+      } catch {
+        // Ignore
       }
-    })
-    .then((handle) => {
-      if (!active) {
-        void handle.remove().catch(() => {});
-      } else {
-        removeFn = handle.remove;
-      }
-    })
-    .catch(() => {});
-
-  return () => {
-    active = false;
-    if (removeFn) {
-      void removeFn().catch(() => {});
     }
-  };
+  });
 }
 
 /** Listen for Android launcher long-press shortcut deep links (learvexa://open?tab=...) */
@@ -162,10 +206,7 @@ export function registerNativeShortcutListener(
   onTab: (tab: 'focus' | 'alarm' | 'notes') => void
 ): () => void {
   const appPlugin = getPlugins()?.App;
-  if (!appPlugin) return () => {};
-
-  let active = true;
-  let removeFn: (() => Promise<void>) | null = null;
+  if (!appPlugin || typeof appPlugin.addListener !== 'function') return () => {};
 
   const parseUrl = (rawUrl?: string) => {
     if (!rawUrl) return;
@@ -182,26 +223,9 @@ export function registerNativeShortcutListener(
     }
   };
 
-  void appPlugin
-    .addListener('appUrlOpen', (event) => {
-      if (!active) return;
-      parseUrl(event?.url);
-    })
-    .then((handle) => {
-      if (!active) {
-        void handle.remove().catch(() => {});
-      } else {
-        removeFn = handle.remove;
-      }
-    })
-    .catch(() => {});
-
-  return () => {
-    active = false;
-    if (removeFn) {
-      void removeFn().catch(() => {});
-    }
-  };
+  return attachAppListener(appPlugin, 'appUrlOpen', (event) => {
+    parseUrl(event?.url);
+  });
 }
 
 /** Listen for native Android app foreground/background state changes */
@@ -209,33 +233,13 @@ export function registerNativeAppStateListener(
   onChange: (isActive: boolean) => void
 ): () => void {
   const appPlugin = getPlugins()?.App;
-  if (!appPlugin) return () => {};
+  if (!appPlugin || typeof appPlugin.addListener !== 'function') return () => {};
 
-  let active = true;
-  let removeFn: (() => Promise<void>) | null = null;
-
-  void appPlugin
-    .addListener('appStateChange', (event) => {
-      if (!active) return;
-      if (typeof event?.isActive === 'boolean') {
-        onChange(event.isActive);
-      }
-    })
-    .then((handle) => {
-      if (!active) {
-        void handle.remove().catch(() => {});
-      } else {
-        removeFn = handle.remove;
-      }
-    })
-    .catch(() => {});
-
-  return () => {
-    active = false;
-    if (removeFn) {
-      void removeFn().catch(() => {});
+  return attachAppListener(appPlugin, 'appStateChange', (event) => {
+    if (typeof event?.isActive === 'boolean') {
+      onChange(event.isActive);
     }
-  };
+  });
 }
 
 /** Subtle native haptic feedback on Android devices */
