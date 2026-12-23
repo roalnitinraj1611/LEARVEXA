@@ -15,48 +15,48 @@ export interface NativeCapabilityStatus {
 export const ANDROID_CAPABILITIES: NativeCapabilityStatus[] = [
   {
     id: 'kiosk_lock_task',
-    title: 'Dedicated Kiosk & Lock Task Mode',
-    androidApi: 'DevicePolicyManager.setLockTaskPackages() & Activity.startLockTask()',
-    webBehavior: 'Uses browser Fullscreen API + Wake Lock API with safe Esc/button exit.',
+    title: 'Strict Focus & Screen Lock',
+    androidApi: 'Android Screen Pinning',
+    webBehavior: 'Fullscreen study lock with safe exit controls.',
     status: 'requires_device_owner',
     explanation:
-      'True hardware-button and app-switching lock requires provisioning the device as a Dedicated Device (Device Owner) via Managed Provisioning / ADB dpm set-device-owner. A standard APK or web browser cannot elevate itself to Device Owner.',
+      'Keeps you inside your study session by pinning the screen and blocking Home, Recents, and Back until your timer finishes or you exit safely.',
   },
   {
     id: 'exact_alarm',
-    title: 'Exact Wake-Up Alarms & Reboot Rescheduling',
-    androidApi: 'AlarmManager.setExactAndAllowWhileIdle() + BOOT_COMPLETED BroadcastReceiver',
-    webBehavior: 'In-session live clock monitor & Web Audio synthesizer while app tab is open.',
+    title: 'Lock-Screen Alarms & Restart Safety',
+    androidApi: 'Android Alarm Protection',
+    webBehavior: 'Rings live while the app stays open.',
     status: 'pending_native_android',
     explanation:
-      'Background wake-up when the device is asleep or rebooted requires Android SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM and RECEIVE_BOOT_COMPLETED permissions plus battery optimization exemption.',
+      'On the Android app, alarms wake your screen with sound and full controls even when locked, off, or after restarting your phone.',
   },
   {
     id: 'pdf_local',
-    title: 'Local PDF Storage & Page Rendering',
-    androidApi: 'Storage Access Framework (ACTION_OPEN_DOCUMENT) + android.graphics.pdf.PdfRenderer',
-    webBehavior: 'Local File picker + IndexedDB binary storage + PDF.js canvas rendering.',
+    title: 'Offline PDF Library & Reader',
+    androidApi: 'On-Device File Storage',
+    webBehavior: 'Read, annotate, and save PDFs completely offline.',
     status: 'supported_in_browser',
     explanation:
-      'PDFs selected from your device are stored strictly inside your local browser IndexedDB and rendered locally onto canvas without uploading to any external server.',
+      'PDFs you add stay saved privately on your phone and open anytime offline without ever uploading to any server.',
   },
   {
     id: 'qr_scanner',
-    title: 'QR Code Generation & Local Verification',
-    androidApi: 'CameraX ImageAnalysis + ML Kit Barcode Scanning',
-    webBehavior: 'Local QR generation (qrcode) + webcam/image verification (jsQR).',
+    title: 'QR Code Generator & Scanner',
+    androidApi: 'Offline Camera Scan',
+    webBehavior: 'Create and scan desk QR codes right on your device.',
     status: 'supported_in_browser',
     explanation:
-      'QR payloads are generated and verified completely offline on your device.',
+      'Study-desk QR codes are created and verified completely offline right on your phone.',
   },
   {
     id: 'room_db',
-    title: 'Structured Local Persistence',
-    androidApi: 'Room Database (SQLite) + Jetpack DataStore + Schema Migrations',
-    webBehavior: 'Versioned LocalStorage + IndexedDB repository with JSON backup/restore.',
+    title: 'Private On-Device Records',
+    androidApi: 'Backup & Restore Ready',
+    webBehavior: 'All study and health records stay strictly on your device.',
     status: 'supported_in_browser',
     explanation:
-      'All 11 domain entities are stored locally with schema version tracking and exportable JSON backups.',
+      'Your study plans, attendance, notes, exams, and health logs are saved privately on your device with easy one-tap backups.',
   },
 ];
 
@@ -73,9 +73,9 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
   {
     id: 'geolocation',
     name: 'Location / GPS Access',
-    androidPermission: 'android.permission.ACCESS_FINE_LOCATION',
-    purpose: 'Used strictly when you start an outdoor run in LEARVEXA Health to measure real GPS distance, pace, and route coordinates.',
-    requiredFor: 'Running & GPS Engine',
+    androidPermission: 'Used for outdoor runs',
+    purpose: 'Used strictly when you start an outdoor run in LEARVEXA Health to measure real distance, pace, and route.',
+    requiredFor: 'Running & GPS Tracking',
     browserCheck: async () => {
       try {
         if (!navigator.permissions) return 'prompt';
@@ -89,9 +89,9 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
   {
     id: 'camera',
     name: 'Camera Access',
-    androidPermission: 'android.permission.CAMERA',
-    purpose: 'Used strictly to scan your physical study-desk QR code during Smart Alarm wake-up verification.',
-    requiredFor: 'Smart Alarm QR Challenge',
+    androidPermission: 'Used for scanning documents & QR codes',
+    purpose: 'Used strictly to scan your study-desk QR code during Smart Alarm wake-up checks and to scan notes into PDFs.',
+    requiredFor: 'Smart Alarm & Scanner',
     browserCheck: async () => {
       try {
         if (!navigator.permissions) return 'prompt';
@@ -105,9 +105,9 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
   {
     id: 'notifications',
     name: 'Notifications',
-    androidPermission: 'android.permission.POST_NOTIFICATIONS',
-    purpose: 'Delivers timetable session start alerts, hydration/movement break prompts, and alarm notifications.',
-    requiredFor: 'Timetable, Smart Alarm & Vital Reminders',
+    androidPermission: 'Used for study & alarm alerts',
+    purpose: 'Delivers timetable session start alerts, hydration/movement reminders, and wake-up alarms.',
+    requiredFor: 'Timetable, Smart Alarm & Health Reminders',
     browserCheck: async () => {
       if (isNativeCapacitor()) {
         const res = await checkNativeNotificationPermission();
@@ -122,15 +122,15 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
   {
     id: 'exact_alarm',
     name: 'Exact Alarms & Reminders',
-    androidPermission: 'android.permission.SCHEDULE_EXACT_ALARM',
-    purpose: 'Allows Android AlarmManager to trigger wake-up challenges at the exact minute even in Doze mode.',
+    androidPermission: 'Used for on-time alarms',
+    purpose: 'Ensures your wake-up alarms ring at the exact minute even when your phone is asleep or locked.',
     requiredFor: 'Smart Alarm Reliability',
     browserCheck: async () => 'native_only',
   },
   {
     id: 'microphone',
     name: 'Microphone (Optional)',
-    androidPermission: 'android.permission.RECORD_AUDIO',
+    androidPermission: 'Used only when you tap voice control',
     purpose: 'Only requested when you tap Voice Command inside Health.',
     requiredFor: 'Health Voice Commands',
     browserCheck: async () => {
@@ -145,10 +145,10 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
   },
   {
     id: 'device_admin',
-    name: 'Dedicated Device Owner',
-    androidPermission: 'DevicePolicyManager (Provisioned Device Owner)',
-    purpose: 'Optional enterprise/dedicated-study-phone provisioning for hardware-level Lock Task kiosk enforcement.',
-    requiredFor: 'Dedicated Kiosk Focus Mode',
+    name: 'Screen Pinning & Focus Lock',
+    androidPermission: 'Used during Strict Focus sessions',
+    purpose: 'Lets Android pin your study screen during Strict Focus Lock so accidental exits are blocked until finished.',
+    requiredFor: 'Strict Focus Mode',
     browserCheck: async () => 'native_only',
   },
 ];

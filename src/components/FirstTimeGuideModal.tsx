@@ -45,7 +45,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
     summary: 'Zero distractions and alarms that wake you even when the screen is off.',
     points: [
       'Strict Focus Lock with Android Screen Pinning & auto-pause.',
-      'Native Lock-Screen Alarms with WakeLock, Snooze & QR challenge.',
+      'Lock-Screen Alarms that ring even when the screen is off.',
       'Synced Study Plan, Timetable, Attendance & OMR tests.',
     ],
     accent: '#438BFF',
@@ -72,7 +72,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
     points: [
       'Show or hide any Main App or Health module.',
       'Customize attendance hour limits & category names.',
-      'Switch Dark / Light / System theme or export JSON backups.',
+      'Switch Dark / Light / System theme or save backups.',
     ],
     accent: '#00D68F',
     Icon: SlidersHorizontal,

@@ -214,7 +214,7 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
       new Notification('LEARVEXA Health', {
         body: 'Posture & Hydration Check: Stand up, rest eyes for 20s, and take a sip of water.',
       });
-      setNotifFeedback('Test notification dispatched via browser Notification API.');
+      setNotifFeedback('Test notification sent successfully.');
     } else {
       setNotifFeedback(
         'In-app preview: Browser Notification permission is not granted; enable it above for OS notifications.'
@@ -511,7 +511,7 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
               <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <p>
-                  Web Speech API is unavailable in this browser/webview runtime. Use the typed command runner or touch shortcuts below for full control.
+                  Voice input is not supported on this device. Use the typed command box or quick buttons below instead.
                 </p>
               </div>
             )}

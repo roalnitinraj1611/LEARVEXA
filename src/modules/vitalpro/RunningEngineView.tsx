@@ -114,7 +114,7 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
 
   const beginGpsWatch = () => {
     if (!('geolocation' in navigator)) {
-      setGpsNotice('Geolocation API is not available in this browser. Use Manual Workout Entry below.');
+      setGpsNotice('GPS location is not available on this device. Use Manual Workout Entry below.');
       return;
     }
     stopWatcher();

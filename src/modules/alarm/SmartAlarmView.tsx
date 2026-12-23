@@ -2837,19 +2837,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               <div className="flex items-start gap-2">
                 <Smartphone className="w-4 h-4 text-[#438BFF] shrink-0 mt-0.5" />
                 <p>
-                  <strong className="text-[#F5F7F7]">Native Android APK Engine:</strong> The Android module configures <code className="text-[#F5F7F7]">AlarmManager.setAlarmClock()</code>, <code className="text-[#F5F7F7]">SCHEDULE_EXACT_ALARM</code>, <code className="text-[#F5F7F7]">USE_FULL_SCREEN_INTENT</code> (lock-screen launch), <code className="text-[#F5F7F7]">VibrationEffect</code> with <code className="text-[#F5F7F7]">USAGE_ALARM</code>, and <code className="text-[#F5F7F7]">BOOT_COMPLETED</code> rescheduling.
+                  <strong className="text-[#F5F7F7]">Lock-Screen Protection:</strong> On the Android app, alarms wake your screen automatically with sound, vibration, and full controls — even when locked, off, or after restarting your phone.
                 </p>
               </div>
               <div className="flex items-start gap-2">
                 <BatteryCharging className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <p>
-                  <strong className="text-[#F5F7F7]">Battery Optimization:</strong> On Android, set LEARVEXA Battery to <em>Unrestricted</em> so Doze or OEM task managers do not delay scheduled wakeups.
+                  <strong className="text-[#F5F7F7]">Battery Saving:</strong> Set LEARVEXA Battery to <em>Unrestricted</em> so your phone does not delay scheduled alarms.
                 </p>
               </div>
               <div className="flex items-start gap-2">
                 <Info className="w-4 h-4 text-[#929B9B] shrink-0 mt-0.5" />
                 <p>
-                  <strong className="text-[#F5F7F7]">Platform Scope:</strong> In browser/web preview, alarms ring live while the app stays open; lock-screen wakeups, reboot rescheduling, and background execution require building &amp; installing the Android APK. Manual <em>Force Stop</em> in Android Settings halts background receivers until reopened.
+                  <strong className="text-[#F5F7F7]">Best Experience:</strong> On the Android app, alarms ring even when your screen is locked or off. On web, keep this tab open for live alarm sound.
                 </p>
               </div>
             </div>

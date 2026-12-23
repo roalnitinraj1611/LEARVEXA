@@ -13,7 +13,7 @@ const STORE_PAGES = 'pages';
 function openScannerIdb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
-      reject(new Error('Local IndexedDB storage is not supported on this device.'));
+      reject(new Error('Offline document storage is not available on this device.'));
       return;
     }
     const req = indexedDB.open(SCANNER_IDB_NAME, SCANNER_IDB_VERSION);

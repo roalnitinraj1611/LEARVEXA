@@ -79,7 +79,7 @@ export const AboutUserGuideSection: React.FC = () => {
       title: lang === 'hi' ? 'शून्य नकली आँकड़े' : 'Zero Fake Statistics',
       desc:
         lang === 'hi'
-          ? 'कोई पेड API या बनावटी स्कोर नहीं — हर चार्ट, स्ट्रीक और रिपोर्ट केवल आपकी असली मेहनत से तैयार होती है।'
+          ? 'कोई पेड सब्सक्रिप्शन या बनावटी स्कोर नहीं — हर चार्ट, स्ट्रीक और रिपोर्ट केवल आपकी असली मेहनत से तैयार होती है।'
           : 'No subscriptions or synthetic metrics — every chart, streak, and personal best reflects your genuine activity.',
     },
   ];
@@ -87,53 +87,53 @@ export const AboutUserGuideSection: React.FC = () => {
   const releaseHighlights = [
     {
       icon: AlarmClock,
-      title: lang === 'hi' ? 'Lock-Screen Alarm Engine' : 'Lock-Screen Alarm Engine',
+      title: lang === 'hi' ? 'Lock-Screen Alarm' : 'Lock-Screen Alarm',
       desc:
         lang === 'hi'
-          ? 'फ़ोन की स्क्रीन बंद (OFF) या लॉक होने पर भी अलार्म स्क्रीन को अपने-आप जगाता है और Snooze / Challenge कंट्रोल दिखाता है — रीबूट के बाद भी सुरक्षित।'
-          : 'Wakes the screen automatically even when OFF or locked with full Snooze and Challenge controls — backed by setAlarmClock() and boot-safe rescheduling.',
+          ? 'फ़ोन की स्क्रीन बंद या लॉक होने पर भी अलार्म स्क्रीन अपने-आप खुलती है और Snooze / Challenge बटन दिखाती है — फ़ोन रीस्टार्ट होने के बाद भी अलार्म सुरक्षित रहता है।'
+          : 'Wakes the screen automatically even when locked or off, showing Snooze and wake-up challenges — stays scheduled even after restarting your phone.',
     },
     {
       icon: Shield,
-      title: lang === 'hi' ? 'Strict Focus Lock & Screen Pinning' : 'Strict Focus Lock & Screen Pinning',
+      title: lang === 'hi' ? 'Strict Focus Lock' : 'Strict Focus Lock',
       desc:
         lang === 'hi'
-          ? 'Android APK में Strict / Kiosk मोड Home, Recents और Back बटन को लॉक करता है और ऐप बदलने पर टाइमर स्वतः पॉज़ हो जाता है।'
-          : 'Engages Android Screen Pinning (Lock Task Mode) in Strict/Kiosk mode to block Home, Recents, and Back, with automatic app-switch pause protection.',
+          ? 'पढ़ाई के दौरान Home, Recents और Back बटन लॉक रहते हैं और ऐप बदलने पर टाइमर अपने-आप पॉज़ हो जाता है।'
+          : 'Keeps you locked inside your study session by blocking Home, Recents, and Back, with automatic pause protection if you leave the app.',
     },
     {
       icon: Sparkles,
-      title: lang === 'hi' ? 'नया Brushed Silver + Emerald लोगो' : 'New Brushed Silver & Emerald Identity',
+      title: lang === 'hi' ? 'नया प्रीमियम लोगो व डिज़ाइन' : 'New Premium Logo & Look',
       desc:
         lang === 'hi'
-          ? 'ऑब्सीडियन डार्क और एलाबैस्टर लाइट दोनों थीम में प्रीमियम ग्लास हेडर, सर्कुलर डैशबोर्ड रिंग और अपडेटेड ऐप आइकन / स्प्लैश स्क्रीन।'
-          : 'Flagship emblem, refined Splash Screen, frosted top/bottom bars, circular dashboard ring, and calibrated Obsidian Dark / Alabaster Light themes.',
+          ? 'नया ब्रश्ड सिल्वर और एमराल्ड लोगो, स्मूद स्प्लैश स्क्रीन, डार्क और लाइट थीम, तथा साफ़-सुथरा डैशबोर्ड।'
+          : 'Refreshed brushed silver and emerald emblem, clean splash screen, polished Dark & Light modes, and a refined Home dashboard.',
     },
     {
       icon: Smartphone,
-      title: lang === 'hi' ? 'स्थिर ज़ीरो-ड्रिफ्ट Android स्क्रॉल' : 'Zero-Drift Android Stability',
+      title: lang === 'hi' ? 'स्मूद मोबाइल अनुभव' : 'Smooth Mobile Experience',
       desc:
         lang === 'hi'
-          ? 'साइड-स्क्रॉल, ओवरस्क्रॉल बाउंस और एक्सीडेंटल ज़ूम लॉक किए गए हैं; सेफ Capacitor ब्रिज और रेफ़-आधारित डीप लिंक हैंडलिंग से क्रैश-फ़्री अनुभव।'
-          : 'WebView horizontal drift, bounce, and accidental zoom are locked down, paired with safe Capacitor listener guards and single-fire cold-start alarm routing.',
+          ? 'बिना अनावश्यक साइड-स्क्रॉल के तेज़ व स्मूद ऊपर-नीचे स्क्रॉलिंग और हर टैब खोलने पर साफ़ शुरुआती व्यू।'
+          : 'Smooth vertical scrolling without unwanted sideways drift, plus crisp top-of-page transitions across every module.',
     },
   ];
 
   const androidChecklist =
     lang === 'hi'
       ? [
-          'Notifications और Exact Alarms (Alarms & Reminders) की अनुमति Allow रखें।',
-          'Android 14+ पर Settings → Full-Screen Intent को चालू रखें ताकि स्क्रीन बंद होने पर अलार्म UI खुले।',
-          'Battery Usage को "Unrestricted" सेट करें ताकि सिस्टम बैकग्राउंड अलार्म बंद न करे।',
+          'Notifications और Alarms & Reminders की अनुमति Allow रखें।',
+          'Android 14+ पर Full-Screen Alarm की अनुमति चालू रखें ताकि लॉक स्क्रीन पर अलार्म दिखे।',
+          'Battery Usage को "Unrestricted" रखें ताकि अलार्म समय पर बजे।',
           'MIUI / Oppo / Vivo / Realme पर "Display over other apps" और "Autostart" चालू करें।',
-          'नया APK इंस्टॉल करते समय यदि "App not installed" दिखे, तो पहले पुराना APK अनइंस्टॉल करें।',
+          'अपडेट करते समय समस्या आए तो पहले पुराना ऐप हटाकर नया इंस्टॉल करें।',
         ]
       : [
-          'Keep Notifications and Exact Alarms (Alarms & Reminders) allowed.',
-          'On Android 14+, enable Full-Screen Intent so the alarm wakes over a locked screen.',
-          'Set Battery Usage to "Unrestricted" so the OS never kills background alarms.',
+          'Keep Notifications and Alarms & Reminders allowed.',
+          'On Android 14+, allow Full-Screen Alarms so the screen wakes while locked.',
+          'Set Battery Usage to "Unrestricted" for reliable on-time alarms.',
           'On MIUI / Oppo / Vivo / Realme, enable "Display over other apps" and "Autostart".',
-          'If updating shows "App not installed", uninstall the older debug build first.',
+          'If an update fails to install, remove the older version and install the new one.',
         ];
 
   return (
@@ -230,8 +230,8 @@ export const AboutUserGuideSection: React.FC = () => {
               value: LEARVEXA_BRAND.edition,
             },
             {
-              label: lang === 'hi' ? 'Android पैकेज' : 'Package ID',
-              value: LEARVEXA_BRAND.packageId,
+              label: lang === 'hi' ? 'प्लेटफ़ॉर्म' : 'Platform',
+              value: 'Android & Web',
             },
             {
               label: lang === 'hi' ? 'स्टोरेज मोड' : 'Storage Mode',

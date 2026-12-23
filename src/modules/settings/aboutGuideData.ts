@@ -204,8 +204,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Completed/interrupted sessions and schedules save locally and feed directly into Study Analytics.',
     },
     permissions: {
-      hi: 'ब्राउज़र में फुलस्क्रीन API उपयोग होता है। Android APK में Strict/Kiosk मोड चालू करने पर नेटिव Screen Pinning (Lock Task Mode) अपने-आप Home, Recents व Back बटन ब्लॉक करता है; Emergency Exit हमेशा सुरक्षित उपलब्ध है।',
-      en: 'Uses browser Fullscreen API on web. In the native Android APK, Strict/Kiosk mode engages Android Screen Pinning (Lock Task Mode) to block Home, Recents, and Back until finished or safely exited.',
+      hi: 'ब्राउज़र में फुलस्क्रीन मोड उपयोग होता है। Android ऐप में Strict/Kiosk मोड स्क्रीन को पिन कर Home, Recents व Back बटन ब्लॉक करता है; Emergency Exit हमेशा सुरक्षित उपलब्ध है।',
+      en: 'Uses fullscreen mode on web. In the Android app, Strict/Kiosk mode pins the screen to block Home, Recents, and Back until finished or safely exited.',
     },
     troubleshooting: {
       hi: 'यदि फुलस्क्रीन बंद हो जाए, तो ऊपर दिए "Re-enter Fullscreen" बटन को दबाएँ—आपका टाइमर सुरक्षित रूप से चलता रहता है।',
@@ -450,13 +450,13 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     highlights: {
       hi: [
         'Screen OFF / Lock-Screen पर अपने-आप Wake-Up व फुल कंट्रोल UI',
-        'AlarmManager setAlarmClock() व रीबूट के बाद ऑटो री-शेड्यूल',
+        'समय पर सटीक अलार्म व रीस्टार्ट के बाद ऑटो री-शेड्यूल',
         'QR कोड / Math / Memory चैलेंज व कस्टम रिंगटोन अपलोड',
         'Snooze, Missed व Alarm History का पूरा रिकॉर्ड',
       ],
       en: [
         'Auto wake-up & full-screen alarm controls even when screen is OFF',
-        'Exact AlarmManager setAlarmClock() with boot-safe rescheduling',
+        'Exact on-time alarms that stay active even after restarting your phone',
         'QR / Math / Memory wake challenges & custom ringtone uploads',
         'Complete Snooze, completed, and missed wake-up history',
       ],
@@ -494,22 +494,22 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       {
         name: { hi: 'Upload Ringtone', en: 'Upload Ringtone' },
         action: {
-          hi: 'अपनी पसंद की ऑडियो फाइल को लोकल IndexedDB में सेव करता है।',
-          en: 'Stores custom alarm audio locally in IndexedDB.',
+          hi: 'अपनी पसंद की ऑडियो फाइल को आपके डिवाइस में सुरक्षित सेव करता है।',
+          en: 'Saves your custom alarm audio privately on your device.',
         },
       },
     ],
     dataManagement: {
-      hi: 'अलार्म नियम, QR टोकन और इतिहास LocalStorage में तथा कस्टम ऑडियो फ़ाइलें IndexedDB में सेव होती हैं। पुराने सेव किए गए QR कोड भी पूरी तरह काम करते हैं।',
-      en: 'Alarm rules and history save locally; custom ringtones persist in IndexedDB. Previously printed QR tokens remain compatible.',
+      hi: 'अलार्म नियम, QR कोड, इतिहास और कस्टम रिंगटोन पूरी तरह आपके डिवाइस में सेव होते हैं। पुराने प्रिंटेड QR कोड भी पूरी तरह काम करते हैं।',
+      en: 'Alarm rules, history, and custom ringtones stay saved privately on your device. Previously printed QR codes remain compatible.',
     },
     permissions: {
-      hi: 'QR स्कैन हेतु Camera व लॉक-स्क्रीन अलर्ट हेतु Notifications + Full-Screen Intent (Android 14+) + Exact Alarms। Android APK में स्क्रीन बंद होने पर भी अलार्म स्क्रीन अपने-आप ऑन हो जाती है। वेब पर टैब खुला रहना आवश्यक है।',
-      en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Intent (Android 14+). The Android APK wakes a locked/off screen with full alarm controls; web requires an open tab.',
+      hi: 'QR स्कैन हेतु Camera व लॉक-स्क्रीन अलर्ट हेतु Notifications, Exact Alarms और Full-Screen Alarm की अनुमति। Android ऐप में स्क्रीन बंद होने पर भी अलार्म स्क्रीन अपने-आप खुलती है।',
+      en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Alarm permission. On the Android app, the alarm wakes even when your screen is locked or off.',
     },
     troubleshooting: {
-      hi: 'Android APK में Notifications, Exact Alarms, Full-Screen Intent और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें। Test Lock-Screen Alarm से तुरंत जांचें।',
-      en: 'On Android APK enable Notifications, Exact Alarms, Full-Screen Intent, and Unrestricted battery (plus Display Over Other Apps on MIUI/Oppo/Vivo/Realme). Use Test Lock-Screen Alarm to verify.',
+      hi: 'Android ऐप में Notifications, Exact Alarms, Full-Screen Alarm और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें। Test Lock-Screen Alarm से तुरंत जांचें।',
+      en: 'Enable Notifications, Exact Alarms, Full-Screen Alarm, and Unrestricted battery (plus Display Over Other Apps on MIUI/Oppo/Vivo/Realme). Use Test Lock-Screen Alarm to verify.',
     },
   },
   {
@@ -575,8 +575,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       },
     ],
     dataManagement: {
-      hi: 'सभी प्रैक्टिस इतिहास, पर्सनल बेस्ट, बुकमार्क और Wrong Notebook बिना किसी API के आपके डिवाइस पर सेव रहते हैं।',
-      en: 'Practice history, personal bests, bookmarks, and notebook entries save locally—zero APIs or fake stats.',
+      hi: 'सभी प्रैक्टिस इतिहास, पर्सनल बेस्ट, बुकमार्क और Wrong Notebook पूरी तरह ऑफ़लाइन आपके डिवाइस पर सेव रहते हैं।',
+      en: 'Practice history, personal bests, bookmarks, and notebook entries save privately on your device—offline with zero fake stats.',
     },
     permissions: {
       hi: 'कोई परमिशन नहीं चाहिए। 100% लोकल प्रश्न जनरेशन व पूरी तरह ऑफ़लाइन।',
@@ -818,13 +818,13 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'IndexedDB में बड़ी PDF फाइलें पूरी तरह ऑफ़लाइन सेव',
+        'बड़ी PDF फाइलें पूरी तरह ऑफ़लाइन आपके डिवाइस में सेव',
         'आखिरी पढ़े गए पेज की ऑटो-सेविंग',
         'इन-रीडर Study Notes और Flashcards निर्माण',
         'Document Scanner से सीधे PDF आयात',
       ],
       en: [
-        'Full offline PDF storage powered by IndexedDB',
+        'Full offline PDF storage right on your device',
         'Automatic last-read page bookmarking',
         'Linked Study Notes & revision Flashcards',
         'Direct import from Document Scanner',
@@ -854,8 +854,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       {
         name: { hi: 'Add PDF', en: 'Add PDF' },
         action: {
-          hi: 'लोकल डिवाइस से PDF को IndexedDB में सुरक्षित जोड़ता है।',
-          en: 'Imports a PDF file into private offline IndexedDB storage.',
+          hi: 'डिवाइस से PDF को आपकी प्राइवेट ऑफ़लाइन लाइब्रेरी में जोड़ता है।',
+          en: 'Imports a PDF file into your private offline library.',
         },
       },
       {
@@ -867,8 +867,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       },
     ],
     dataManagement: {
-      hi: 'PDF फाइलें आपके ब्राउज़र के IndexedDB में सुरक्षित रहती हैं—कहीं अपलोड नहीं होतीं।',
-      en: 'PDF blobs are stored strictly inside your device’s IndexedDB—never uploaded to any server.',
+      hi: 'PDF फाइलें आपके डिवाइस में ही सुरक्षित रहती हैं—कहीं अपलोड नहीं होतीं।',
+      en: 'PDF files stay saved strictly on your device—never uploaded to any server.',
     },
     permissions: {
       hi: 'फ़ाइल चुनने के लिए केवल सामान्य डिवाइस फ़ाइल पिकर उपयोग होता है।',
@@ -942,8 +942,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       },
     ],
     dataManagement: {
-      hi: 'सभी स्कैन किए गए पेज IndexedDB में स्थानीय रूप से सेव रहते हैं।',
-      en: 'Scanned pages and drafts stay privately in IndexedDB.',
+      hi: 'सभी स्कैन किए गए पेज सुरक्षित रूप से आपके डिवाइस में सेव रहते हैं।',
+      en: 'Scanned pages and drafts stay saved privately on your device.',
     },
     permissions: {
       hi: 'लाइव स्कैनिंग के लिए Camera परमिशन। पहली बार OCR भाषा मॉडल डाउनलोड करने हेतु इंटरनेट चाहिए।',
@@ -1042,13 +1042,13 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
         'असली डिवाइस GPS पर आधारित Running & Walking ट्रैकर',
         'Hydration, Sleep, Yoga, Breathing & Nutrition लॉग्स',
         'लंबे स्टडी सेशन के लिए Posture & Eye-Rest रिमाइंडर',
-        'Health डेटा को अलग से JSON/CSV में एक्सपोर्ट करने की सुविधा',
+        'Health डेटा को अलग से बैकअप / CSV में एक्सपोर्ट करने की सुविधा',
       ],
       en: [
         'Real device GPS Running & Walking tracker (no fake routes)',
         'Hydration, Sleep, Yoga, Breathing & Nutrition logs',
         'Posture & 20-20-20 eye-rest support during long study hours',
-        'Independent JSON & CSV health data export',
+        'Independent Backup & CSV health data export',
       ],
     },
     whatItDoes: {
@@ -1083,7 +1083,7 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
         name: { hi: 'Export Health CSV', en: 'Export Health CSV' },
         action: {
           hi: 'स्वास्थ्य रिकॉर्ड को अलग CSV फाइल में डाउनलोड करता है।',
-          en: 'Downloads your health logs separately as CSV or JSON.',
+          en: 'Downloads your health logs separately as CSV or backup file.',
         },
       },
     ],
@@ -1107,21 +1107,21 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     icon: Settings,
     title: { hi: 'Settings & Controls', en: 'Settings & Controls' },
     subtitle: {
-      hi: 'थीम, मॉड्यूल कंट्रोल, बैकअप और PWA इंस्टॉल',
+      hi: 'थीम, मॉड्यूल कंट्रोल, बैकअप और ऐप इंस्टॉल',
       en: 'Theme, modules, backup, permissions & install',
     },
     highlights: {
       hi: [
         'Dark / Light थीम और Header Tagline टॉगल',
         'किसी भी मुख्य या Health मॉड्यूल को Show/Hide करें',
-        'पूरा JSON बैकअप एक्सपोर्ट व रिस्टोर',
-        'PWA App Install और Permissions डैशबोर्ड',
+        'पूरा बैकअप एक्सपोर्ट व रिस्टोर',
+        'ऐप इंस्टॉल और Permissions डैशबोर्ड',
       ],
       en: [
         'Global Dark / Light theme & tagline controls',
         'Show/Hide any Main or Health module with presets',
-        'One-click full JSON backup & restore',
-        'PWA install guide & transparent permissions dashboard',
+        'One-click full backup & restore',
+        'App install guide & clear permissions dashboard',
       ],
     },
     whatItDoes: {
@@ -1135,14 +1135,14 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     steps: {
       hi: [
         'General में प्रोफ़ाइल, दैनिक लक्ष्य, थीम और दिखाई देने वाले मॉड्यूल चुनें।',
-        'Backup में नियमित रूप से Export Full Backup (JSON) डाउनलोड करें।',
-        'Permissions में ब्राउज़र व Android क्षमता की वास्तविक स्थिति देखें।',
+        'Backup में नियमित रूप से Export Full Backup डाउनलोड करें।',
+        'Permissions में ऐप की ज़रूरी अनुमतियाँ आसानी से देखें और कंट्रोल करें।',
         'About & User Guide में किसी भी समय इस द्विभाषी गाइड को दोबारा पढ़ें।',
       ],
       en: [
         'Set profile, daily goal, theme, and visible modules in General.',
-        'Regularly download a JSON backup in the Backup tab.',
-        'Inspect real browser vs. native Android permissions in Permissions.',
+        'Regularly download a backup file in the Backup tab.',
+        'Review and manage app permissions clearly in Permissions.',
         'Reopen this bilingual guide anytime under About & User Guide.',
       ],
     },
@@ -1150,15 +1150,15 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       {
         name: { hi: 'Export Full Backup', en: 'Export Full Backup' },
         action: {
-          hi: 'आपका संपूर्ण LEARVEXA डेटा सुरक्षित JSON फ़ाइल में डाउनलोड करता है।',
-          en: 'Downloads your complete local database as a JSON backup.',
+          hi: 'आपका संपूर्ण LEARVEXA डेटा सुरक्षित बैकअप फ़ाइल में डाउनलोड करता है।',
+          en: 'Downloads your complete LEARVEXA records as a safe backup file.',
         },
       },
       {
         name: { hi: 'Install LEARVEXA App', en: 'Install LEARVEXA App' },
         action: {
           hi: 'होम स्क्रीन पर स्टैंडअलोन ऑफ़लाइन ऐप इंस्टॉल करता है।',
-          en: 'Installs LEARVEXA as an offline standalone PWA on your device.',
+          en: 'Installs LEARVEXA as an offline standalone app on your device.',
         },
       },
     ],
@@ -1171,8 +1171,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Explains why each permission is needed before ever prompting.',
     },
     troubleshooting: {
-      hi: 'डिवाइस बदलने या ब्राउज़र कैश साफ करने से पहले हमेशा JSON बैकअप सेव कर लें।',
-      en: 'Always export a JSON backup before switching devices or clearing browser storage.',
+      hi: 'डिवाइस बदलने या ऐप हटाने से पहले हमेशा बैकअप सेव कर लें।',
+      en: 'Always save a backup before switching devices or removing the app.',
     },
   },
 ];

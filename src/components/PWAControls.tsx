@@ -159,7 +159,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-semibold text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center justify-center gap-2 transition-colors"
         >
           <Smartphone className="w-4 h-4 text-[#00D68F] shrink-0" />
-          {isIOS ? 'Install on iPhone / iPad' : 'How to Install App (PWA)'}
+          {isIOS ? 'Install on iPhone / iPad' : 'How to Install App'}
         </button>
         {guideModal}
       </>

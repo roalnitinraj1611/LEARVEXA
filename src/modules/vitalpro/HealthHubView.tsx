@@ -789,7 +789,7 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
                 onClick={handleExportVitalJson}
                 className="min-h-[40px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-2"
               >
-                <Download className="w-4 h-4" /> Export Health JSON
+                <Download className="w-4 h-4" /> Export Health Backup
               </button>
               <button
                 type="button"

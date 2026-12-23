@@ -5,7 +5,6 @@ import {
   Download,
   Upload,
   Trash2,
-  Code2,
   AlertCircle,
   Check,
   Lock,
@@ -34,7 +33,6 @@ import {
   checkBiometricAvailable,
   saveOrShareBlob,
 } from '../../core/nativeAndroid';
-import { ANDROID_BLUEPRINT_FILES } from '../../core/androidBlueprint';
 import { clearAllPdfBlobs } from '../../core/storage';
 import { AboutUserGuideSection } from './AboutUserGuideSection';
 import { PWAInstallButton } from '../../components/PWAControls';
@@ -107,12 +105,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetAllData,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'general' | 'permissions' | 'backup' | 'guide' | 'android'
+    'general' | 'permissions' | 'backup' | 'guide'
   >('general');
   const [profileForm, setProfileForm] = useState<UserProfile>(db.profile);
   const [saveMessage, setSaveMessage] = useState('');
   const [permStates, setPermStates] = useState<Record<string, string>>({});
-  const [selectedBlueprintIdx, setSelectedBlueprintIdx] = useState(0);
   const [restoreMsg, setRestoreMsg] = useState('');
   const [lastBackupIso, setLastBackupIso] = useState<string>(() => {
     try {
@@ -282,16 +279,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           return;
         }
         onImportDatabase(parsed);
-        setRestoreMsg('Backup restored locally.');
+        setRestoreMsg('Backup restored successfully.');
       } catch {
-        setRestoreMsg('Failed to parse JSON backup file.');
+        setRestoreMsg('Could not read this backup file. Please choose a valid LEARVEXA backup.');
       }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
-
-  const selectedFile = ANDROID_BLUEPRINT_FILES[selectedBlueprintIdx];
 
   return (
     <div className="space-y-6 pb-8">
@@ -300,7 +295,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Settings & Device Management
         </h1>
         <p className="mt-1 text-sm text-[#929B9B]">
-          Profile, focus/alarm preferences, permission explanations, local backups, and Android Kotlin architecture.
+          Profile, focus &amp; alarm preferences, app permissions, local backups, and user guide.
         </p>
       </div>
 
@@ -312,7 +307,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             { id: 'permissions', label: 'Permissions & Compatibility' },
             { id: 'backup', label: 'Backup, Privacy & Recovery' },
             { id: 'guide', label: 'About & User Guide' },
-            { id: 'android', label: 'Kotlin / Compose Blueprint' },
           ] as const
         ).map((tab) => (
           <button
@@ -751,7 +745,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Focus Completion Notification
                   </div>
                   <div className="text-xs text-[#929B9B]">
-                    Shows a browser/PWA notification when your study timer finishes.
+                    Shows a notification when your study timer finishes.
                   </div>
                 </div>
                 <input
@@ -1685,23 +1679,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-medium text-[#F5F7F7]">{perm.name}</p>
-                        <p className="text-[11px] font-mono text-[#929B9B]">
-                          {perm.androidPermission}
+                        <p className="text-[11px] text-[#929B9B]">
+                          {perm.requiredFor}
                         </p>
                       </div>
                       {state === 'native_only' ? (
-                        <span className="text-xs font-mono text-amber-400">
-                          Native Android Only
+                        <span className="text-xs font-medium text-[#00D68F]">
+                          Android App
                         </span>
                       ) : state === 'granted' ? (
-                        <span className="text-xs font-mono text-[#00D68F]">Granted</span>
+                        <span className="text-xs font-medium text-[#00D68F]">Allowed</span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleRequestBrowserPermission(perm.id)}
                           className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF] hover:border-[#438BFF]"
                         >
-                          Request ({state})
+                          Allow
                         </button>
                       )}
                     </div>
@@ -1712,12 +1706,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Native Compatibility Matrix */}
+          {/* Offline Features Overview */}
           <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-[#438BFF]" />
+              <Lock className="w-5 h-5 text-[#00D68F]" />
               <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Android System Integration Matrix
+                Offline Features &amp; Device Support
               </h2>
             </div>
             <div className="divide-y divide-white/[0.06]">
@@ -1726,20 +1720,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium text-[#F5F7F7]">{cap.title}</p>
                     <span
-                      className={`text-[11px] font-mono ${
+                      className={`text-[11px] font-medium ${
                         cap.status === 'supported_in_browser'
                           ? 'text-[#00D68F]'
-                          : 'text-amber-400'
+                          : 'text-[#438BFF]'
                       }`}
                     >
                       {cap.status === 'supported_in_browser'
-                        ? 'Active Locally'
-                        : cap.status === 'requires_device_owner'
-                        ? 'Requires Device Owner'
-                        : 'Pending Native APK'}
+                        ? 'Active'
+                        : 'Android App'}
                     </span>
                   </div>
-                  <p className="text-[11px] font-mono text-[#438BFF]">{cap.androidApi}</p>
                   <p className="text-xs text-[#929B9B] leading-relaxed">
                     {cap.explanation}
                   </p>
@@ -1760,7 +1751,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               All your study, health, alarm, and PDF records stay privately on this device.
             </p>
             <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
-              <span className="text-[#929B9B]">Last JSON Backup</span>
+              <span className="text-[#929B9B]">Last Backup</span>
               <span
                 className={`font-medium ${
                   lastBackupIso ? 'text-[#00D68F]' : 'text-amber-400'
@@ -1779,7 +1770,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2"
               >
                 <Download className="w-4 h-4" />
-                Export Full Backup (JSON)
+                Export Full Backup
               </button>
               <button
                 type="button"
@@ -1787,7 +1778,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-cyan-500/40 text-xs font-medium text-cyan-400 inline-flex items-center gap-2"
               >
                 <Download className="w-4 h-4" />
-                Vital Pro JSON
+                Health Backup
               </button>
               <button
                 type="button"
@@ -1795,11 +1786,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-cyan-500/40 text-xs font-medium text-cyan-400 inline-flex items-center gap-2"
               >
                 <Download className="w-4 h-4" />
-                Vital Pro CSV
+                Health CSV
               </button>
               <label className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-2 cursor-pointer">
                 <Upload className="w-4 h-4 text-[#438BFF]" />
-                Restore JSON Backup
+                Restore Backup
                 <input
                   type="file"
                   accept="application/json,.json"
@@ -1933,7 +1924,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <strong className="text-[#F5F7F7]">No Device Trapping:</strong> Every Focus Lock screen and Smart Alarm challenge provides an explicit Emergency &amp; Safe Exit path.
               </li>
               <li>
-                <strong className="text-[#F5F7F7]">Emergency Calling Preserved:</strong> In the native Android DevicePolicyManager module, system emergency dialer packages remain explicitly whitelisted during Lock Task sessions.
+                <strong className="text-[#F5F7F7]">Emergency Calling Preserved:</strong> System phone and emergency calling always remain accessible during Focus Lock sessions.
               </li>
             </ul>
           </div>
@@ -1941,57 +1932,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {activeTab === 'guide' && <AboutUserGuideSection />}
-
-      {activeTab === 'android' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 rounded-2xl bg-[#121719] border border-white/[0.08] p-4 space-y-2">
-            <div className="flex items-center gap-2 px-2 pb-2 border-b border-white/[0.06]">
-              <Code2 className="w-4 h-4 text-[#00D68F]" />
-              <h2 className="text-sm font-semibold text-[#F5F7F7]">
-                Generated Kotlin / Compose Modules
-              </h2>
-            </div>
-            {ANDROID_BLUEPRINT_FILES.map((file, idx) => (
-              <button
-                key={file.path}
-                type="button"
-                onClick={() => setSelectedBlueprintIdx(idx)}
-                className={`w-full text-left p-3 rounded-xl border transition-colors ${
-                  selectedBlueprintIdx === idx
-                    ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                    : 'bg-[#0D1012] border-transparent hover:border-white/[0.08]'
-                }`}
-              >
-                <div className="text-xs font-mono text-[#00D68F]">{file.module}</div>
-                <div className="text-xs font-medium text-[#F5F7F7] truncate mt-0.5">
-                  {file.path}
-                </div>
-              </button>
-            ))}
-          </div>
-
-          <div className="lg:col-span-8 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div>
-              <p className="text-xs font-mono text-[#438BFF]">{selectedFile.path}</p>
-              <p className="mt-1 text-sm text-[#929B9B]">{selectedFile.summary}</p>
-            </div>
-            <pre className="p-4 rounded-xl bg-[#050607] border border-white/[0.06] text-xs font-mono text-[#F5F7F7] overflow-x-auto leading-relaxed">
-              {selectedFile.code}
-            </pre>
-            <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] p-4 space-y-2 text-xs text-[#929B9B]">
-              <p className="font-semibold text-[#F5F7F7]">
-                Build Debug / Release APK in Android Studio
-              </p>
-              <p>
-                This cloud preview runs Node.js/Vite without JDK or Android SDK. To generate an installable <code className="text-[#F5F7F7]">.apk</code>, open the <code className="text-[#F5F7F7]">/android/</code> folder in Android Studio Ladybug+ (JDK 17, Android SDK 35) and run:
-              </p>
-              <pre className="p-2.5 rounded-lg bg-[#050607] font-mono text-[11px] text-[#00D68F] overflow-x-auto">
-                ./gradlew assembleDebug{'\n'}./gradlew assembleRelease
-              </pre>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

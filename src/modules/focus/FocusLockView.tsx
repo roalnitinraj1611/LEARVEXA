@@ -1405,7 +1405,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               </h3>
             </div>
             <p className="text-xs text-[#929B9B] leading-relaxed">
-              Active locks, timers, and emergency breaks persist across page refreshes via local wall-clock deadlines. Full device-wide Lock Task pinning activates on dedicated Android devices via <code className="text-[#F5F7F7]">KioskDevicePolicyManager.kt</code>.
+              Active locks, timers, and emergency breaks keep running accurately even if you reopen the app. On Android, Strict &amp; Kiosk modes pin your screen until the session ends or you exit safely.
             </p>
             <div className="flex items-center gap-1.5 text-[11px] text-[#929B9B]">
               <Info className="w-3.5 h-3.5 text-[#438BFF] shrink-0" />
