@@ -24,9 +24,9 @@ export default defineConfig(() => {
           name: 'LEARVEXA — Your All-in-One Student Solution.',
           short_name: 'LEARVEXA',
           description:
-            'LEARVEXA is an intelligent student platform bringing study management, PDF learning, smart alarms, attendance tracking, digital tools, exam preparation and AI-powered learning together in one place.',
-          theme_color: '#050810',
-          background_color: '#050810',
+            'LEARVEXA is an offline-first student platform uniting Strict Focus Lock, Lock-Screen Smart Alarms, PDF learning, Document Scanning, Study Plans, Attendance Tracking, OMR tests, Calc Speed Master, Job Utilities, and Health & Wellness.',
+          theme_color: '#06080B',
+          background_color: '#06080B',
           display: 'standalone',
           start_url: '/',
           scope: '/',

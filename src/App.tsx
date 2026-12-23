@@ -1085,6 +1085,11 @@ export default function App() {
       setActiveSection(section);
     }
     setMobileMoreOpen(false);
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      // Ignore
+    }
   };
 
   const handleOpenExamTracker = (initialTab: 'upcoming' | 'history' = 'upcoming') => {
@@ -1092,6 +1097,11 @@ export default function App() {
     setAnalyticsMode('exam');
     setActiveSection('analytics');
     setMobileMoreOpen(false);
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      // Ignore
+    }
   };
 
   const handleSaveExam = (exam: ExamRecord) => {
@@ -1527,8 +1537,8 @@ export default function App() {
       {!isStrictFocusActive && <PWAUpdateBanner />}
 
       {/* Main Content Viewport */}
-      <main className="flex-1 md:pl-64 w-full max-w-full min-w-0 overflow-x-hidden">
-        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 overflow-x-hidden">
+      <main className="flex-1 md:pl-64 w-full max-w-full min-w-0 overflow-x-clip">
+        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 overflow-x-clip">
           <ErrorBoundary resetKey={activeSection}>
           {activeSection === 'dashboard' && (
             <DashboardView
