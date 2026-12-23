@@ -59,6 +59,11 @@ import {
   verifyScannedQrPayload,
 } from '../../core/alarmUtils';
 import {
+  checkNativeNotificationPermission,
+  isNativeCapacitor,
+  requestNativeNotificationPermission,
+} from '../../core/nativeNotifications';
+import {
   deleteCustomRingtoneBlob,
   getTodayDateStr,
   saveCustomRingtoneBlob,
@@ -165,9 +170,16 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const [editorError, setEditorError] = useState('');
   const [dismissSuccessBanner, setDismissSuccessBanner] = useState('');
   const [notifPermission, setNotifPermission] = useState<string>(() => {
+    if (isNativeCapacitor()) return 'default';
     if (typeof Notification === 'undefined') return 'unsupported';
     return Notification.permission;
   });
+  useEffect(() => {
+    if (!isNativeCapacitor()) return;
+    void checkNativeNotificationPermission().then((res) => {
+      setNotifPermission(res);
+    });
+  }, []);
   const [cameraPermissionState, setCameraPermissionState] = useState<string>('prompt');
 
   // Per-alarm QR Setup Wizard & Retest state inside Editor
@@ -1000,6 +1012,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   };
 
   const handleRequestNotifications = async () => {
+    if (isNativeCapacitor()) {
+      const res = await requestNativeNotificationPermission();
+      setNotifPermission(res);
+      return;
+    }
     if (typeof Notification === 'undefined') {
       setNotifPermission('unsupported');
       return;

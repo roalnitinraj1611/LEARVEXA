@@ -65,7 +65,7 @@ jobs:
           cp capacitor.config.json capacitor-build/capacitor.config.json
           cd capacitor-build
           npm init -y > /dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7
           npx cap add android
           npx cap sync android
 
@@ -95,6 +95,11 @@ jobs:
               "android.permission.VIBRATE",
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.WAKE_LOCK",
+              "android.permission.SCHEDULE_EXACT_ALARM",
+              "android.permission.USE_EXACT_ALARM",
+              "android.permission.RECEIVE_BOOT_COMPLETED",
+              "android.permission.USE_FULL_SCREEN_INTENT",
+              "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
           ]:
               if perm not in existing_perms:
                   el = ET.Element("uses-permission", {android_ns + "name": perm})

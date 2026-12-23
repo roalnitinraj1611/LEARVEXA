@@ -68,6 +68,18 @@ import {
 } from './core/focusLockEngine';
 import { dispatchBrowserNotification } from './core/notificationEngine';
 import {
+  initNativeNotifications,
+  isNativeCapacitor,
+  sendImmediateNativeNotification,
+  syncNativeAlarmSchedules,
+  syncNativeFocusSchedule,
+} from './core/nativeNotifications';
+import {
+  hideNativeSplashScreen,
+  registerNativeBackButton,
+  syncNativeStatusBar,
+} from './core/nativeAndroid';
+import {
   clearAllJobDocBlobs,
   createInitialSampleState,
   createInitialVitalProState,
@@ -244,7 +256,104 @@ export default function App() {
     }
   }, [snoozedAlarms]);
 
-  // Synchronize light/dark theme class on <html>
+  // Keep latest navigation/modal state in refs for Android hardware back button handling
+  const navStateRef = useRef({
+    activeSection,
+    mobileMoreOpen,
+    ringingAlarm: Boolean(ringingAlarm),
+    focusFullscreenOpen,
+  });
+  navStateRef.current = {
+    activeSection,
+    mobileMoreOpen,
+    ringingAlarm: Boolean(ringingAlarm),
+    focusFullscreenOpen,
+  };
+
+  // Initialize native Android notification channels, splash screen fade, & hardware back button (Capacitor APK only)
+  useEffect(() => {
+    void initNativeNotifications(({ kind }) => {
+      if (kind === 'alarm') {
+        setActiveSection('alarm');
+      } else if (kind === 'focus') {
+        setActiveSection('focus');
+      }
+    });
+    void hideNativeSplashScreen();
+
+    const removeBack = registerNativeBackButton(() => {
+      const curr = navStateRef.current;
+      const focus = activeFocusRef.current;
+
+      // Never dismiss ringing alarm or Strict/Kiosk Focus Lock via Back button
+      if (curr.ringingAlarm) return true;
+      if (
+        focus &&
+        (focus.mode === 'Strict' ||
+          focus.mode === 'DedicatedKiosk' ||
+          focus.emergencyBreak?.active)
+      ) {
+        return true;
+      }
+      if (curr.focusFullscreenOpen) {
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+        setFocusFullscreenOpen(false);
+        return true;
+      }
+      if (curr.mobileMoreOpen) {
+        setMobileMoreOpen(false);
+        return true;
+      }
+      if (curr.activeSection !== 'dashboard') {
+        setActiveSection('dashboard');
+        return true;
+      }
+      // On Dashboard -> minimize app cleanly so timers/alarms stay alive
+      return false;
+    });
+
+    return () => {
+      removeBack();
+    };
+  }, []);
+
+  // Keep native Android exact alarm & snooze schedules synced for background / screen-off delivery
+  useEffect(() => {
+    void syncNativeAlarmSchedules(
+      db.alarms,
+      snoozedAlarms,
+      db.preferences.notificationsEnabled
+    );
+  }, [db.alarms, snoozedAlarms, db.preferences.notificationsEnabled]);
+
+  // Keep native Android Focus Lock completion / break-end notification synced for background / screen-off delivery
+  useEffect(() => {
+    const subjectName = activeFocus
+      ? db.subjects.find((s) => s.id === activeFocus.subjectId)?.name || 'General Study'
+      : 'General Study';
+    const focusNotifEnabled =
+      db.preferences.notificationsEnabled &&
+      db.preferences.focusCompletionNotification !== false;
+    void syncNativeFocusSchedule(activeFocus, subjectName, focusNotifEnabled);
+  }, [
+    activeFocus?.sessionId,
+    activeFocus?.subjectId,
+    activeFocus?.studyTarget,
+    activeFocus?.plannedMinutes,
+    activeFocus?.isRunning,
+    activeFocus?.isPaused,
+    activeFocus?.autoPausedAway,
+    activeFocus?.endsAtMs,
+    activeFocus?.emergencyBreak?.active,
+    activeFocus?.emergencyBreak?.endsAtMs,
+    db.subjects,
+    db.preferences.notificationsEnabled,
+    db.preferences.focusCompletionNotification,
+  ]);
+
+  // Synchronize light/dark theme class on <html> and native Android status bar
   useEffect(() => {
     const isDark = db.vitalPro.themeMode !== 'light';
     document.documentElement.classList.toggle('dark', isDark);
@@ -252,6 +361,7 @@ export default function App() {
     if (metaTheme) {
       metaTheme.setAttribute('content', isDark ? '#050810' : '#F4F7FB');
     }
+    void syncNativeStatusBar(isDark);
   }, [db.vitalPro.themeMode]);
 
   const handleSetThemeMode = (themeMode: ThemeMode) => {
@@ -308,7 +418,7 @@ export default function App() {
   // Wall-clock Focus Countdown + Automatic Emergency Break Resume
   useEffect(() => {
     if (!activeFocus) return;
-    const timer = window.setInterval(() => {
+    const tickFocus = () => {
       setActiveFocus((prev) => {
         if (!prev) return prev;
         const { nextState, event } = reconcileFocusState(prev, Date.now());
@@ -325,8 +435,18 @@ export default function App() {
         }
         return nextState;
       });
-    }, 1000);
-    return () => clearInterval(timer);
+    };
+    const timer = window.setInterval(tickFocus, 1000);
+    const onFocusVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        tickFocus();
+      }
+    };
+    document.addEventListener('visibilitychange', onFocusVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onFocusVisibility);
+    };
   }, [activeFocus !== null, db.preferences.focusFullscreenPreferred]);
 
   // Auto-finalize Focus session when countdown hits 0
@@ -469,8 +589,19 @@ export default function App() {
   ]);
 
   const dispatchWakeNotification = (alarm: AlarmConfiguration) => {
+    if (!db.preferences.notificationsEnabled) return;
+    if (isNativeCapacitor()) {
+      if (document.visibilityState === 'visible') return;
+      void sendImmediateNativeNotification(
+        `LEARVEXA Smart Alarm · ${alarm.label}`,
+        `Scheduled for ${alarm.time}. Open LEARVEXA to complete or snooze.`,
+        'learvexa_alarms_v1',
+        `wake_${alarm.id}_${alarm.time}`,
+        { kind: 'alarm', alarmId: alarm.id }
+      );
+      return;
+    }
     if (
-      db.preferences.notificationsEnabled &&
       typeof Notification !== 'undefined' &&
       Notification.permission === 'granted'
     ) {
@@ -591,8 +722,18 @@ export default function App() {
         dispatchWakeNotification(due);
       }
     };
+    checkAlarms();
     const interval = window.setInterval(checkAlarms, 1500);
-    return () => clearInterval(interval);
+    const onAlarmVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkAlarms();
+      }
+    };
+    document.addEventListener('visibilitychange', onAlarmVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onAlarmVisibility);
+    };
   }, [db.alarms, ringingAlarm, snoozedAlarms]);
 
   const handleStartFocusSession = (config: {
@@ -702,6 +843,7 @@ export default function App() {
           {
             requireInteraction: true,
             vibrate: vibrateOn ? [300, 140, 300, 140, 450] : undefined,
+            channelId: 'learvexa_focus_v1',
           }
         );
       }

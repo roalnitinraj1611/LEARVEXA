@@ -21,6 +21,10 @@ import {
   VitalProSettings,
 } from '../../core/types';
 import { ANDROID_CAPABILITIES, PERMISSION_ITEMS } from '../../core/nativeBridge';
+import {
+  isNativeCapacitor,
+  requestNativeNotificationPermission,
+} from '../../core/nativeNotifications';
 import { ANDROID_BLUEPRINT_FILES } from '../../core/androidBlueprint';
 import { clearAllPdfBlobs } from '../../core/storage';
 import { AboutUserGuideSection } from './AboutUserGuideSection';
@@ -130,9 +134,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [activeTab]);
 
   const handleRequestBrowserPermission = async (id: string) => {
-    if (id === 'notifications' && typeof Notification !== 'undefined') {
-      const res = await Notification.requestPermission();
-      setPermStates((prev) => ({ ...prev, notifications: res }));
+    if (id === 'notifications') {
+      if (isNativeCapacitor()) {
+        const res = await requestNativeNotificationPermission();
+        setPermStates((prev) => ({
+          ...prev,
+          notifications: res === 'default' ? 'prompt' : res,
+        }));
+      } else if (typeof Notification !== 'undefined') {
+        const res = await Notification.requestPermission();
+        setPermStates((prev) => ({ ...prev, notifications: res }));
+      }
     } else if (id === 'camera' && navigator.mediaDevices) {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ video: true });

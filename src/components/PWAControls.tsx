@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, Download, RefreshCw, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../core/usePWAInstall';
+import { isNativeCapacitor } from '../core/nativeNotifications';
 
 interface PWAInstallButtonProps {
   variant?: 'sidebar' | 'compact' | 'card';
@@ -12,6 +13,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
+
+  if (isNativeCapacitor()) {
+    if (variant === 'card') {
+      return (
+        <div className="rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/35 px-4 py-3 text-xs text-[#00D68F] flex items-center gap-2 font-medium">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          LEARVEXA is running natively as an Android app with offline support.
+        </div>
+      );
+    }
+    return null;
+  }
 
   if (isInstalled) {
     if (variant === 'card') {
@@ -177,7 +190,7 @@ export const PWAUpdateBanner: React.FC = () => {
     return () => window.removeEventListener('vyroniq:sw-need-refresh', handler);
   }, []);
 
-  if (!updateAvailable) return null;
+  if (isNativeCapacitor() || !updateAvailable) return null;
 
   return (
     <div className="fixed bottom-20 md:bottom-4 right-4 z-40 flex items-center gap-3 rounded-xl bg-[#121719] border border-[#00D68F]/45 px-3.5 py-2.5 text-xs shadow-xl">

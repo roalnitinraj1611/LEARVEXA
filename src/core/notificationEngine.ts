@@ -5,6 +5,11 @@ import {
 } from './types';
 import { getCurrentDayOfWeek, getTodayDateStr } from './storage';
 import { isWithinQuietHours } from './vitalEngine';
+import {
+  isNativeCapacitor,
+  NativeChannelId,
+  sendImmediateNativeNotification,
+} from './nativeNotifications';
 
 export type SmartNotificationCategory =
   | 'timetable'
@@ -95,8 +100,20 @@ export async function dispatchBrowserNotification(
   title: string,
   body: string,
   tag?: string,
-  options?: { requireInteraction?: boolean; vibrate?: number[] }
+  options?: {
+    requireInteraction?: boolean;
+    vibrate?: number[];
+    channelId?: NativeChannelId;
+  }
 ): Promise<boolean> {
+  if (isNativeCapacitor()) {
+    return sendImmediateNativeNotification(
+      title,
+      body,
+      options?.channelId || 'learvexa_general_v1',
+      tag
+    );
+  }
   if (typeof window === 'undefined' || typeof Notification === 'undefined') {
     return false;
   }

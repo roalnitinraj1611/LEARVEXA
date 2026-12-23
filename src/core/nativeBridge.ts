@@ -1,3 +1,8 @@
+import {
+  checkNativeNotificationPermission,
+  isNativeCapacitor,
+} from './nativeNotifications';
+
 export interface NativeCapabilityStatus {
   id: string;
   title: string;
@@ -104,6 +109,11 @@ export const PERMISSION_ITEMS: PermissionItem[] = [
     purpose: 'Delivers timetable session start alerts, hydration/movement break prompts, and alarm notifications.',
     requiredFor: 'Timetable, Smart Alarm & Vital Reminders',
     browserCheck: async () => {
+      if (isNativeCapacitor()) {
+        const res = await checkNativeNotificationPermission();
+        if (res === 'granted' || res === 'denied') return res;
+        return 'prompt';
+      }
       if (typeof Notification === 'undefined') return 'denied';
       if (Notification.permission === 'default') return 'prompt';
       return Notification.permission;

@@ -8,6 +8,11 @@ import {
   SmartNotificationCategory,
   SmartNotificationItem,
 } from './notificationEngine';
+import {
+  checkNativeNotificationPermission,
+  isNativeCapacitor,
+  requestNativeNotificationPermission,
+} from './nativeNotifications';
 
 export function useSmartNotifications(db: AppDatabaseState) {
   const [notifications, setNotifications] = useState<SmartNotificationItem[]>(() =>
@@ -52,6 +57,15 @@ export function useSmartNotifications(db: AppDatabaseState) {
   );
 
   const requestPermission = useCallback(async () => {
+    if (isNativeCapacitor()) {
+      const result = await requestNativeNotificationPermission();
+      const mapped =
+        result === 'granted' || result === 'denied' || result === 'default'
+          ? result
+          : 'unsupported';
+      setPermissionState(mapped);
+      return mapped;
+    }
     if (typeof Notification === 'undefined') {
       setPermissionState('unsupported');
       return 'unsupported' as const;
@@ -63,6 +77,15 @@ export function useSmartNotifications(db: AppDatabaseState) {
     } catch {
       return Notification.permission;
     }
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeCapacitor()) return;
+    void checkNativeNotificationPermission().then((state) => {
+      if (state === 'granted' || state === 'denied' || state === 'default') {
+        setPermissionState(state);
+      }
+    });
   }, []);
 
   const markAllRead = useCallback(() => {
