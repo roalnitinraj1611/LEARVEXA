@@ -101,8 +101,8 @@ export const FirstTimeGuideModal: React.FC<FirstTimeGuideModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#06080B]/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-3xl bg-[#0A0E14] border border-white/[0.1] overflow-hidden shadow-2xl mobile-sheet-enter">
+    <div className="fixed inset-0 z-[100] bg-slate-900/45 dark:bg-[#06080B]/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#10151D] border border-slate-200 dark:border-white/[0.1] overflow-hidden shadow-2xl mobile-sheet-enter">
         {/* Top bar */}
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <span

@@ -1303,15 +1303,14 @@ export default function App() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() =>
-                  handleSetThemeMode(
-                    db.vitalPro.themeMode === 'dark' ? 'light' : 'dark'
-                  )
-                }
+                onClick={() => {
+                  const isCurrentlyDark = document.documentElement.classList.contains('dark');
+                  handleSetThemeMode(isCurrentlyDark ? 'light' : 'dark');
+                }}
                 aria-label="Toggle theme"
                 className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
-                {db.vitalPro.themeMode === 'dark' ? (
+                {db.vitalPro.themeMode !== 'light' ? (
                   <>
                     <Sun className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>Light Mode</span>
@@ -1482,16 +1481,17 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              handleSetThemeMode(db.vitalPro.themeMode === 'dark' ? 'light' : 'dark')
-            }
+            onClick={() => {
+              const isCurrentlyDark = document.documentElement.classList.contains('dark');
+              handleSetThemeMode(isCurrentlyDark ? 'light' : 'dark');
+            }}
             aria-label="Toggle theme"
             className="min-h-[40px] min-w-[40px] rounded-xl bg-[#121719] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0"
           >
-            {db.vitalPro.themeMode === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
-            ) : (
+            {db.vitalPro.themeMode === 'light' ? (
               <Moon className="w-4 h-4 text-[#438BFF]" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-400" />
             )}
           </button>
           <NotificationBellControl

@@ -107,17 +107,25 @@
   }
 }
 
-/* Unified Light Mode adaptation across all legacy surface, text, border & overlay tokens */
-html:not(.dark) .bg-\[\#050607\] {
+/* Unified Light Mode adaptation across all legacy & obsidian surface, text, border & overlay tokens */
+html:not(.dark) .bg-\[\#050607\],
+html:not(.dark) .bg-\[\#06080B\],
+html:not(.dark) .bg-\[\#090C10\] {
   background-color: var(--surface-base);
 }
-html:not(.dark) .bg-\[\#0D1012\] {
+html:not(.dark) .bg-\[\#0D1012\],
+html:not(.dark) .hover\:bg-\[\#0D1012\]:hover,
+html:not(.dark) .hover\:bg-\[\#0B111E\]:hover {
   background-color: var(--surface-secondary);
 }
+html:not(.dark) .bg-\[\#0A0E14\],
+html:not(.dark) .bg-\[\#0B111E\],
+html:not(.dark) .bg-\[\#101726\],
 html:not(.dark) .bg-\[\#121719\] {
   background-color: var(--surface-card);
   box-shadow: var(--card-specular), var(--card-shadow);
 }
+html:not(.dark) .bg-\[\#151B1E\],
 html:not(.dark) .bg-\[\#171D20\],
 html:not(.dark) .hover\:bg-\[\#171D20\]:hover,
 html:not(.dark) .hover\:bg-\[\#151B1E\]:hover,
@@ -131,7 +139,7 @@ html:not(.dark) .bg-\[\#0D1012\]\/80,
 html:not(.dark) .bg-\[\#0D1012\]\/70,
 html:not(.dark) .bg-\[\#0D1012\]\/60,
 html:not(.dark) .hover\:bg-\[\#0D1012\]\/60:hover {
-  background-color: rgba(245, 247, 250, 0.92);
+  background-color: rgba(241, 245, 249, 0.96);
 }
 html:not(.dark) .bg-\[\#121719\]\/90,
 html:not(.dark) .bg-\[\#121719\]\/95 {
@@ -166,8 +174,10 @@ html:not(.dark) .bg-white\/40 {
 html:not(.dark) .bg-black\/65,
 html:not(.dark) .bg-black\/70,
 html:not(.dark) .bg-black\/75,
-html:not(.dark) .bg-black\/80 {
-  background-color: rgba(15, 23, 42, 0.44);
+html:not(.dark) .bg-black\/80,
+html:not(.dark) .bg-\[\#06080B\]\/70,
+html:not(.dark) .bg-\[\#06080B\]\/80 {
+  background-color: rgba(15, 23, 42, 0.42);
 }
 
 /* Refined elevation shadows in Light Mode */
