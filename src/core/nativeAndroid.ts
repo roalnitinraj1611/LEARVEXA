@@ -84,19 +84,22 @@ interface CapacitorAndroidGlobal {
 }
 
 function getPlugins() {
-  if (!isNativeCapacitor()) return null;
-  return (window as { Capacitor?: CapacitorAndroidGlobal }).Capacitor?.Plugins ?? null;
+  try {
+    if (!isNativeCapacitor()) return null;
+    return (window as { Capacitor?: CapacitorAndroidGlobal }).Capacitor?.Plugins ?? null;
+  } catch {
+    return null;
+  }
 }
 
-/** Sync Android native status bar background & icon contrast with LEARVEXA Dark/Light theme */
+/** Sync Android native status bar icon contrast with LEARVEXA Dark/Light theme (Android 15 safe) */
 export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   const statusBar = getPlugins()?.StatusBar;
   if (!statusBar) return;
   try {
-    await statusBar.setOverlaysWebView({ overlay: false });
-    await statusBar.setBackgroundColor({ color: isDark ? '#050810' : '#F5F7FA' });
     // Style.DARK renders light/white icons on dark bg; Style.LIGHT renders dark icons on light bg
     await statusBar.setStyle({ style: isDark ? 'DARK' : 'LIGHT' });
+    await statusBar.setBackgroundColor({ color: isDark ? '#050810' : '#F5F7FA' });
   } catch {
     // Ignore on unsupported Android OS versions (e.g. enforced edge-to-edge on Android 15+)
   }

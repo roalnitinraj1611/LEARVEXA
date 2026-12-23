@@ -247,9 +247,10 @@ export default function App() {
   });
   const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
   const [biometricLocked, setBiometricLocked] = useState<boolean>(
-    () => isNativeCapacitor() && Boolean(loadDatabase().preferences.biometricLockEnabled)
+    () => isNativeCapacitor() && Boolean(db.preferences.biometricLockEnabled)
   );
   const lastBgAtMsRef = useRef<number | null>(null);
+  const wasStrictLockedRef = useRef<boolean>(false);
 
   // Persist DB & Active Focus changes locally
   useEffect(() => {
@@ -390,19 +391,22 @@ export default function App() {
     db.preferences.focusCompletionNotification,
   ]);
 
-  // Keep native Android Screen Pinning + immersive fullscreen active during Strict / DedicatedKiosk Focus Lock
+  // Keep native Android Screen Pinning + immersive fullscreen active ONLY while Strict / DedicatedKiosk Focus Lock is engaged
   useEffect(() => {
     const isStrictActive = Boolean(
       activeFocus &&
         (activeFocus.mode === 'Strict' || activeFocus.mode === 'DedicatedKiosk')
     );
     if (isStrictActive) {
+      wasStrictLockedRef.current = true;
       void startStrictScreenLock();
-    } else {
+    } else if (wasStrictLockedRef.current) {
+      wasStrictLockedRef.current = false;
       void stopStrictScreenLock();
     }
     return () => {
-      if (isStrictActive) {
+      if (isStrictActive && wasStrictLockedRef.current) {
+        wasStrictLockedRef.current = false;
         void stopStrictScreenLock();
       }
     };

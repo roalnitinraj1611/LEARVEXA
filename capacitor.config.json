@@ -14,17 +14,10 @@
   },
   "plugins": {
     "SplashScreen": {
-      "launchShowDuration": 1200,
+      "launchShowDuration": 800,
       "launchAutoHide": true,
       "backgroundColor": "#050810",
-      "androidSplashResourceName": "splash",
-      "androidScaleType": "CENTER_CROP",
       "showSpinner": false
-    },
-    "StatusBar": {
-      "overlaysWebView": false,
-      "style": "DARK",
-      "backgroundColor": "#050810"
     },
     "LocalNotifications": {
       "iconColor": "#00D68F"
