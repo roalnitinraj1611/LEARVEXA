@@ -23,8 +23,14 @@ import {
 import { ANDROID_CAPABILITIES, PERMISSION_ITEMS } from '../../core/nativeBridge';
 import {
   isNativeCapacitor,
+  openExactAlarmSettings,
   requestNativeNotificationPermission,
+  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
+import {
+  checkBiometricAvailable,
+  saveOrShareBlob,
+} from '../../core/nativeAndroid';
 import { ANDROID_BLUEPRINT_FILES } from '../../core/androidBlueprint';
 import { clearAllPdfBlobs } from '../../core/storage';
 import { AboutUserGuideSection } from './AboutUserGuideSection';
@@ -173,12 +179,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const nowIso = new Date().toISOString();
     const payload = JSON.stringify(db, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-backup-${nowIso.slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(blob, `learvexa-backup-${nowIso.slice(0, 10)}.json`, {
+      title: 'LEARVEXA Full Backup (JSON)',
+      share: true,
+    });
     try {
       localStorage.setItem(LAST_BACKUP_KEY, nowIso);
     } catch {
@@ -190,12 +194,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleExportVitalJson = () => {
     const payload = JSON.stringify(db.vitalPro, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(
+      blob,
+      `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.json`,
+      { title: 'LEARVEXA Health Report (JSON)', share: true }
+    );
   };
 
   const handleExportVitalCsv = () => {
@@ -257,12 +260,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(
+      blob,
+      `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      { title: 'LEARVEXA Health Report (CSV)', share: true }
+    );
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -914,8 +916,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Applies instantly across all LEARVEXA modules, Health, and dialogs.
                     </div>
                   </div>
-                  <div className="inline-flex gap-1.5">
-                    {(['dark', 'light'] as const).map((mode) => (
+                  <div className="inline-flex flex-wrap gap-1.5">
+                    {(['dark', 'light', 'system'] as const).map((mode) => (
                       <button
                         key={mode}
                         type="button"
@@ -926,7 +928,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
                         }`}
                       >
-                        {mode === 'dark' ? 'Dark Mode' : 'Light Mode'}
+                        {mode === 'dark'
+                          ? 'Dark'
+                          : mode === 'light'
+                          ? 'Light'
+                          : 'System Auto'}
                       </button>
                     ))}
                   </div>
@@ -946,6 +952,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="accent-[#00D68F]"
                   />
                 </label>
+
+                <label className="flex items-center justify-between gap-3 text-xs text-[#929B9B]">
+                  <span>Keep screen awake while Focus Lock or PDF Reader is open</span>
+                  <input
+                    type="checkbox"
+                    checked={db.preferences.keepScreenOnDuringFocus !== false}
+                    onChange={(e) =>
+                      onUpdatePreferences({
+                        ...db.preferences,
+                        keepScreenOnDuringFocus: e.target.checked,
+                      })
+                    }
+                    className="accent-[#00D68F]"
+                  />
+                </label>
+
+                {isNativeCapacitor() && (
+                  <label className="flex items-center justify-between gap-3 text-xs text-[#929B9B]">
+                    <span>Require Fingerprint / Face unlock when opening app</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(db.preferences.biometricLockEnabled)}
+                      onChange={async (e) => {
+                        const wantsOn = e.target.checked;
+                        if (wantsOn) {
+                          const available = await checkBiometricAvailable();
+                          if (!available) return;
+                        }
+                        onUpdatePreferences({
+                          ...db.preferences,
+                          biometricLockEnabled: wantsOn,
+                        });
+                      }}
+                      className="accent-[#00D68F]"
+                    />
+                  </label>
+                )}
 
                 <label className="flex items-center justify-between gap-3 text-xs text-[#929B9B]">
                   <span>Optional Breathing &amp; Calm / Eye-Rest prompt after Focus Lock</span>
@@ -1540,6 +1583,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Permissions Dashboard
               </h2>
             </div>
+            {isNativeCapacitor() && (
+              <div className="rounded-xl bg-[#0D1012] border border-[#00D68F]/25 p-3.5 space-y-2.5">
+                <p className="text-xs font-medium text-[#F5F7F7]">
+                  Android Background &amp; Screen-Off Alerts
+                </p>
+                <p className="text-[11px] text-[#929B9B]">
+                  Send a 5-second test alert, then lock your screen to verify alarms ring while asleep.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await scheduleTestAlarmNotification(5);
+                      setSaveMessage(
+                        ok
+                          ? 'Test alarm scheduled for 5 seconds — lock your phone screen now!'
+                          : 'Please allow Notifications first to run the test alert.'
+                      );
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold"
+                  >
+                    Test Screen-Off Alert (5s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const status = await openExactAlarmSettings();
+                      setSaveMessage(
+                        status === 'granted'
+                          ? 'Exact Alarms & Reminders are enabled.'
+                          : 'Opened Android Exact Alarm settings.'
+                      );
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+                  >
+                    Allow Exact Alarms
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-xs text-[#929B9B]">
               LEARVEXA explains why each permission is needed before requesting it and never requests unnecessary privileges.
             </p>

@@ -28,6 +28,7 @@ import {
   buildOmrSectionRanges,
   computeMockTestScore,
 } from '../../core/studyToolsEngine';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 
 interface MockTestOmrPanelProps {
   mockTests: MockTestAttempt[];
@@ -1522,12 +1523,10 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     ];
                     const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n');
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'learvexa-mock-test-history.csv';
-                    a.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    void saveOrShareBlob(blob, 'learvexa-mock-test-history.csv', {
+                      title: 'LEARVEXA Mock Test History (CSV)',
+                      share: true,
+                    });
                   }}
                   className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-medium text-[#F5F7F7] inline-flex items-center gap-1"
                 >

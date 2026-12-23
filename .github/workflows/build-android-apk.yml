@@ -65,11 +65,11 @@ jobs:
           cp capacitor.config.json capacitor-build/capacitor.config.json
           cd capacitor-build
           npm init -y > /dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor-community/keep-awake@7 @capgo/capacitor-native-biometric@7
           npx cap add android
           npx cap sync android
 
-      - name: Configure Android permissions & LEARVEXA icons
+      - name: Configure Android permissions, shortcuts & LEARVEXA icons
         run: |
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --break-system-packages pillow
           python3 - <<'PY'
@@ -78,6 +78,7 @@ jobs:
           from PIL import Image, ImageDraw
 
           manifest_path = "capacitor-build/android/app/src/main/AndroidManifest.xml"
+          res_dir = "capacitor-build/android/app/src/main/res"
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
           android_ns = "{http://schemas.android.com/apk/res/android}"
           tree = ET.parse(manifest_path)
@@ -100,10 +101,110 @@ jobs:
               "android.permission.RECEIVE_BOOT_COMPLETED",
               "android.permission.USE_FULL_SCREEN_INTENT",
               "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+              "android.permission.USE_BIOMETRIC",
+              "android.permission.USE_FINGERPRINT",
           ]:
               if perm not in existing_perms:
                   el = ET.Element("uses-permission", {android_ns + "name": perm})
                   root.insert(0, el)
+
+          # Configure MainActivity for wake-on-alarm, singleTask, deep links & app icon shortcuts
+          app_el = root.find("application")
+          if app_el is not None:
+              main_act = app_el.find("activity")
+              if main_act is not None:
+                  main_act.set(android_ns + "launchMode", "singleTask")
+                  main_act.set(android_ns + "turnScreenOn", "true")
+
+                  has_shortcuts_meta = any(
+                      m.get(android_ns + "name") == "android.app.shortcuts"
+                      for m in main_act.findall("meta-data")
+                  )
+                  if not has_shortcuts_meta:
+                      ET.SubElement(
+                          main_act,
+                          "meta-data",
+                          {
+                              android_ns + "name": "android.app.shortcuts",
+                              android_ns + "resource": "@xml/shortcuts",
+                          },
+                      )
+
+                  has_deeplink = any(
+                      any(d.get(android_ns + "scheme") == "learvexa" for d in f.findall("data"))
+                      for f in main_act.findall("intent-filter")
+                  )
+                  if not has_deeplink:
+                      if_el = ET.SubElement(main_act, "intent-filter")
+                      ET.SubElement(if_el, "action", {android_ns + "name": "android.intent.action.VIEW"})
+                      ET.SubElement(if_el, "category", {android_ns + "name": "android.intent.category.DEFAULT"})
+                      ET.SubElement(if_el, "category", {android_ns + "name": "android.intent.category.BROWSABLE"})
+                      ET.SubElement(
+                          if_el,
+                          "data",
+                          {android_ns + "scheme": "learvexa", android_ns + "host": "open"},
+                      )
+
+          # Generate native Android launcher long-press shortcuts
+          xml_dir = os.path.join(res_dir, "xml")
+          os.makedirs(xml_dir, exist_ok=True)
+          with open(os.path.join(xml_dir, "shortcuts.xml"), "w", encoding="utf-8") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                  '    <shortcut\n'
+                  '        android:shortcutId="focus_lock"\n'
+                  '        android:enabled="true"\n'
+                  '        android:icon="@mipmap/ic_launcher"\n'
+                  '        android:shortcutShortLabel="@string/shortcut_focus_short"\n'
+                  '        android:shortcutLongLabel="@string/shortcut_focus_long">\n'
+                  '        <intent\n'
+                  '            android:action="android.intent.action.VIEW"\n'
+                  '            android:data="learvexa://open?tab=focus"\n'
+                  '            android:targetPackage="com.learvexa.app"\n'
+                  '            android:targetClass="com.learvexa.app.MainActivity" />\n'
+                  '    </shortcut>\n'
+                  '    <shortcut\n'
+                  '        android:shortcutId="smart_alarm"\n'
+                  '        android:enabled="true"\n'
+                  '        android:icon="@mipmap/ic_launcher"\n'
+                  '        android:shortcutShortLabel="@string/shortcut_alarm_short"\n'
+                  '        android:shortcutLongLabel="@string/shortcut_alarm_long">\n'
+                  '        <intent\n'
+                  '            android:action="android.intent.action.VIEW"\n'
+                  '            android:data="learvexa://open?tab=alarm"\n'
+                  '            android:targetPackage="com.learvexa.app"\n'
+                  '            android:targetClass="com.learvexa.app.MainActivity" />\n'
+                  '    </shortcut>\n'
+                  '    <shortcut\n'
+                  '        android:shortcutId="note_studio"\n'
+                  '        android:enabled="true"\n'
+                  '        android:icon="@mipmap/ic_launcher"\n'
+                  '        android:shortcutShortLabel="@string/shortcut_notes_short"\n'
+                  '        android:shortcutLongLabel="@string/shortcut_notes_long">\n'
+                  '        <intent\n'
+                  '            android:action="android.intent.action.VIEW"\n'
+                  '            android:data="learvexa://open?tab=notes"\n'
+                  '            android:targetPackage="com.learvexa.app"\n'
+                  '            android:targetClass="com.learvexa.app.MainActivity" />\n'
+                  '    </shortcut>\n'
+                  '</shortcuts>\n'
+              )
+
+          values_dir = os.path.join(res_dir, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          with open(os.path.join(values_dir, "shortcut_strings.xml"), "w", encoding="utf-8") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<resources>\n'
+                  '    <string name="shortcut_focus_short">Focus Lock</string>\n'
+                  '    <string name="shortcut_focus_long">Start Focus Lock</string>\n'
+                  '    <string name="shortcut_alarm_short">Smart Alarm</string>\n'
+                  '    <string name="shortcut_alarm_long">Open Smart Alarm</string>\n'
+                  '    <string name="shortcut_notes_short">Notes &amp; PDFs</string>\n'
+                  '    <string name="shortcut_notes_long">Open Note Studio</string>\n'
+                  '</resources>\n'
+              )
 
           existing_features = {
               el.get(android_ns + "name")
@@ -169,6 +270,112 @@ jobs:
                       '    <color name="ic_launcher_background">#050810</color>\n'
                       "</resources>\n"
                   )
+
+              # Branded centered splash screen PNGs (#050810)
+              splash_targets = {
+                  "drawable": (480, 800, 180),
+                  "drawable-port-mdpi": (320, 480, 128),
+                  "drawable-port-hdpi": (480, 800, 180),
+                  "drawable-port-xhdpi": (720, 1280, 260),
+                  "drawable-port-xxhdpi": (1080, 1920, 360),
+                  "drawable-port-xxxhdpi": (1440, 2560, 460),
+                  "drawable-land-hdpi": (800, 480, 160),
+                  "drawable-land-xhdpi": (1280, 720, 240),
+                  "drawable-land-xxhdpi": (1920, 1080, 320),
+              }
+              for folder, (w, h, logo_px) in splash_targets.items():
+                  out_dir = os.path.join(res_dir, folder)
+                  os.makedirs(out_dir, exist_ok=True)
+                  canvas = Image.new("RGBA", (w, h), (5, 8, 16, 255))
+                  emblem = src.resize((logo_px, logo_px), Image.Resampling.LANCZOS)
+                  canvas.paste(emblem, ((w - logo_px) // 2, (h - logo_px) // 2), emblem)
+                  canvas.save(os.path.join(out_dir, "splash.png"), "PNG")
+
+          # Generate native Android Screen Pinning (Lock Task) & Immersive Fullscreen plugin
+          java_dir = "capacitor-build/android/app/src/main/java/com/learvexa/app"
+          os.makedirs(java_dir, exist_ok=True)
+          with open(os.path.join(java_dir, "LearvexaLockPlugin.java"), "w", encoding="utf-8") as f:
+              f.write(
+                  "package com.learvexa.app;\n\n"
+                  "import android.os.Build;\n"
+                  "import android.view.View;\n"
+                  "import android.view.WindowManager;\n"
+                  "import androidx.core.view.WindowCompat;\n"
+                  "import androidx.core.view.WindowInsetsCompat;\n"
+                  "import androidx.core.view.WindowInsetsControllerCompat;\n"
+                  "import com.getcapacitor.JSObject;\n"
+                  "import com.getcapacitor.Plugin;\n"
+                  "import com.getcapacitor.PluginCall;\n"
+                  "import com.getcapacitor.PluginMethod;\n"
+                  "import com.getcapacitor.annotation.CapacitorPlugin;\n\n"
+                  "@CapacitorPlugin(name = \"LearvexaLock\")\n"
+                  "public class LearvexaLockPlugin extends Plugin {\n"
+                  "    @PluginMethod\n"
+                  "    public void startLockTask(PluginCall call) {\n"
+                  "        getActivity().runOnUiThread(() -> {\n"
+                  "            JSObject ret = new JSObject();\n"
+                  "            try {\n"
+                  "                getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n"
+                  "                View decor = getActivity().getWindow().getDecorView();\n"
+                  "                WindowInsetsControllerCompat controller =\n"
+                  "                    WindowCompat.getInsetsController(getActivity().getWindow(), decor);\n"
+                  "                if (controller != null) {\n"
+                  "                    controller.setSystemBarsBehavior(\n"
+                  "                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE\n"
+                  "                    );\n"
+                  "                    controller.hide(WindowInsetsCompat.Type.systemBars());\n"
+                  "                }\n"
+                  "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {\n"
+                  "                    getActivity().startLockTask();\n"
+                  "                }\n"
+                  "                ret.put(\"locked\", true);\n"
+                  "                call.resolve(ret);\n"
+                  "            } catch (Exception e) {\n"
+                  "                ret.put(\"locked\", false);\n"
+                  "                ret.put(\"error\", e.getMessage());\n"
+                  "                call.resolve(ret);\n"
+                  "            }\n"
+                  "        });\n"
+                  "    }\n\n"
+                  "    @PluginMethod\n"
+                  "    public void stopLockTask(PluginCall call) {\n"
+                  "        getActivity().runOnUiThread(() -> {\n"
+                  "            JSObject ret = new JSObject();\n"
+                  "            try {\n"
+                  "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {\n"
+                  "                    getActivity().stopLockTask();\n"
+                  "                }\n"
+                  "                View decor = getActivity().getWindow().getDecorView();\n"
+                  "                WindowInsetsControllerCompat controller =\n"
+                  "                    WindowCompat.getInsetsController(getActivity().getWindow(), decor);\n"
+                  "                if (controller != null) {\n"
+                  "                    controller.show(WindowInsetsCompat.Type.systemBars());\n"
+                  "                }\n"
+                  "                getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n"
+                  "                ret.put(\"locked\", false);\n"
+                  "                call.resolve(ret);\n"
+                  "            } catch (Exception e) {\n"
+                  "                ret.put(\"locked\", false);\n"
+                  "                call.resolve(ret);\n"
+                  "            }\n"
+                  "        });\n"
+                  "    }\n"
+                  "}\n"
+              )
+
+          with open(os.path.join(java_dir, "MainActivity.java"), "w", encoding="utf-8") as f:
+              f.write(
+                  "package com.learvexa.app;\n\n"
+                  "import android.os.Bundle;\n"
+                  "import com.getcapacitor.BridgeActivity;\n\n"
+                  "public class MainActivity extends BridgeActivity {\n"
+                  "    @Override\n"
+                  "    public void onCreate(Bundle savedInstanceState) {\n"
+                  "        registerPlugin(LearvexaLockPlugin.class);\n"
+                  "        super.onCreate(savedInstanceState);\n"
+                  "    }\n"
+                  "}\n"
+              )
           PY
 
       - name: Compile Android Debug APK

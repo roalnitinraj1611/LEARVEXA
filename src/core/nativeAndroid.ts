@@ -14,8 +14,12 @@ interface AppPlugin {
   minimizeApp?: () => Promise<void>;
   exitApp?: () => Promise<void>;
   addListener: (
-    eventName: 'backButton',
-    listener: (event: { canGoBack?: boolean }) => void
+    eventName: 'backButton' | 'appUrlOpen' | 'appStateChange',
+    listener: (event: {
+      canGoBack?: boolean;
+      url?: string;
+      isActive?: boolean;
+    }) => void
   ) => Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -24,12 +28,58 @@ interface HapticsPlugin {
   vibrate?: (options?: { duration?: number }) => Promise<void>;
 }
 
+interface KeepAwakePlugin {
+  keepAwake?: () => Promise<void>;
+  allowSleep?: () => Promise<void>;
+}
+
+interface FilesystemPlugin {
+  writeFile: (options: {
+    path: string;
+    data: string;
+    directory: 'DOCUMENTS' | 'CACHE' | 'DATA' | 'EXTERNAL_STORAGE';
+    recursive?: boolean;
+  }) => Promise<{ uri: string }>;
+}
+
+interface SharePlugin {
+  share: (options: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files?: string[];
+    dialogTitle?: string;
+  }) => Promise<unknown>;
+}
+
+interface NativeBiometricPlugin {
+  isAvailable: () => Promise<{ isAvailable: boolean; biometryType?: number }>;
+  verifyIdentity: (options: {
+    reason?: string;
+    title?: string;
+    subtitle?: string;
+    description?: string;
+    useFallback?: boolean;
+    maxAttempts?: number;
+  }) => Promise<void>;
+}
+
+interface LearvexaLockPlugin {
+  startLockTask: () => Promise<{ locked: boolean; error?: string }>;
+  stopLockTask: () => Promise<{ locked: boolean }>;
+}
+
 interface CapacitorAndroidGlobal {
   Plugins?: {
     StatusBar?: StatusBarPlugin;
     SplashScreen?: SplashScreenPlugin;
     App?: AppPlugin;
     Haptics?: HapticsPlugin;
+    KeepAwake?: KeepAwakePlugin;
+    Filesystem?: FilesystemPlugin;
+    Share?: SharePlugin;
+    NativeBiometric?: NativeBiometricPlugin;
+    LearvexaLock?: LearvexaLockPlugin;
   };
 }
 
@@ -68,9 +118,7 @@ export async function hideNativeSplashScreen(): Promise<void> {
  * If handler returns true, navigation is handled inside the app.
  * If handler returns false, minimizes the app to background (preserving active timers/alarms).
  */
-export function registerNativeBackButton(
-  onBack: () => boolean
-): () => void {
+export function registerNativeBackButton(onBack: () => boolean): () => void {
   const appPlugin = getPlugins()?.App;
   if (!appPlugin) return () => {};
 
@@ -87,6 +135,87 @@ export function registerNativeBackButton(
         } else if (typeof appPlugin.exitApp === 'function') {
           void appPlugin.exitApp().catch(() => {});
         }
+      }
+    })
+    .then((handle) => {
+      if (!active) {
+        void handle.remove().catch(() => {});
+      } else {
+        removeFn = handle.remove;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    active = false;
+    if (removeFn) {
+      void removeFn().catch(() => {});
+    }
+  };
+}
+
+/** Listen for Android launcher long-press shortcut deep links (learvexa://open?tab=...) */
+export function registerNativeShortcutListener(
+  onTab: (tab: 'focus' | 'alarm' | 'notes') => void
+): () => void {
+  const appPlugin = getPlugins()?.App;
+  if (!appPlugin) return () => {};
+
+  let active = true;
+  let removeFn: (() => Promise<void>) | null = null;
+
+  const parseUrl = (rawUrl?: string) => {
+    if (!rawUrl) return;
+    try {
+      const parsed = new URL(rawUrl);
+      const tab = parsed.searchParams.get('tab');
+      if (tab === 'focus' || tab === 'alarm' || tab === 'notes') {
+        onTab(tab);
+      }
+    } catch {
+      if (rawUrl.includes('tab=focus')) onTab('focus');
+      else if (rawUrl.includes('tab=alarm')) onTab('alarm');
+      else if (rawUrl.includes('tab=notes')) onTab('notes');
+    }
+  };
+
+  void appPlugin
+    .addListener('appUrlOpen', (event) => {
+      if (!active) return;
+      parseUrl(event?.url);
+    })
+    .then((handle) => {
+      if (!active) {
+        void handle.remove().catch(() => {});
+      } else {
+        removeFn = handle.remove;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    active = false;
+    if (removeFn) {
+      void removeFn().catch(() => {});
+    }
+  };
+}
+
+/** Listen for native Android app foreground/background state changes */
+export function registerNativeAppStateListener(
+  onChange: (isActive: boolean) => void
+): () => void {
+  const appPlugin = getPlugins()?.App;
+  if (!appPlugin) return () => {};
+
+  let active = true;
+  let removeFn: (() => Promise<void>) | null = null;
+
+  void appPlugin
+    .addListener('appStateChange', (event) => {
+      if (!active) return;
+      if (typeof event?.isActive === 'boolean') {
+        onChange(event.isActive);
       }
     })
     .then((handle) => {
@@ -123,5 +252,169 @@ export async function triggerNativeHaptic(
     navigator.vibrate?.(style === 'HEAVY' ? 40 : style === 'MEDIUM' ? 22 : 12);
   } catch {
     // Ignore
+  }
+}
+
+let webWakeLockSentinel: { release: () => Promise<void> } | null = null;
+
+/** Keep the screen awake during Focus Lock sessions or PDF reading (native + web fallback) */
+export async function setKeepScreenOn(keepOn: boolean): Promise<void> {
+  const keepAwake = getPlugins()?.KeepAwake;
+  if (keepAwake) {
+    try {
+      if (keepOn) {
+        await keepAwake.keepAwake?.();
+      } else {
+        await keepAwake.allowSleep?.();
+      }
+      return;
+    } catch {
+      // Fall back to Screen Wake Lock API
+    }
+  }
+
+  if (typeof navigator === 'undefined') return;
+  const wl = (
+    navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    }
+  ).wakeLock;
+  if (!wl) return;
+
+  try {
+    if (keepOn) {
+      if (!webWakeLockSentinel) {
+        webWakeLockSentinel = await wl.request('screen');
+      }
+    } else if (webWakeLockSentinel) {
+      await webWakeLockSentinel.release();
+      webWakeLockSentinel = null;
+    }
+  } catch {
+    // Ignore browser wake lock denial
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('File read error'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Save a Blob natively on Android (Documents/LEARVEXA/) and open the Android Share Sheet.
+ * Falls back cleanly to standard browser <a download> on desktop/web.
+ */
+export async function saveOrShareBlob(
+  blob: Blob,
+  fileName: string,
+  options?: { title?: string; text?: string; share?: boolean }
+): Promise<{ saved: boolean; shared: boolean; nativePath?: string }> {
+  const safeFileName = fileName.replace(/[^a-zA-Z0-9._\u0900-\u097F-]+/g, '_');
+  const plugins = getPlugins();
+
+  if (plugins?.Filesystem) {
+    try {
+      const base64Data = await blobToBase64(blob);
+      const saved = await plugins.Filesystem.writeFile({
+        path: `LEARVEXA/${safeFileName}`,
+        data: base64Data,
+        directory: 'DOCUMENTS',
+        recursive: true,
+      });
+
+      let shared = false;
+      if (options?.share !== false && plugins.Share) {
+        try {
+          await plugins.Share.share({
+            title: options?.title || safeFileName,
+            text: options?.text || `Exported from LEARVEXA: ${safeFileName}`,
+            files: [saved.uri],
+            dialogTitle: options?.title || 'Save or Share File',
+          });
+          shared = true;
+        } catch {
+          // User canceled share sheet — file is still saved to Documents/LEARVEXA/
+        }
+      }
+      return { saved: true, shared, nativePath: `Documents/LEARVEXA/${safeFileName}` };
+    } catch {
+      // Fall through to browser download fallback
+    }
+  }
+
+  // Standard web/desktop download fallback
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeFileName;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return { saved: true, shared: false };
+}
+
+/** Check whether Android Fingerprint / Face Biometric unlock is available on this device */
+export async function checkBiometricAvailable(): Promise<boolean> {
+  const bio = getPlugins()?.NativeBiometric;
+  if (!bio) return false;
+  try {
+    const res = await bio.isAvailable();
+    return Boolean(res?.isAvailable);
+  } catch {
+    return false;
+  }
+}
+
+/** Prompt native Android Fingerprint / Face biometric verification */
+export async function verifyBiometricIdentity(
+  reason = 'Unlock LEARVEXA to access your study workspace'
+): Promise<boolean> {
+  const bio = getPlugins()?.NativeBiometric;
+  if (!bio) return false;
+  try {
+    await bio.verifyIdentity({
+      title: 'Unlock LEARVEXA',
+      subtitle: 'Biometric Security',
+      description: reason,
+      reason,
+      useFallback: true,
+      maxAttempts: 3,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Engage Android native Screen Pinning (Lock Task Mode) + immersive sticky fullscreen.
+ * Blocks Home, Recents, Back, and notification shade until unpinned.
+ */
+export async function startStrictScreenLock(): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock) return false;
+  try {
+    const res = await lock.startLockTask();
+    return Boolean(res?.locked);
+  } catch {
+    return false;
+  }
+}
+
+/** Release Android native Screen Pinning & restore status/navigation bars */
+export async function stopStrictScreenLock(): Promise<void> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock) return;
+  try {
+    await lock.stopLockTask();
+  } catch {
+    // Ignore if already unpinned
   }
 }

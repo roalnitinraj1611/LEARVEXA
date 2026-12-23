@@ -20,6 +20,7 @@ import { ExamTrackerPanel } from '../exam/ExamTrackerPanel';
 import { ExamFormModal } from '../exam/ExamFormModal';
 import { ExamDetailsModal } from '../exam/ExamDetailsModal';
 import { MockTestOmrPanel } from './MockTestOmrPanel';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 
 interface AnalyticsViewProps {
   db: AppDatabaseState;
@@ -159,12 +160,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     ];
     const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-study-report-${reportWindow}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveOrShareBlob(blob, `learvexa-study-report-${reportWindow}.csv`, {
+      title: 'LEARVEXA Study Report (CSV)',
+      share: true,
+    });
   };
 
   return (

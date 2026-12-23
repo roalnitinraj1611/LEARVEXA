@@ -43,6 +43,7 @@ import { FlashcardsDeckPanel } from './FlashcardsDeckPanel';
 import { NoteStudioPanel } from './NoteStudioPanel';
 import { PdfAnnotationToolbar } from './PdfAnnotationToolbar';
 import { PdfPageCanvasEditor } from './PdfPageCanvasEditor';
+import { saveOrShareBlob, setKeepScreenOn } from '../../core/nativeAndroid';
 import { exportAnnotatedPdfBytes } from './pdfExportAnnotations';
 import { printPdfBytesSafely } from '../../core/pdfPrintHelper';
 
@@ -117,6 +118,15 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   const [redoStacks, setRedoStacks] = useState<Record<string, PdfPageAnnotation[][]>>({});
   const latestProgressRef = useRef(db.pdfProgress);
   latestProgressRef.current = db.pdfProgress;
+
+  // Keep screen awake while actively reading a PDF document
+  useEffect(() => {
+    if (!activeDoc) return;
+    void setKeepScreenOn(true);
+    return () => {
+      void setKeepScreenOn(false);
+    };
+  }, [activeDoc?.id]);
 
   // PC Keyboard Navigation (ArrowLeft / ArrowRight / PageUp / PageDown / Escape)
   useEffect(() => {
@@ -420,19 +430,10 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     }
 
     const blob = new Blob([buf], { type: 'application/pdf' });
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      const file = new File([blob], activeDoc.fileName, { type: 'application/pdf' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: activeDoc.title, files: [file] });
-        return;
-      }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeDoc.fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    await saveOrShareBlob(blob, activeDoc.fileName, {
+      title: activeDoc.title,
+      share: true,
+    });
   };
 
   const getActiveProgress = (): PDFProgress => {
@@ -566,13 +567,11 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       );
       const safeBytes = new Uint8Array(editedBytes);
       const blob = new Blob([safeBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
       const baseName = activeDoc.fileName.replace(/\.pdf$/i, '');
-      a.href = url;
-      a.download = `${baseName}_edited.pdf`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2500);
+      await saveOrShareBlob(blob, `${baseName}_edited.pdf`, {
+        title: `${activeDoc.title} (Annotated)`,
+        share: true,
+      });
     } catch (err) {
       setReaderError(
         err instanceof Error

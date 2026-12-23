@@ -400,7 +400,10 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
       typeof raw.activeStudyPlanId === 'string' ? raw.activeStudyPlanId : null,
     exams: normalizeLegacyExamRecords(raw as Record<string, unknown>),
     vitalPro: {
-      themeMode: rawVital.themeMode === 'light' ? 'light' : 'dark',
+      themeMode:
+        rawVital.themeMode === 'light' || rawVital.themeMode === 'system'
+          ? rawVital.themeMode
+          : 'dark',
       dashboardWidgets:
         existingWidgets.length > 0
           ? [...existingWidgets, ...missingWidgets]

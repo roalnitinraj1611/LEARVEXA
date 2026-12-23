@@ -73,12 +73,20 @@ import {
   sendImmediateNativeNotification,
   syncNativeAlarmSchedules,
   syncNativeFocusSchedule,
+  updateOngoingFocusCountdownNotification,
 } from './core/nativeNotifications';
 import {
   hideNativeSplashScreen,
+  registerNativeAppStateListener,
   registerNativeBackButton,
+  registerNativeShortcutListener,
+  setKeepScreenOn,
+  startStrictScreenLock,
+  stopStrictScreenLock,
   syncNativeStatusBar,
+  triggerNativeHaptic,
 } from './core/nativeAndroid';
+import { BiometricLockScreen } from './components/BiometricLockScreen';
 import {
   clearAllJobDocBlobs,
   createInitialSampleState,
@@ -238,6 +246,10 @@ export default function App() {
     }
   });
   const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
+  const [biometricLocked, setBiometricLocked] = useState<boolean>(
+    () => isNativeCapacitor() && Boolean(loadDatabase().preferences.biometricLockEnabled)
+  );
+  const lastBgAtMsRef = useRef<number | null>(null);
 
   // Persist DB & Active Focus changes locally
   useEffect(() => {
@@ -314,10 +326,35 @@ export default function App() {
       return false;
     });
 
+    const removeShortcuts = registerNativeShortcutListener((tab) => {
+      if (tab === 'focus') setActiveSection('focus');
+      else if (tab === 'alarm') setActiveSection('alarm');
+      else if (tab === 'notes') setActiveSection('pdf');
+    });
+
+    const removeAppState = registerNativeAppStateListener((isActive) => {
+      if (!isActive) {
+        lastBgAtMsRef.current = Date.now();
+      } else {
+        const bgMs = lastBgAtMsRef.current;
+        lastBgAtMsRef.current = null;
+        if (
+          bgMs &&
+          Date.now() - bgMs > 10_000 &&
+          db.preferences.biometricLockEnabled &&
+          !navStateRef.current.ringingAlarm
+        ) {
+          setBiometricLocked(true);
+        }
+      }
+    });
+
     return () => {
       removeBack();
+      removeShortcuts();
+      removeAppState();
     };
-  }, []);
+  }, [db.preferences.biometricLockEnabled]);
 
   // Keep native Android exact alarm & snooze schedules synced for background / screen-off delivery
   useEffect(() => {
@@ -353,15 +390,97 @@ export default function App() {
     db.preferences.focusCompletionNotification,
   ]);
 
-  // Synchronize light/dark theme class on <html> and native Android status bar
+  // Keep native Android Screen Pinning + immersive fullscreen active during Strict / DedicatedKiosk Focus Lock
   useEffect(() => {
-    const isDark = db.vitalPro.themeMode !== 'light';
-    document.documentElement.classList.toggle('dark', isDark);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#050810' : '#F4F7FB');
+    const isStrictActive = Boolean(
+      activeFocus &&
+        (activeFocus.mode === 'Strict' || activeFocus.mode === 'DedicatedKiosk')
+    );
+    if (isStrictActive) {
+      void startStrictScreenLock();
+    } else {
+      void stopStrictScreenLock();
     }
-    void syncNativeStatusBar(isDark);
+    return () => {
+      if (isStrictActive) {
+        void stopStrictScreenLock();
+      }
+    };
+  }, [activeFocus?.sessionId, activeFocus?.mode]);
+
+  // Keep screen awake while Focus Lock timer is running (respects Settings preference)
+  useEffect(() => {
+    const shouldKeepAwake =
+      Boolean(activeFocus?.isRunning && !activeFocus?.isPaused && !activeFocus?.autoPausedAway) &&
+      db.preferences.keepScreenOnDuringFocus !== false;
+    void setKeepScreenOn(shouldKeepAwake);
+    return () => {
+      if (shouldKeepAwake) {
+        void setKeepScreenOn(false);
+      }
+    };
+  }, [
+    activeFocus?.isRunning,
+    activeFocus?.isPaused,
+    activeFocus?.autoPausedAway,
+    db.preferences.keepScreenOnDuringFocus,
+  ]);
+
+  // Silent ongoing live Focus countdown notification in Android status shade (updates every 30s)
+  useEffect(() => {
+    const subjectName = activeFocus
+      ? db.subjects.find((s) => s.id === activeFocus.subjectId)?.name || 'General Study'
+      : 'General Study';
+    const enabled = db.preferences.notificationsEnabled;
+
+    void updateOngoingFocusCountdownNotification(activeFocus, subjectName, enabled);
+    if (!activeFocus || !enabled || !activeFocus.isRunning || activeFocus.isPaused) {
+      return;
+    }
+
+    const id = window.setInterval(() => {
+      const curr = activeFocusRef.current;
+      const subj = curr
+        ? db.subjects.find((s) => s.id === curr.subjectId)?.name || 'General Study'
+        : 'General Study';
+      void updateOngoingFocusCountdownNotification(curr, subj, enabled);
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [
+    activeFocus?.sessionId,
+    activeFocus?.subjectId,
+    activeFocus?.isRunning,
+    activeFocus?.isPaused,
+    activeFocus?.autoPausedAway,
+    activeFocus?.emergencyBreak?.active,
+    db.subjects,
+    db.preferences.notificationsEnabled,
+  ]);
+
+  // Synchronize light/dark/system theme class on <html> and native Android status bar
+  useEffect(() => {
+    const applyTheme = () => {
+      const mode = db.vitalPro.themeMode;
+      const prefersDark =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+      const isDark = mode === 'system' ? Boolean(prefersDark) : mode !== 'light';
+      document.documentElement.classList.toggle('dark', isDark);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', isDark ? '#050810' : '#F4F7FB');
+      }
+      void syncNativeStatusBar(isDark);
+    };
+
+    applyTheme();
+    if (db.vitalPro.themeMode !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme();
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
   }, [db.vitalPro.themeMode]);
 
   const handleSetThemeMode = (themeMode: ThemeMode) => {
@@ -744,6 +863,7 @@ export default function App() {
     remainingSecondsOverride?: number;
     allowPdfInsideLock?: boolean;
   }) => {
+    void triggerNativeHaptic('LIGHT');
     focusCompletionRingEngine.stop();
     focusCompletionRingEngine.unlock();
     setFocusCompletionAlert(null);
@@ -816,6 +936,7 @@ export default function App() {
     setActiveSection('focus');
 
     if (options?.triggeredByTimerEnd) {
+      void triggerNativeHaptic('HEAVY');
       const soundOn = db.preferences.focusCompletionSound !== false;
       const notifOn = db.preferences.focusCompletionNotification !== false;
       const vibrateOn = db.preferences.focusCompletionVibration !== false;
@@ -2579,6 +2700,9 @@ export default function App() {
         />
       )}
 
+      {biometricLocked && !ringingAlarm && (
+        <BiometricLockScreen onUnlocked={() => setBiometricLocked(false)} />
+      )}
       {focusCompletionAlert && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#121719] border border-[#00D68F]/45 shadow-2xl p-6 text-center space-y-5">

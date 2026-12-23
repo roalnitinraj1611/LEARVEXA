@@ -18,6 +18,7 @@ import {
   NoteDiagramTool,
   NotePageTemplate,
 } from '../../core/types';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 
 interface NoteDiagramCanvasProps {
   shapes: NoteDiagramShape[];
@@ -423,11 +424,13 @@ export const NoteDiagramCanvas: React.FC<NoteDiagramCanvasProps> = ({
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const url = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-diagram-${Date.now()}.png`;
-    a.click();
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      void saveOrShareBlob(blob, `learvexa-diagram-${Date.now()}.png`, {
+        title: 'LEARVEXA Study Diagram',
+        share: true,
+      });
+    }, 'image/png');
   };
 
   return (

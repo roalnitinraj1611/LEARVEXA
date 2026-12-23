@@ -522,7 +522,7 @@ export interface ApplicationChecklistItem {
 }
 
 // 14. VYRONIQ VITAL PRO Wellness & Performance Models
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'light' | 'system';
 
 export type VitalWidgetId =
   | 'daily_overview'
@@ -944,6 +944,8 @@ export interface AppDatabaseState {
     focusCompletionSound?: boolean;
     focusCompletionNotification?: boolean;
     focusCompletionVibration?: boolean;
+    keepScreenOnDuringFocus?: boolean;
+    biometricLockEnabled?: boolean;
     dashboardCardOrder?: DashboardCardId[];
   };
 }

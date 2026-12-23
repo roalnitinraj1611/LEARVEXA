@@ -29,6 +29,7 @@ import {
   X,
   SlidersHorizontal,
 } from 'lucide-react';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 import {
   NoteBlockType,
   NoteDiagramShape,
@@ -624,16 +625,18 @@ export const NoteStudioPanel: React.FC<NoteStudioPanelProps> = ({
       const blob = new Blob([pdfBytes.buffer as ArrayBuffer], {
         type: 'application/pdf',
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
       const safeName = (title.trim() || 'study-note')
         .replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, '_')
         .slice(0, 60);
-      a.download = `${safeName}.pdf`;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-      showNotice('PDF exported & downloaded successfully.');
+      const res = await saveOrShareBlob(blob, `${safeName}.pdf`, {
+        title: title.trim() || 'Study Note PDF',
+        share: true,
+      });
+      showNotice(
+        res.nativePath
+          ? `PDF saved to ${res.nativePath}`
+          : 'PDF exported & downloaded successfully.'
+      );
     } catch {
       showNotice('Could not export PDF. Please try again.', 'err');
     } finally {

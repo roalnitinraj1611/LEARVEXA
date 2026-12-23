@@ -30,6 +30,8 @@ import {
 } from '../../core/focusLockEngine';
 import { PdfLibraryView } from '../pdf/PdfLibraryView';
 import { CalculatorView } from '../calculator/CalculatorView';
+import { isNativeCapacitor } from '../../core/nativeNotifications';
+import { startStrictScreenLock } from '../../core/nativeAndroid';
 
 interface FocusLockOverlayProps {
   db: AppDatabaseState;
@@ -274,7 +276,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
   if (!shouldRenderShield) return null;
 
-  const isDarkTheme = db.vitalPro.themeMode === 'dark';
+  const isDarkTheme =
+    typeof document !== 'undefined'
+      ? document.documentElement.classList.contains('dark')
+      : db.vitalPro.themeMode !== 'light';
   const activeSubject = db.subjects.find((s) => s.id === activeSession.subjectId);
   const totalSecs = Math.max(1, activeSession.plannedMinutes * 60);
   const progressPct = Math.min(
@@ -537,10 +542,22 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   Minimize
                 </button>
               ) : (
-                <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs text-[#929B9B] inline-flex items-center gap-1.5 font-mono tabular-nums">
-                  <Shield className="w-3.5 h-3.5 text-[#00D68F]" />
-                  Locked until {formatEndClockFromRemaining(activeSession.remainingSeconds)}
-                </span>
+                <>
+                  {isNativeCapacitor() && (
+                    <button
+                      type="button"
+                      onClick={() => void startStrictScreenLock()}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] inline-flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Pin &amp; Lock App
+                    </button>
+                  )}
+                  <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs text-[#929B9B] inline-flex items-center gap-1.5 font-mono tabular-nums">
+                    <Shield className="w-3.5 h-3.5 text-[#00D68F]" />
+                    Locked until {formatEndClockFromRemaining(activeSession.remainingSeconds)}
+                  </span>
+                </>
               )}
             </div>
           </div>

@@ -3,6 +3,7 @@ import { ActiveFocusState, AlarmConfiguration, DayOfWeek } from './types';
 export type NativeChannelId =
   | 'learvexa_alarms_v1'
   | 'learvexa_focus_v1'
+  | 'learvexa_ongoing_v1'
   | 'learvexa_general_v1';
 
 interface LocalNotificationSchedule {
@@ -74,6 +75,7 @@ interface CapacitorGlobal {
 const ALARM_IDS_STORAGE_KEY = 'learvexa_native_alarm_ids_v1';
 const FOCUS_COMPLETE_NOTIF_ID = 900101;
 const FOCUS_BREAK_END_NOTIF_ID = 900102;
+const FOCUS_ONGOING_NOTIF_ID = 900103;
 
 // Capacitor Weekday enum: Sunday = 1 ... Saturday = 7
 const DAY_TO_CAPACITOR_WEEKDAY: Record<DayOfWeek, number> = {
@@ -158,6 +160,14 @@ async function ensureChannels(plugin: LocalNotificationsPlugin): Promise<void> {
       vibration: true,
       lights: true,
       lightColor: '#00D68F',
+    });
+    await plugin.createChannel({
+      id: 'learvexa_ongoing_v1',
+      name: 'Live Focus Timer',
+      description: 'Silent ongoing countdown notification while Focus Lock is running',
+      importance: 2,
+      visibility: 1,
+      vibration: false,
     });
     await plugin.createChannel({
       id: 'learvexa_general_v1',
@@ -499,5 +509,109 @@ export async function syncNativeFocusSchedule(
     }
   } catch {
     // Ignore native scheduling errors
+  }
+}
+
+/** Shows or clears a silent ongoing Android notification with live remaining Focus Lock time */
+export async function updateOngoingFocusCountdownNotification(
+  activeFocus: ActiveFocusState | null,
+  subjectName: string,
+  enabled: boolean
+): Promise<void> {
+  const plugin = getLocalNotifications();
+  if (!plugin) return;
+
+  try {
+    await ensureChannels(plugin);
+    if (
+      !activeFocus ||
+      !enabled ||
+      activeFocus.isPaused ||
+      activeFocus.autoPausedAway ||
+      !activeFocus.isRunning
+    ) {
+      await plugin.cancel({ notifications: [{ id: FOCUS_ONGOING_NOTIF_ID }] });
+      return;
+    }
+
+    const perm = await plugin.checkPermissions();
+    if (perm.display !== 'granted') return;
+
+    const remSecs = activeFocus.emergencyBreak?.active
+      ? activeFocus.emergencyBreak.remainingSeconds
+      : activeFocus.remainingSeconds;
+    const mins = Math.floor(Math.max(0, remSecs) / 60);
+    const secs = Math.max(0, remSecs) % 60;
+    const formatted =
+      mins >= 60
+        ? `${Math.floor(mins / 60)}h ${mins % 60}m left`
+        : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} left`;
+
+    const title = activeFocus.emergencyBreak?.active
+      ? `Break Active · ${formatted}`
+      : `Focusing: ${subjectName} · ${formatted}`;
+    const body = activeFocus.emergencyBreak?.active
+      ? 'Tap to return to LEARVEXA Focus Lock.'
+      : activeFocus.studyTarget || 'Stay focused — session running';
+
+    await plugin.schedule({
+      notifications: [
+        {
+          id: FOCUS_ONGOING_NOTIF_ID,
+          title,
+          body,
+          channelId: 'learvexa_ongoing_v1',
+          ongoing: true,
+          autoCancel: false,
+          extra: { kind: 'focus' },
+        },
+      ],
+    });
+  } catch {
+    // Ignore ongoing notification errors
+  }
+}
+
+/** Open Android's Exact Alarms & Reminders setting screen if permission is not granted */
+export async function openExactAlarmSettings(): Promise<'granted' | 'denied' | 'unsupported'> {
+  const plugin = getLocalNotifications();
+  if (!plugin?.changeExactNotificationSetting) return 'unsupported';
+  try {
+    const res = await plugin.changeExactNotificationSetting();
+    return res?.exact_alarm === 'granted' ? 'granted' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+/** Schedule a real high-priority test notification (default 5s) so users can lock screen and verify alerts */
+export async function scheduleTestAlarmNotification(delaySeconds = 5): Promise<boolean> {
+  const plugin = getLocalNotifications();
+  if (!plugin) return false;
+  try {
+    await ensureChannels(plugin);
+    const perm = await plugin.requestPermissions();
+    if (perm.display !== 'granted') return false;
+    await plugin.schedule({
+      notifications: [
+        {
+          id: 900199,
+          title: 'LEARVEXA Test Alarm',
+          body: 'Background & screen-off alerts are working properly!',
+          largeBody: 'Background & screen-off alerts are working properly!',
+          channelId: 'learvexa_alarms_v1',
+          sound: 'default',
+          autoCancel: true,
+          extra: { kind: 'alarm' },
+          schedule: {
+            at: new Date(Date.now() + Math.max(2, delaySeconds) * 1000),
+            allowWhileIdle: true,
+          },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
