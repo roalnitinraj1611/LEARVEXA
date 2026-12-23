@@ -65,10 +65,32 @@ interface LocalNotificationsPlugin {
   ) => Promise<{ remove: () => Promise<void> }>;
 }
 
+interface NativeAlarmPayload {
+  id: string;
+  label: string;
+  time: string;
+  repeatDays: DayOfWeek[];
+  challengesEnabled: boolean;
+  snoozeMinutes: number;
+  triggerAtMs?: number;
+  isSnooze?: boolean;
+}
+
+interface LearvexaAlarmPlugin {
+  syncAlarms: (options: { alarms: NativeAlarmPayload[] }) => Promise<{ scheduled: number }>;
+  scheduleTestAlarm: (options?: { seconds?: number; label?: string }) => Promise<{ scheduled: boolean; triggerAtMs?: number }>;
+  stopActiveAlarm: () => Promise<{ stopped: boolean }>;
+  canUseFullScreenIntent?: () => Promise<{ allowed: boolean }>;
+  openFullScreenIntentSettings?: () => Promise<{ opened: boolean }>;
+  requestBatteryOptimizationExemption?: () => Promise<{ opened: boolean; alreadyIgnoring?: boolean }>;
+  openOverlaySettings?: () => Promise<{ opened: boolean; granted?: boolean }>;
+}
+
 interface CapacitorGlobal {
   isNativePlatform?: () => boolean;
   Plugins?: {
     LocalNotifications?: LocalNotificationsPlugin;
+    LearvexaAlarm?: LearvexaAlarmPlugin;
   };
 }
 
@@ -102,6 +124,16 @@ function getLocalNotifications(): LocalNotificationsPlugin | null {
   if (!isNativeCapacitor()) return null;
   const cap = (window as { Capacitor?: CapacitorGlobal }).Capacitor;
   return cap?.Plugins?.LocalNotifications ?? null;
+}
+
+function getNativeAlarmPlugin(): LearvexaAlarmPlugin | null {
+  if (!isNativeCapacitor()) return null;
+  const cap = (window as { Capacitor?: CapacitorGlobal }).Capacitor;
+  return cap?.Plugins?.LearvexaAlarm ?? null;
+}
+
+export function hasNativeLockScreenAlarmEngine(): boolean {
+  return Boolean(getNativeAlarmPlugin());
 }
 
 /** Deterministic positive 32-bit signed integer ID (safe for Android AlarmManager) */
@@ -316,7 +348,56 @@ export async function syncNativeAlarmSchedules(
   snoozedAlarms: Array<{ alarmId: string; wakeAtMs: number }>,
   notificationsEnabled: boolean
 ): Promise<void> {
+  const nativeAlarm = getNativeAlarmPlugin();
   const plugin = getLocalNotifications();
+
+  // Preferred path: True Android AlarmManager.setAlarmClock + Full-Screen Lock-Screen Activity
+  if (nativeAlarm) {
+    try {
+      // Clear any legacy LocalNotifications alarm IDs so the phone never rings twice
+      if (plugin) {
+        const oldIds = readStoredIds();
+        if (oldIds.length > 0) {
+          await plugin.cancel({ notifications: oldIds.map((id) => ({ id })) });
+          writeStoredIds([]);
+        }
+      }
+
+      const payload: NativeAlarmPayload[] = [];
+      if (notificationsEnabled) {
+        for (const alarm of alarms) {
+          if (!alarm.enabled) continue;
+          payload.push({
+            id: alarm.id,
+            label: alarm.label || 'Smart Alarm',
+            time: alarm.time,
+            repeatDays: Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [],
+            challengesEnabled: Boolean(alarm.challengesEnabled),
+            snoozeMinutes: Math.max(1, Number(alarm.snoozeMinutes) || 5),
+          });
+        }
+        for (const snooze of snoozedAlarms) {
+          if (snooze.wakeAtMs <= Date.now() + 1000) continue;
+          const matched = alarms.find((a) => a.id === snooze.alarmId);
+          payload.push({
+            id: `snooze_${snooze.alarmId}`,
+            label: matched?.label || 'Snoozed Alarm',
+            time: matched?.time || '00:00',
+            repeatDays: [],
+            challengesEnabled: Boolean(matched?.challengesEnabled),
+            snoozeMinutes: Math.max(1, Number(matched?.snoozeMinutes) || 5),
+            triggerAtMs: snooze.wakeAtMs,
+            isSnooze: true,
+          });
+        }
+      }
+      await Promise.resolve(nativeAlarm.syncAlarms({ alarms: payload }));
+      return;
+    } catch {
+      // Fall back to LocalNotifications if native plugin fails
+    }
+  }
+
   if (!plugin) return;
 
   try {
@@ -584,9 +665,35 @@ export async function openExactAlarmSettings(): Promise<'granted' | 'denied' | '
   }
 }
 
-/** Schedule a real high-priority test notification (default 5s) so users can lock screen and verify alerts */
+/** Schedule a real high-priority test alarm (default 5s) that wakes the phone & shows full-screen tools on lock screen */
 export async function scheduleTestAlarmNotification(delaySeconds = 5): Promise<boolean> {
+  const nativeAlarm = getNativeAlarmPlugin();
   const plugin = getLocalNotifications();
+
+  // Ensure notification permission is granted first for Android 13+
+  if (plugin) {
+    try {
+      await ensureChannels(plugin);
+      await plugin.requestPermissions();
+    } catch {
+      // Continue even if notification plugin throws — native alarm activity can still launch
+    }
+  }
+
+  if (nativeAlarm) {
+    try {
+      const res = await Promise.resolve(
+        nativeAlarm.scheduleTestAlarm({
+          seconds: Math.max(3, delaySeconds),
+          label: 'LEARVEXA Lock-Screen Test',
+        })
+      );
+      if (res?.scheduled) return true;
+    } catch {
+      // Fall through to LocalNotifications fallback
+    }
+  }
+
   if (!plugin) return false;
   try {
     await ensureChannels(plugin);
@@ -613,5 +720,66 @@ export async function scheduleTestAlarmNotification(delaySeconds = 5): Promise<b
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Stop any currently ringing native Android lock-screen alarm overlay & notification */
+export async function stopNativeActiveAlarm(): Promise<void> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm) return;
+  try {
+    await Promise.resolve(nativeAlarm.stopActiveAlarm());
+  } catch {
+    // Ignore
+  }
+}
+
+/** Check whether Android 14+ Full-Screen Intent permission is allowed for lock-screen alarm popups */
+export async function checkFullScreenIntentAllowed(): Promise<boolean> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.canUseFullScreenIntent) return true;
+  try {
+    const res = await Promise.resolve(nativeAlarm.canUseFullScreenIntent());
+    return Boolean(res?.allowed);
+  } catch {
+    return true;
+  }
+}
+
+/** Open Android Full-Screen Intent settings (required on Android 14+ for screen-off alarm UI) */
+export async function openFullScreenIntentSettings(): Promise<boolean> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.openFullScreenIntentSettings) return false;
+  try {
+    const res = await Promise.resolve(nativeAlarm.openFullScreenIntentSettings());
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+/** Ask Android to ignore battery optimization so alarms never get killed in Doze mode */
+export async function requestIgnoreBatteryOptimizations(): Promise<'already' | 'opened' | 'unsupported'> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.requestBatteryOptimizationExemption) return 'unsupported';
+  try {
+    const res = await Promise.resolve(nativeAlarm.requestBatteryOptimizationExemption());
+    if (res?.alreadyIgnoring) return 'already';
+    return res?.opened ? 'opened' : 'unsupported';
+  } catch {
+    return 'unsupported';
+  }
+}
+
+/** Open Android "Display over other apps" setting (helps MIUI/Oppo/Vivo/Realme show alarm over lock screen) */
+export async function openOverlayPermissionSettings(): Promise<'granted' | 'opened' | 'unsupported'> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.openOverlaySettings) return 'unsupported';
+  try {
+    const res = await Promise.resolve(nativeAlarm.openOverlaySettings());
+    if (res?.granted) return 'granted';
+    return res?.opened ? 'opened' : 'unsupported';
+  } catch {
+    return 'unsupported';
   }
 }

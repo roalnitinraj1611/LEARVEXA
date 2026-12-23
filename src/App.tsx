@@ -71,6 +71,7 @@ import {
   initNativeNotifications,
   isNativeCapacitor,
   sendImmediateNativeNotification,
+  stopNativeActiveAlarm,
   syncNativeAlarmSchedules,
   syncNativeFocusSchedule,
   updateOngoingFocusCountdownNotification,
@@ -282,6 +283,10 @@ export default function App() {
     ringingAlarm: Boolean(ringingAlarm),
     focusFullscreenOpen,
   };
+  const alarmsRef = useRef<AlarmConfiguration[]>(db.alarms);
+  alarmsRef.current = db.alarms;
+  const biometricLockEnabledRef = useRef<boolean>(Boolean(db.preferences.biometricLockEnabled));
+  biometricLockEnabledRef.current = Boolean(db.preferences.biometricLockEnabled);
 
   // Initialize native Android notification channels, splash screen fade, & hardware back button (Capacitor APK only)
   useEffect(() => {
@@ -327,10 +332,26 @@ export default function App() {
       return false;
     });
 
-    const removeShortcuts = registerNativeShortcutListener((tab) => {
-      if (tab === 'focus') setActiveSection('focus');
-      else if (tab === 'alarm') setActiveSection('alarm');
-      else if (tab === 'notes') setActiveSection('pdf');
+    const removeShortcuts = registerNativeShortcutListener(({ tab, alarmId, action }) => {
+      if (tab === 'focus') {
+        setActiveSection('focus');
+      } else if (tab === 'alarm') {
+        setActiveSection('alarm');
+        if (action === 'ring') {
+          void stopNativeActiveAlarm();
+          const currentAlarms = alarmsRef.current;
+          const matched = alarmId
+            ? currentAlarms.find((a) => a.id === alarmId || `snooze_${a.id}` === alarmId)
+            : undefined;
+          if (matched) {
+            setRingingAlarm(matched);
+          } else if (currentAlarms.length > 0 && alarmId !== 'test_lockscreen') {
+            setRingingAlarm(currentAlarms[0]);
+          }
+        }
+      } else if (tab === 'notes') {
+        setActiveSection('pdf');
+      }
     });
 
     const removeAppState = registerNativeAppStateListener((isActive) => {
@@ -342,7 +363,7 @@ export default function App() {
         if (
           bgMs &&
           Date.now() - bgMs > 10_000 &&
-          db.preferences.biometricLockEnabled &&
+          biometricLockEnabledRef.current &&
           !navStateRef.current.ringingAlarm
         ) {
           setBiometricLocked(true);
@@ -355,7 +376,7 @@ export default function App() {
       removeShortcuts();
       removeAppState();
     };
-  }, [db.preferences.biometricLockEnabled]);
+  }, []);
 
   // Keep native Android exact alarm & snooze schedules synced for background / screen-off delivery
   useEffect(() => {
@@ -472,7 +493,7 @@ export default function App() {
       document.documentElement.classList.toggle('dark', isDark);
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', isDark ? '#050810' : '#F4F7FB');
+        metaTheme.setAttribute('content', isDark ? '#06080B' : '#F6F8FB');
       }
       void syncNativeStatusBar(isDark);
     };
@@ -1256,15 +1277,15 @@ export default function App() {
     !isDistractionLess && db.preferences.showBrandTagline !== false;
 
   return (
-    <div className="min-h-[100dvh] bg-[#050607] text-[#F5F7F7] flex flex-col md:flex-row overflow-x-clip">
+    <div className="min-h-[100dvh] w-full max-w-full bg-[#050607] text-[#F5F7F7] flex flex-col md:flex-row overflow-x-clip">
       {/* Desktop Sidebar Navigation */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#0D1012] border-r border-white/[0.08] px-3.5 py-5 justify-between z-30 overflow-y-auto">
-        <div className="space-y-4">
-          <div className="px-2 space-y-2.5">
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#0D1012] border-r border-white/[0.07] px-3.5 py-5 justify-between z-30 overflow-y-auto">
+        <div className="space-y-5">
+          <div className="px-2 space-y-3">
             <div className="min-w-0">
               <LearvexaLogo size="md" />
               {showBrandTagline && (
-                <p className="mt-1.5 text-[10px] text-[#818CF8] font-medium leading-snug">
+                <p className="mt-2 text-[11px] text-[#929B9B] font-medium leading-snug">
                   {LEARVEXA_BRAND.tagline}
                 </p>
               )}
@@ -1413,7 +1434,7 @@ export default function App() {
       </aside>
 
       {/* Mobile Native Top App Bar */}
-      <header className="md:hidden sticky top-0 z-30 min-h-[54px] pt-[env(safe-area-inset-top)] px-3.5 py-1.5 bg-[#0D1012]/90 backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between gap-2">
+      <header className="md:hidden sticky top-0 z-30 min-h-[56px] pt-[env(safe-area-inset-top)] px-3.5 py-1.5 premium-glass-bar border-b border-white/[0.07] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {activeSection !== 'dashboard' ? (
             <>
@@ -1433,7 +1454,7 @@ export default function App() {
             <div className="min-w-0 py-0.5">
               <LearvexaLogo size="sm" />
               {showBrandTagline && (
-                <span className="block mt-0.5 text-[9px] text-[#818CF8] font-medium truncate">
+                <span className="block mt-0.5 text-[9px] text-[#929B9B] font-medium truncate">
                   {LEARVEXA_BRAND.tagline}
                 </span>
               )}
@@ -1506,8 +1527,8 @@ export default function App() {
       {!isStrictFocusActive && <PWAUpdateBanner />}
 
       {/* Main Content Viewport */}
-      <main className="flex-1 md:pl-64 min-w-0">
-        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10">
+      <main className="flex-1 md:pl-64 w-full max-w-full min-w-0 overflow-x-hidden">
+        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 overflow-x-hidden">
           <ErrorBoundary resetKey={activeSection}>
           {activeSection === 'dashboard' && (
             <DashboardView
@@ -1635,6 +1656,7 @@ export default function App() {
                     ...prev.alarmHistory,
                   ],
                 }));
+                void stopNativeActiveAlarm();
                 setRingingAlarm(null);
               }}
               onCancelSnooze={(alarmId) => {
@@ -1671,6 +1693,10 @@ export default function App() {
                     }),
                   };
                 });
+                setSnoozedAlarms((prev) =>
+                  prev.filter((s) => s.alarmId !== historyEntry.alarmId)
+                );
+                void stopNativeActiveAlarm();
                 setRingingAlarm(null);
               }}
               onSaveAlarm={(alarm) => {
@@ -2405,7 +2431,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[62px] pb-[env(safe-area-inset-bottom)] bg-[#0D1012]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom)] premium-glass-bar border-t border-white/[0.08] grid grid-cols-5 items-center"
       >
         {mobilePrimaryTabs.map((item) => {
           const Icon = item.icon;
@@ -2415,15 +2441,15 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => handleNavigate(item.id)}
-              className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${
+              className={`relative min-h-[52px] flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${
                 isActive ? 'text-[#00D68F]' : 'text-[#929B9B]'
               }`}
             >
               {isActive && (
-                <span className="absolute top-0 w-6 h-0.5 rounded-full bg-[#00D68F]" />
+                <span className="absolute top-0 w-7 h-[2.5px] rounded-full bg-[#00D68F] shadow-[0_0_12px_rgba(0,214,143,0.75)]" />
               )}
               <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+              <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
                 {item.shortLabel}
               </span>
             </button>
@@ -2461,7 +2487,7 @@ export default function App() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileMoreOpen(false);
           }}
-          className="md:hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end"
+          className="md:hidden fixed inset-0 z-50 bg-[#06080B]/70 backdrop-blur-md flex items-end"
         >
           <div className="mobile-sheet-enter w-full max-h-[86dvh] overflow-y-auto rounded-t-3xl bg-[#121719] border-t border-white/[0.1] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4">
             <div className="w-10 h-1.5 bg-white/20 rounded-full mx-auto" />

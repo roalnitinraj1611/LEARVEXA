@@ -7,7 +7,7 @@
     "cleartext": false
   },
   "android": {
-    "backgroundColor": "#050810",
+    "backgroundColor": "#06080B",
     "allowMixedContent": false,
     "captureInput": false,
     "webContentsDebuggingEnabled": false
@@ -16,7 +16,7 @@
     "SplashScreen": {
       "launchShowDuration": 800,
       "launchAutoHide": true,
-      "backgroundColor": "#050810",
+      "backgroundColor": "#06080B",
       "showSpinner": false
     },
     "LocalNotifications": {

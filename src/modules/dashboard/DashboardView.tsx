@@ -1291,20 +1291,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      {/* A. Calm Study Header & Primary Focus Lock CTA */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-white/[0.08] pb-6">
-        <div className="space-y-1">
+      {/* A. Premium Calm Study Header & Primary Focus Lock CTA */}
+      <div className="premium-hero-surface rounded-3xl border border-white/[0.08] p-5 sm:p-6 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#929B9B]">
             <span>{formattedDate}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums font-semibold text-[#F5F7F7]">
+            <span className="font-mono tabular-nums font-semibold text-[#00D68F]">
               {liveClockStr}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#F5F7F7]">
+          <h1 className="text-2xl sm:text-[32px] font-bold tracking-[-0.03em] leading-tight text-[#F5F7F7]">
             {greeting}, {db.profile.fullName.split(' ')[0]}
           </h1>
-          <p className="text-sm text-[#929B9B]">
+          <p className="text-sm text-[#929B9B] max-w-xl">
             {db.profile.examGoal}
           </p>
         </div>
@@ -1314,10 +1314,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={onToggleDistractionLess}
-              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98] ${
                 isCalmMode
-                  ? 'bg-[#00D68F]/10 border-[#00D68F]/35 text-[#00D68F]'
-                  : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
+                  ? 'bg-[#00D68F]/10 border-[#00D68F]/30 text-[#00D68F]'
+                  : 'bg-[#0D1012]/80 border-white/[0.1] text-[#929B9B] hover:text-[#F5F7F7]'
               }`}
             >
               <Shield className="w-3.5 h-3.5" />
@@ -1329,7 +1329,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setCustomizeOpen((v) => !v)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-white/[0.2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#0D1012]/80 border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-white/[0.2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]"
             >
               <SlidersHorizontal className="w-4 h-4 text-[#929B9B]" />
               <span>{customizeOpen ? 'Done Layout' : 'Arrange Cards'}</span>
@@ -1339,7 +1339,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('pdf')}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[#0D1012]/80 border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98]"
           >
             <BookOpen className="w-4 h-4 text-[#438BFF]" />
             <span>PDF Reader</span>
@@ -1348,7 +1348,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={onQuickStartFocus}
-            className="min-h-[44px] px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-bold hover:bg-[#00C07F] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+            className="premium-cta min-h-[44px] px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>
@@ -1362,26 +1362,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {isCalmMode ? (
         <div className="space-y-6">
-          {/* Calm 3-Metric Study Strip (Zero Noise) */}
+          {/* Calm 3-Metric Study Strip with Circular Target Ring */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs text-[#929B9B]">
-                <span>Today&apos;s Study Focus</span>
-                <Clock className="w-4 h-4 text-[#00D68F]" />
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
+              <div className="space-y-1.5 min-w-0">
+                <div className="text-xs font-medium text-[#929B9B]">
+                  Today&apos;s Study Focus
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+                    {formatMinutesAsHours(todayStudyMinutes)}
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-[#929B9B]">
+                    / {formatMinutesAsHours(targetMinutes)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#929B9B] tabular-nums">
+                  {targetCompletionPct}% of daily goal
+                </p>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7]">
-                  {formatMinutesAsHours(todayStudyMinutes)}
+              <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="23"
+                    fill="none"
+                    stroke="rgba(148,163,184,0.16)"
+                    strokeWidth="4.5"
+                  />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="23"
+                    fill="none"
+                    stroke="#00D68F"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 23}
+                    strokeDashoffset={
+                      2 * Math.PI * 23 * (1 - Math.min(100, Math.max(0, targetCompletionPct)) / 100)
+                    }
+                    className="transition-all duration-500"
+                  />
+                </svg>
+                <span className="absolute text-[11px] font-bold font-mono tabular-nums text-[#F5F7F7]">
+                  {targetCompletionPct}%
                 </span>
-                <span className="text-xs font-mono tabular-nums text-[#929B9B]">
-                  / {formatMinutesAsHours(targetMinutes)}
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#0D1012] overflow-hidden">
-                <div
-                  className="h-full bg-[#00D68F]"
-                  style={{ width: `${targetCompletionPct}%` }}
-                />
               </div>
             </div>
 

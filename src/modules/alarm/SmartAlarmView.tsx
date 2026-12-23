@@ -61,7 +61,10 @@ import {
 import {
   checkNativeNotificationPermission,
   isNativeCapacitor,
+  openFullScreenIntentSettings,
+  requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
+  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
 import {
   deleteCustomRingtoneBlob,
@@ -1516,6 +1519,65 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {isNativeCapacitor() && (
+        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[#F5F7F7] inline-flex items-center gap-1.5">
+              <Smartphone className="w-4 h-4 text-[#00D68F]" />
+              Screen-Off Lock-Screen Alarm Engine
+            </div>
+            <p className="text-[11px] text-[#929B9B] mt-0.5 leading-relaxed">
+              Wakes your screen automatically when locked and shows Snooze &amp; Challenge controls right on the lock screen.
+            </p>
+            {hardwareTestFeedback && (
+              <p className="text-[11px] font-medium text-[#00D68F] mt-1">
+                {hardwareTestFeedback}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await scheduleTestAlarmNotification(5);
+                setHardwareTestFeedback(
+                  ok
+                    ? 'Test alarm set for 5s — lock your phone screen right now!'
+                    : 'Allow Notifications & Exact Alarms first.'
+                );
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
+            >
+              Test Screen-Off (5s)
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await openFullScreenIntentSettings();
+                setHardwareTestFeedback('Turn ON Full-Screen Alarm permission for lock-screen wake-up.');
+              }}
+              className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+            >
+              Lock-Screen Perm
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await requestIgnoreBatteryOptimizations();
+                setHardwareTestFeedback(
+                  res === 'already'
+                    ? 'Battery optimization is already off.'
+                    : 'Set Battery to Unrestricted for 100% reliable wake-ups.'
+                );
+              }}
+              className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+            >
+              Battery
+            </button>
+          </div>
         </div>
       )}
 

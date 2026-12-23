@@ -42,7 +42,7 @@ const PoseDiagramSvg: React.FC<{ diagramType: YogaPoseDefinition['diagramType'] 
   return (
     <svg
       viewBox="0 0 240 160"
-      className="w-full h-44 rounded-xl bg-slate-900 dark:bg-[#050810] border border-slate-700/50"
+      className="w-full h-44 rounded-xl bg-slate-900 dark:bg-[#06080B] border border-slate-700/50"
       aria-label={`Posture alignment diagram for ${diagramType}`}
     >
       <line x1="24" y1="138" x2="216" y2="138" stroke="#334155" strokeWidth="2" />

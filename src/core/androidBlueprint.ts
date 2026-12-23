@@ -21,13 +21,13 @@ include(":feature:analytics", ":feature:settings", ":feature:jobutility")`,
     path: 'android/app/build.gradle.kts',
     module: ':app (Debug & Release APK)',
     summary:
-      'Complete Debug & Release APK build configuration (applicationId com.focusstudy.app, versionName 1.0, versionCode 1, minSdk 26, targetSdk 35, ProGuard, keystore signing, Compose BOM, Room, DataStore, and WorkManager).',
+      'Complete Debug & Release APK build configuration (applicationId com.learvexa.app, versionName 2.0.0, versionCode 2, minSdk 26, targetSdk 35, ProGuard, keystore signing, Compose BOM, Room, DataStore, and WorkManager).',
     code: `defaultConfig {
-    applicationId = "com.focusstudy.app"
+    applicationId = "com.learvexa.app"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "2.0.0"
 }
 buildTypes {
     debug {

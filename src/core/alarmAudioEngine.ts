@@ -170,6 +170,7 @@ class SmartAlarmAudioEngine {
   private customObjectUrl: string | null = null;
   private previewStopTimer: number | null = null;
   private activeNodes: AudioNode[] = [];
+  private playbackToken = 0;
 
   private ensureGraph(): { ctx: AudioContext; destination: AudioNode; masterGain: GainNode } {
     const AudioCtx =
@@ -230,6 +231,16 @@ class SmartAlarmAudioEngine {
       osc.start(now + startOffset);
       osc.stop(now + startOffset + dur + 0.02);
       this.activeNodes.push(osc, g);
+      if (this.activeNodes.length > 160) {
+        const stale = this.activeNodes.splice(0, this.activeNodes.length - 80);
+        stale.forEach((n) => {
+          try {
+            n.disconnect();
+          } catch {
+            // Ignore
+          }
+        });
+      }
     };
 
     switch (soundId) {
@@ -386,6 +397,7 @@ class SmartAlarmAudioEngine {
     vibrationTriggered: boolean;
   }> {
     this.stopAll();
+    const myToken = this.playbackToken;
 
     const shouldLoop = opts.loop !== false;
     const vibrationMode: AlarmVibrationMode = opts.vibrationMode ?? 'strong';
@@ -415,6 +427,13 @@ class SmartAlarmAudioEngine {
     if (opts.soundId === 'custom_audio' && opts.customRingtoneId) {
       try {
         const stored = await getCustomRingtoneBlob(opts.customRingtoneId);
+        if (this.playbackToken !== myToken) {
+          return {
+            usingCustomAudio: false,
+            blockedByAutoplay: false,
+            vibrationTriggered,
+          };
+        }
         if (stored && stored.data) {
           const blob = new Blob([stored.data], { type: stored.mimeType || 'audio/mpeg' });
           this.customObjectUrl = URL.createObjectURL(blob);
@@ -426,6 +445,15 @@ class SmartAlarmAudioEngine {
               : Math.min(1, (opts.volumePercent ?? 90) / 100);
           this.customAudioEl = el;
           await el.play();
+          if (this.playbackToken !== myToken) {
+            el.pause();
+            el.src = '';
+            return {
+              usingCustomAudio: false,
+              blockedByAutoplay: false,
+              vibrationTriggered,
+            };
+          }
 
           if (opts.gradualVolume && shouldLoop) {
             const startTs = Date.now();
@@ -498,6 +526,7 @@ class SmartAlarmAudioEngine {
   }
 
   public stopAll(): void {
+    this.playbackToken += 1;
     if (this.loopTimer !== null) {
       clearInterval(this.loopTimer);
       this.loopTimer = null;

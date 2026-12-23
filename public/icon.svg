@@ -1,28 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="lvGrad" x1="112" y1="128" x2="400" y2="384" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3B82F6" />
-      <stop offset="52%" stop-color="#6366F1" />
-      <stop offset="100%" stop-color="#8B5CF6" />
+    <radialGradient id="bg" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#10241E" />
+      <stop offset="55%" stop-color="#080C12" />
+      <stop offset="100%" stop-color="#05070A" />
+    </radialGradient>
+    <linearGradient id="silver" x1="16" y1="14" x2="36" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="50%" stop-color="#CBD5E1" />
+      <stop offset="100%" stop-color="#94A3B8" />
     </linearGradient>
-    <linearGradient id="lvWing" x1="118" y1="148" x2="394" y2="250" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="48%" stop-color="#6366F1" />
-      <stop offset="100%" stop-color="#A78BFA" />
-    </linearGradient>
-    <linearGradient id="lvNode" x1="234" y1="112" x2="278" y2="156" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60A5FA" />
-      <stop offset="100%" stop-color="#A78BFA" />
+    <linearGradient id="emerald" x1="22" y1="16" x2="50" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7" />
+      <stop offset="52%" stop-color="#00D68F" />
+      <stop offset="100%" stop-color="#047857" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#050810" />
-  <rect x="20" y="20" width="472" height="472" rx="96" fill="#080D1A" stroke="rgba(99,102,241,0.28)" stroke-width="4" />
-  <!-- Top AI diamond node -->
-  <path d="M256 108L280 132L256 156L232 132Z" fill="url(#lvNode)" />
-  <!-- Upper ascending book-wing chevron -->
-  <path d="M126 146L256 218L386 146L354 202L256 254L158 202Z" fill="url(#lvWing)" />
-  <!-- Left geometric L pillar -->
-  <path d="M138 220H178V326H246V366H138Z" fill="url(#lvGrad)" />
-  <!-- Right sharp V precision chevron -->
-  <path d="M196 244L256 318L364 196L324 274L256 368L192 284Z" fill="url(#lvGrad)" opacity="0.96" />
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1" />
+  <!-- Architectural L pillar (silver front + emerald bevel) -->
+  <path d="M18 16H24.5V41.5H39.5L43 47H18V16Z" fill="url(#silver)" />
+  <path d="M24.5 16L27.5 19V38.5H37.5L39.5 41.5H24.5V16Z" fill="url(#emerald)" />
+  <!-- Ascending twin wings -->
+  <path d="M28.5 31.5C31 24.5 39 22 48 16.5C47 22 43.5 26 37 28.5C33.5 29.8 30.8 30.5 28.5 31.5Z" fill="url(#silver)" />
+  <path d="M29.5 36C32.5 30 39 28 45.5 24C44.5 28.5 41.5 32 36 34C33.5 34.9 31.5 35.4 29.5 36Z" fill="url(#emerald)" />
 </svg>

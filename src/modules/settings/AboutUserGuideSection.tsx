@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlarmClock,
   Check,
   Database,
   Heart,
@@ -7,7 +8,9 @@ import {
   Lock,
   Layers,
   Search,
+  Shield,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Wrench,
   X,
@@ -68,29 +71,81 @@ export const AboutUserGuideSection: React.FC = () => {
       title: lang === 'hi' ? '15 जुड़े हुए स्टूडेंट मॉड्यूल' : '15 Unified Student Modules',
       desc:
         lang === 'hi'
-          ? 'Focus Lock, Study Plan, Attendance, Calc Speed Master, Scanner, OMR व Health एक ही इकोसिस्टम में।'
-          : 'Focus Lock, Study Plan, Attendance, Calc Speed Master, Scanner, OMR, and Health working together.',
+          ? 'Strict Focus Lock, Lock-Screen Alarm, Study Plan, Attendance, Calc Speed, Scanner, OMR व Health एक ही इकोसिस्टम में।'
+          : 'Strict Focus Lock, Lock-Screen Alarm, Study Plan, Attendance, Calc Speed, Scanner, OMR, and Health working together.',
     },
     {
       icon: Sparkles,
       title: lang === 'hi' ? 'शून्य नकली आँकड़े' : 'Zero Fake Statistics',
       desc:
         lang === 'hi'
-          ? 'कोई पेड API या बनावटी स्कोर नहीं—हर चार्ट, स्ट्रीक और रिपोर्ट केवल आपकी असली मेहनत से तैयार होती है।'
-          : 'No subscriptions or synthetic metrics—every chart, streak, and personal best reflects your genuine activity.',
+          ? 'कोई पेड API या बनावटी स्कोर नहीं — हर चार्ट, स्ट्रीक और रिपोर्ट केवल आपकी असली मेहनत से तैयार होती है।'
+          : 'No subscriptions or synthetic metrics — every chart, streak, and personal best reflects your genuine activity.',
     },
   ];
 
+  const releaseHighlights = [
+    {
+      icon: AlarmClock,
+      title: lang === 'hi' ? 'Lock-Screen Alarm Engine' : 'Lock-Screen Alarm Engine',
+      desc:
+        lang === 'hi'
+          ? 'फ़ोन की स्क्रीन बंद (OFF) या लॉक होने पर भी अलार्म स्क्रीन को अपने-आप जगाता है और Snooze / Challenge कंट्रोल दिखाता है — रीबूट के बाद भी सुरक्षित।'
+          : 'Wakes the screen automatically even when OFF or locked with full Snooze and Challenge controls — backed by setAlarmClock() and boot-safe rescheduling.',
+    },
+    {
+      icon: Shield,
+      title: lang === 'hi' ? 'Strict Focus Lock & Screen Pinning' : 'Strict Focus Lock & Screen Pinning',
+      desc:
+        lang === 'hi'
+          ? 'Android APK में Strict / Kiosk मोड Home, Recents और Back बटन को लॉक करता है और ऐप बदलने पर टाइमर स्वतः पॉज़ हो जाता है।'
+          : 'Engages Android Screen Pinning (Lock Task Mode) in Strict/Kiosk mode to block Home, Recents, and Back, with automatic app-switch pause protection.',
+    },
+    {
+      icon: Sparkles,
+      title: lang === 'hi' ? 'नया Brushed Silver + Emerald लोगो' : 'New Brushed Silver & Emerald Identity',
+      desc:
+        lang === 'hi'
+          ? 'ऑब्सीडियन डार्क और एलाबैस्टर लाइट दोनों थीम में प्रीमियम ग्लास हेडर, सर्कुलर डैशबोर्ड रिंग और अपडेटेड ऐप आइकन / स्प्लैश स्क्रीन।'
+          : 'Flagship emblem, refined Splash Screen, frosted top/bottom bars, circular dashboard ring, and calibrated Obsidian Dark / Alabaster Light themes.',
+    },
+    {
+      icon: Smartphone,
+      title: lang === 'hi' ? 'स्थिर ज़ीरो-ड्रिफ्ट Android स्क्रॉल' : 'Zero-Drift Android Stability',
+      desc:
+        lang === 'hi'
+          ? 'साइड-स्क्रॉल, ओवरस्क्रॉल बाउंस और एक्सीडेंटल ज़ूम लॉक किए गए हैं; सेफ Capacitor ब्रिज और रेफ़-आधारित डीप लिंक हैंडलिंग से क्रैश-फ़्री अनुभव।'
+          : 'WebView horizontal drift, bounce, and accidental zoom are locked down, paired with safe Capacitor listener guards and single-fire cold-start alarm routing.',
+    },
+  ];
+
+  const androidChecklist =
+    lang === 'hi'
+      ? [
+          'Notifications और Exact Alarms (Alarms & Reminders) की अनुमति Allow रखें।',
+          'Android 14+ पर Settings → Full-Screen Intent को चालू रखें ताकि स्क्रीन बंद होने पर अलार्म UI खुले।',
+          'Battery Usage को "Unrestricted" सेट करें ताकि सिस्टम बैकग्राउंड अलार्म बंद न करे।',
+          'MIUI / Oppo / Vivo / Realme पर "Display over other apps" और "Autostart" चालू करें।',
+          'नया APK इंस्टॉल करते समय यदि "App not installed" दिखे, तो पहले पुराना APK अनइंस्टॉल करें।',
+        ]
+      : [
+          'Keep Notifications and Exact Alarms (Alarms & Reminders) allowed.',
+          'On Android 14+, enable Full-Screen Intent so the alarm wakes over a locked screen.',
+          'Set Battery Usage to "Unrestricted" so the OS never kills background alarms.',
+          'On MIUI / Oppo / Vivo / Realme, enable "Display over other apps" and "Autostart".',
+          'If updating shows "App not installed", uninstall the older debug build first.',
+        ];
+
   return (
     <div className="space-y-6">
-      {/* 1. Premium Brand Hero Card */}
-      <section className="relative overflow-hidden rounded-3xl bg-[#121719] border border-indigo-500/25 p-6 sm:p-8">
+      {/* 1. Flagship Brand Hero Card */}
+      <section className="relative overflow-hidden rounded-3xl premium-hero-surface border border-[#00D68F]/25 p-6 sm:p-8">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full blur-3xl opacity-20"
+          className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full blur-3xl opacity-25"
           style={{
             background:
-              'radial-gradient(circle, rgba(99,102,241,0.75) 0%, rgba(59,130,246,0.3) 45%, transparent 72%)',
+              'radial-gradient(circle, rgba(0,214,143,0.55) 0%, rgba(16,185,129,0.2) 45%, transparent 72%)',
           }}
         />
 
@@ -99,16 +154,18 @@ export const AboutUserGuideSection: React.FC = () => {
             <LearvexaLogo size="lg" />
 
             <div className="space-y-1.5">
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F5F7F7]">
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#F5F7F7]">
                 {LEARVEXA_BRAND.tagline}
               </h2>
-              <p className="text-sm sm:text-base font-medium text-indigo-400">
+              <p className="text-sm sm:text-base font-medium text-[#00D68F]">
                 {LEARVEXA_BRAND.hindiTagline}
               </p>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#929B9B] pt-1">
-                <span>{LEARVEXA_BRAND.category}</span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#929B9B] pt-1">
+                <span className="font-mono text-[#F5F7F7] font-semibold">
+                  v{LEARVEXA_BRAND.version} · {LEARVEXA_BRAND.edition}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>{lang === 'hi' ? 'ऑफ़लाइन-प्रथम' : 'Offline-First'}</span>
+                <span>{LEARVEXA_BRAND.category}</span>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
                   {MODULE_GUIDES.length} {lang === 'hi' ? 'लाइव मॉड्यूल' : 'Live Modules'}
@@ -139,7 +196,7 @@ export const AboutUserGuideSection: React.FC = () => {
                 aria-pressed={lang === 'hi'}
                 className={`min-h-[38px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   lang === 'hi'
-                    ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-sm'
+                    ? 'bg-[#00D68F] text-[#050607] shadow-sm'
                     : 'text-[#929B9B] hover:text-[#F5F7F7]'
                 }`}
               >
@@ -151,7 +208,7 @@ export const AboutUserGuideSection: React.FC = () => {
                 aria-pressed={lang === 'en'}
                 className={`min-h-[38px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   lang === 'en'
-                    ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-sm'
+                    ? 'bg-[#00D68F] text-[#050607] shadow-sm'
                     : 'text-[#929B9B] hover:text-[#F5F7F7]'
                 }`}
               >
@@ -161,14 +218,48 @@ export const AboutUserGuideSection: React.FC = () => {
           </div>
         </div>
 
+        {/* App Metadata Strip */}
+        <div className="relative mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5 border-t border-white/[0.08]">
+          {[
+            {
+              label: lang === 'hi' ? 'संस्करण' : 'Version',
+              value: `v${LEARVEXA_BRAND.version}`,
+            },
+            {
+              label: lang === 'hi' ? 'एडिशन' : 'Release',
+              value: LEARVEXA_BRAND.edition,
+            },
+            {
+              label: lang === 'hi' ? 'Android पैकेज' : 'Package ID',
+              value: LEARVEXA_BRAND.packageId,
+            },
+            {
+              label: lang === 'hi' ? 'स्टोरेज मोड' : 'Storage Mode',
+              value: lang === 'hi' ? '100% ऑन-डिवाइस' : '100% On-Device',
+            },
+          ].map((meta) => (
+            <div
+              key={meta.label}
+              className="rounded-xl bg-[#0D1012]/80 border border-white/[0.06] px-3.5 py-2.5"
+            >
+              <div className="text-[10px] uppercase tracking-[0.08em] text-[#929B9B]">
+                {meta.label}
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-[#F5F7F7] font-mono truncate">
+                {meta.value}
+              </div>
+            </div>
+          ))}
+        </div>
+
         {/* 3 Core Principles Strip */}
-        <div className="relative mt-7 pt-6 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="relative mt-6 pt-6 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 gap-5">
           {pillars.map((pillar) => {
             const Icon = pillar.icon;
             return (
               <div key={pillar.title} className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-indigo-500/12 border border-indigo-500/25 flex items-center justify-center shrink-0">
-                  <Icon className="w-4 h-4 text-indigo-400" />
+                <div className="w-9 h-9 rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4 text-[#00D68F]" />
                 </div>
                 <div className="space-y-1 min-w-0">
                   <h3 className="text-xs sm:text-sm font-semibold text-[#F5F7F7]">
@@ -184,11 +275,83 @@ export const AboutUserGuideSection: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Filter Bar & Interactive Module User Guide */}
+      {/* 2. What's New in Final Update + Android Reliability Checklist */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 rounded-2xl bg-[#121719] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#00D68F]">
+                {lang === 'hi' ? 'फ़ाइनल रिलीज़ नोट्स' : 'Final Release Notes'}
+              </p>
+              <h3 className="mt-0.5 text-base sm:text-lg font-bold text-[#F5F7F7]">
+                {lang === 'hi'
+                  ? `LEARVEXA v${LEARVEXA_BRAND.version} में नया क्या है`
+                  : `What's New in v${LEARVEXA_BRAND.version}`}
+              </h3>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-[#929B9B]">
+              {LEARVEXA_BRAND.releaseYear}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {releaseHighlights.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-xl bg-[#0D1012] border border-white/[0.06] p-3.5 space-y-1.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+                      <Icon className="w-3.5 h-3.5 text-[#00D68F]" />
+                    </div>
+                    <h4 className="text-xs font-semibold text-[#F5F7F7] leading-snug">
+                      {item.title}
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-[#929B9B] leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 rounded-2xl bg-[#121719] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#438BFF]">
+              {lang === 'hi' ? 'Android सेटअप गाइड' : 'Android Setup Checklist'}
+            </p>
+            <h3 className="mt-0.5 text-base sm:text-lg font-bold text-[#F5F7F7]">
+              {lang === 'hi'
+                ? 'सर्वोत्तम अलार्म व लॉक अनुभव'
+                : 'Best Alarm & Lock Reliability'}
+            </h3>
+          </div>
+
+          <ul className="space-y-2.5">
+            {androidChecklist.map((line, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-2.5 text-xs text-[#929B9B] leading-relaxed"
+              >
+                <span className="w-5 h-5 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/25 text-[#00D68F] font-mono tabular-nums text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <span className="text-[#F5F7F7]/90">{line}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* 3. Filter Bar & Interactive Module User Guide */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 px-1">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-indigo-400">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#00D68F]">
               <HelpCircle className="w-3.5 h-3.5" />
               <span>{lang === 'hi' ? 'संपूर्ण उपयोग मार्गदर्शिका' : 'Complete User Guide'}</span>
             </div>
@@ -210,7 +373,7 @@ export const AboutUserGuideSection: React.FC = () => {
                   ? 'मॉड्यूल या फीचर खोजें...'
                   : 'Search modules or features...'
               }
-              className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] pl-9 pr-8 text-xs text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-indigo-500/60"
+              className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] pl-9 pr-8 text-xs text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]/60"
             />
             {searchQuery && (
               <button
@@ -246,7 +409,7 @@ export const AboutUserGuideSection: React.FC = () => {
                 onClick={() => setSelectedGroup(grp.id)}
                 className={`min-h-[36px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border tabular-nums ${
                   isActive
-                    ? 'bg-indigo-500/15 border-indigo-500/45 text-[#F5F7F7]'
+                    ? 'bg-[#00D68F]/14 border-[#00D68F]/45 text-[#F5F7F7]'
                     : 'bg-[#121719] border-white/[0.07] text-[#929B9B] hover:text-[#F5F7F7] hover:border-white/[0.16]'
                 }`}
               >
@@ -272,7 +435,7 @@ export const AboutUserGuideSection: React.FC = () => {
                     setSearchQuery('');
                     setSelectedGroup('all');
                   }}
-                  className="text-xs font-medium text-indigo-400 hover:underline"
+                  className="text-xs font-medium text-[#00D68F] hover:underline"
                 >
                   {lang === 'hi' ? 'फ़िल्टर रीसेट करें' : 'Reset filters'}
                 </button>
@@ -288,14 +451,14 @@ export const AboutUserGuideSection: React.FC = () => {
                     onClick={() => setSelectedId(guide.id)}
                     className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors flex items-center gap-3 ${
                       isSelected
-                        ? 'bg-indigo-500/12 border-indigo-500/45 text-[#F5F7F7]'
+                        ? 'bg-[#00D68F]/12 border-[#00D68F]/40 text-[#F5F7F7]'
                         : 'bg-transparent border-transparent hover:bg-[#0D1012] text-[#929B9B] hover:text-[#F5F7F7]'
                     }`}
                   >
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                         isSelected
-                          ? 'bg-gradient-to-br from-blue-500/25 to-violet-500/25 text-indigo-300 border border-indigo-500/35'
+                          ? 'bg-[#00D68F]/18 text-[#00D68F] border border-[#00D68F]/35'
                           : 'bg-[#0D1012] text-[#929B9B] border border-white/[0.06]'
                       }`}
                     >
@@ -324,12 +487,12 @@ export const AboutUserGuideSection: React.FC = () => {
           <article className="lg:col-span-8 rounded-2xl bg-[#121719] border border-white/[0.08] p-5 sm:p-7 space-y-6">
             {/* Module Title Header */}
             <header className="flex items-start gap-4 pb-5 border-b border-white/[0.08]">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500/20 via-indigo-500/20 to-violet-500/20 border border-indigo-500/35 flex items-center justify-center shrink-0">
-                <ActiveIcon className="w-6 h-6 text-indigo-400" />
+              <div className="w-12 h-12 rounded-2xl bg-[#00D68F]/14 border border-[#00D68F]/30 flex items-center justify-center shrink-0">
+                <ActiveIcon className="w-6 h-6 text-[#00D68F]" />
               </div>
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#929B9B]">
-                  <span className="font-mono tabular-nums text-indigo-400 font-medium">
+                  <span className="font-mono tabular-nums text-[#00D68F] font-medium">
                     {activeGuide.number}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -367,7 +530,7 @@ export const AboutUserGuideSection: React.FC = () => {
                     key={idx}
                     className="flex items-start gap-2.5 text-xs sm:text-[13px] text-[#F5F7F7] leading-snug"
                   >
-                    <Check className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                    <Check className="w-4 h-4 text-[#00D68F] shrink-0 mt-0.5" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -395,7 +558,7 @@ export const AboutUserGuideSection: React.FC = () => {
                     key={idx}
                     className="flex items-start gap-3 text-xs sm:text-sm text-[#929B9B] leading-relaxed"
                   >
-                    <span className="w-6 h-6 rounded-lg bg-indigo-500/12 border border-indigo-500/25 text-indigo-400 font-mono tabular-nums text-[11px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                    <span className="w-6 h-6 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/25 text-[#00D68F] font-mono tabular-nums text-[11px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
                       {idx + 1}
                     </span>
                     <span className="text-[#F5F7F7]/90 pt-0.5">{stepText}</span>
@@ -407,7 +570,7 @@ export const AboutUserGuideSection: React.FC = () => {
             {/* Key Controls */}
             <div className="space-y-3 pt-4 border-t border-white/[0.06]">
               <h4 className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
-                <Wrench className="w-3.5 h-3.5 text-indigo-400" />
+                <Wrench className="w-3.5 h-3.5 text-[#00D68F]" />
                 {lang === 'hi' ? 'मुख्य बटन और उनका काम' : 'Key Controls'}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -445,7 +608,7 @@ export const AboutUserGuideSection: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-[#438BFF] shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <h4 className="text-xs font-semibold text-[#F5F7F7]">
-                    {lang === 'hi' ? 'परमिशन व ईमानदार सीमाएँ' : 'Permissions & Platform Notes'}
+                    {lang === 'hi' ? 'परमिशन व प्लेटफॉर्म नोट्स' : 'Permissions & Platform Notes'}
                   </h4>
                   <p className="text-xs sm:text-[13px] text-[#929B9B] leading-relaxed">
                     {activeGuide.permissions[lang]}
@@ -472,7 +635,7 @@ export const AboutUserGuideSection: React.FC = () => {
       {/* Quiet Editorial Footer */}
       <footer className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#929B9B]">
         <span>
-          {LEARVEXA_BRAND.name} · {LEARVEXA_BRAND.tagline}
+          {LEARVEXA_BRAND.name} v{LEARVEXA_BRAND.version} ({LEARVEXA_BRAND.edition}) · {LEARVEXA_BRAND.tagline}
         </span>
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span>Made in India</span>

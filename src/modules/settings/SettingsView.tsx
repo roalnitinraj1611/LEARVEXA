@@ -24,6 +24,9 @@ import { ANDROID_CAPABILITIES, PERMISSION_ITEMS } from '../../core/nativeBridge'
 import {
   isNativeCapacitor,
   openExactAlarmSettings,
+  openFullScreenIntentSettings,
+  openOverlayPermissionSettings,
+  requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
   scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
@@ -1584,13 +1587,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </h2>
             </div>
             {isNativeCapacitor() && (
-              <div className="rounded-xl bg-[#0D1012] border border-[#00D68F]/25 p-3.5 space-y-2.5">
-                <p className="text-xs font-medium text-[#F5F7F7]">
-                  Android Background &amp; Screen-Off Alerts
-                </p>
-                <p className="text-[11px] text-[#929B9B]">
-                  Send a 5-second test alert, then lock your screen to verify alarms ring while asleep.
-                </p>
+              <div className="rounded-xl bg-[#0D1012] border border-[#00D68F]/25 p-3.5 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#F5F7F7]">
+                    Android Lock-Screen Alarm &amp; Screen-Off Wake-Up
+                  </p>
+                  <p className="text-[11px] text-[#929B9B] mt-0.5 leading-relaxed">
+                    Tap the test button, then immediately lock your phone screen. In 5 seconds, LEARVEXA will wake your screen and show full alarm controls right over the lock screen.
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1598,13 +1603,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const ok = await scheduleTestAlarmNotification(5);
                       setSaveMessage(
                         ok
-                          ? 'Test alarm scheduled for 5 seconds — lock your phone screen now!'
-                          : 'Please allow Notifications first to run the test alert.'
+                          ? 'Lock-screen alarm set for 5 seconds — press power button & lock your phone now!'
+                          : 'Please allow Notifications & Exact Alarms first.'
                       );
                     }}
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold"
                   >
-                    Test Screen-Off Alert (5s)
+                    Test Lock-Screen Alarm (5s)
                   </button>
                   <button
                     type="button"
@@ -1619,6 +1624,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
                   >
                     Allow Exact Alarms
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const opened = await openFullScreenIntentSettings();
+                      setSaveMessage(
+                        opened
+                          ? 'Opened Full-Screen Alarm settings — turn it ON for screen-off popups.'
+                          : 'Full-screen alarm permission is managed automatically on this Android version.'
+                      );
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+                  >
+                    Full-Screen Alarm Permission
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await requestIgnoreBatteryOptimizations();
+                      setSaveMessage(
+                        res === 'already'
+                          ? 'Battery limit is already disabled for LEARVEXA.'
+                          : res === 'opened'
+                          ? 'Allow Unrestricted Battery so alarms ring even when screen is off.'
+                          : 'Open Android App Info → Battery → Unrestricted.'
+                      );
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+                  >
+                    Disable Battery Limit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await openOverlayPermissionSettings();
+                      setSaveMessage(
+                        res === 'granted'
+                          ? 'Display over other apps is already enabled.'
+                          : res === 'opened'
+                          ? 'Enable Display over other apps for Xiaomi/Oppo/Vivo/Realme lock-screen popups.'
+                          : 'Not needed or unavailable on this device.'
+                      );
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+                  >
+                    Display Over Other Apps
                   </button>
                 </div>
               </div>

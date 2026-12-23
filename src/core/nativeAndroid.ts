@@ -99,7 +99,7 @@ export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   try {
     // Style.DARK renders light/white icons on dark bg; Style.LIGHT renders dark icons on light bg
     await statusBar.setStyle({ style: isDark ? 'DARK' : 'LIGHT' });
-    await statusBar.setBackgroundColor({ color: isDark ? '#050810' : '#F5F7FA' });
+    await statusBar.setBackgroundColor({ color: isDark ? '#06080B' : '#F6F8FB' });
   } catch {
     // Ignore on unsupported Android OS versions (e.g. enforced edge-to-edge on Android 15+)
   }
@@ -201,28 +201,59 @@ export function registerNativeBackButton(onBack: () => boolean): () => void {
   });
 }
 
-/** Listen for Android launcher long-press shortcut deep links (learvexa://open?tab=...) */
+export interface NativeDeepLinkPayload {
+  tab: 'focus' | 'alarm' | 'notes';
+  alarmId?: string;
+  action?: string;
+}
+
+let launchUrlHandled = false;
+
+/** Listen for Android launcher shortcuts & lock-screen alarm deep links (learvexa://open?tab=...) */
 export function registerNativeShortcutListener(
-  onTab: (tab: 'focus' | 'alarm' | 'notes') => void
+  onOpen: (payload: NativeDeepLinkPayload) => void
 ): () => void {
-  const appPlugin = getPlugins()?.App;
-  if (!appPlugin || typeof appPlugin.addListener !== 'function') return () => {};
+  const appPlugin = getPlugins()?.App as
+    | (AppPlugin & { getLaunchUrl?: () => Promise<{ url?: string } | undefined> })
+    | undefined;
+  if (!appPlugin) return () => {};
 
   const parseUrl = (rawUrl?: string) => {
     if (!rawUrl) return;
     try {
       const parsed = new URL(rawUrl);
       const tab = parsed.searchParams.get('tab');
+      const alarmId = parsed.searchParams.get('alarmId') || undefined;
+      const action = parsed.searchParams.get('action') || undefined;
       if (tab === 'focus' || tab === 'alarm' || tab === 'notes') {
-        onTab(tab);
+        onOpen({ tab, alarmId, action });
       }
     } catch {
-      if (rawUrl.includes('tab=focus')) onTab('focus');
-      else if (rawUrl.includes('tab=alarm')) onTab('alarm');
-      else if (rawUrl.includes('tab=notes')) onTab('notes');
+      if (rawUrl.includes('tab=focus')) onOpen({ tab: 'focus' });
+      else if (rawUrl.includes('tab=alarm')) {
+        const match = rawUrl.match(/alarmId=([^&]+)/);
+        const alarmId = match ? decodeURIComponent(match[1]) : undefined;
+        const action = rawUrl.includes('action=ring') ? 'ring' : undefined;
+        onOpen({ tab: 'alarm', alarmId, action });
+      } else if (rawUrl.includes('tab=notes')) onOpen({ tab: 'notes' });
     }
   };
 
+  // Handle cold start once when LEARVEXA was killed and launched from Lock-Screen Alarm UI
+  if (!launchUrlHandled && typeof appPlugin.getLaunchUrl === 'function') {
+    launchUrlHandled = true;
+    try {
+      void Promise.resolve(appPlugin.getLaunchUrl())
+        .then((res) => {
+          if (res?.url) parseUrl(res.url);
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (typeof appPlugin.addListener !== 'function') return () => {};
   return attachAppListener(appPlugin, 'appUrlOpen', (event) => {
     parseUrl(event?.url);
   });

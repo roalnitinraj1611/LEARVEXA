@@ -31,22 +31,22 @@ const GUIDE_SLIDES: GuideSlide[] = [
     title: 'Welcome to LEARVEXA',
     summary: `${LEARVEXA_BRAND.tagline} — ${LEARVEXA_BRAND.hindiTagline}`,
     points: [
-      'Everything saves privately on your device.',
-      'Smart AI-Powered Student Ecosystem for daily focus.',
-      'Tap the ? button anytime to reopen this guide.',
+      'Everything saves privately on your device — zero account needed.',
+      'Flagship v2.0 Final Edition for daily study, exams & wellness.',
+      'Tap the ? button anytime to reopen this quick guide.',
     ],
-    accent: '#6366F1',
+    accent: '#00D68F',
     Icon: Sparkles,
   },
   {
     id: 'study',
     badge: '2 of 4',
-    title: 'Attendance, Focus & Plan',
-    summary: 'Build consistency every day without distractions.',
+    title: 'Strict Focus & Lock-Screen Alarms',
+    summary: 'Zero distractions and alarms that wake you even when the screen is off.',
     points: [
-      'Track Library Attendance hours with customizable tiers.',
-      'Auto-lock distractions with Focus Lock schedules.',
-      'Manage Study Plan, Timetable, Smart Alarm & OMR.',
+      'Strict Focus Lock with Android Screen Pinning & auto-pause.',
+      'Native Lock-Screen Alarms with WakeLock, Snooze & QR challenge.',
+      'Synced Study Plan, Timetable, Attendance & OMR tests.',
     ],
     accent: '#438BFF',
     Icon: Shield,
@@ -72,9 +72,9 @@ const GUIDE_SLIDES: GuideSlide[] = [
     points: [
       'Show or hide any Main App or Health module.',
       'Customize attendance hour limits & category names.',
-      'Switch Dark / Light theme or reset settings safely.',
+      'Switch Dark / Light / System theme or export JSON backups.',
     ],
-    accent: '#A855F7',
+    accent: '#00D68F',
     Icon: SlidersHorizontal,
   },
 ];
@@ -101,8 +101,8 @@ export const FirstTimeGuideModal: React.FC<FirstTimeGuideModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-3xl bg-[#121719] border border-white/[0.1] overflow-hidden shadow-2xl mobile-sheet-enter">
+    <div className="fixed inset-0 z-[100] bg-[#06080B]/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-3xl bg-[#0A0E14] border border-white/[0.1] overflow-hidden shadow-2xl mobile-sheet-enter">
         {/* Top bar */}
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <span
@@ -128,7 +128,7 @@ export const FirstTimeGuideModal: React.FC<FirstTimeGuideModalProps> = ({
         {/* Slide Body */}
         <div className="px-6 py-5 text-center space-y-4">
           {slide.id === 'welcome' ? (
-            <div className="mx-auto w-fit rounded-2xl shadow-[0_0_28px_rgba(99,102,241,0.3)]">
+            <div className="mx-auto w-fit rounded-2xl shadow-[0_0_28px_rgba(0,214,143,0.3)]">
               <LearvexaMark size={64} />
             </div>
           ) : (

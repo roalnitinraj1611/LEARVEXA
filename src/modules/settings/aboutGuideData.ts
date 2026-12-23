@@ -149,15 +149,15 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'Normal, Strict व Dedicated Kiosk मोड',
-        'Timetable के साथ Auto-Lock शेड्यूल',
-        'ऑफ़लाइन Ambient Focus Audio',
+        'Normal, Strict व Dedicated Kiosk मोड (Android Screen Pinning)',
+        'Timetable के साथ Auto-Lock शेड्यूल व App-Switch Auto-Pause',
+        'ऑफ़लाइन Ambient Focus Audio व Awake Screen',
         'इन-लॉक PDF, Notes और Calculator',
       ],
       en: [
-        'Normal, Strict, and Dedicated Kiosk modes',
-        'Scheduled Auto-Lock windows synced with Timetable',
-        'Built-in offline ambient focus audio',
+        'Normal, Strict & Dedicated Kiosk modes (Android Screen Pinning)',
+        'Scheduled Auto-Lock windows & App-Switch Auto-Pause',
+        'Built-in offline ambient focus audio & Keep Screen On',
         'Whitelisted in-lock PDFs, Notes & Calculator',
       ],
     },
@@ -204,8 +204,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Completed/interrupted sessions and schedules save locally and feed directly into Study Analytics.',
     },
     permissions: {
-      hi: 'ब्राउज़र में फुलस्क्रीन API उपयोग होता है। सिस्टम-लेवल ऐप लॉकिंग (Device Owner Kiosk) केवल नेटिव Android APK सेटअप में संभव है।',
-      en: 'Uses browser Fullscreen API on web. OS-level app pinning requires the native Android APK provisioned as Device Owner.',
+      hi: 'ब्राउज़र में फुलस्क्रीन API उपयोग होता है। Android APK में Strict/Kiosk मोड चालू करने पर नेटिव Screen Pinning (Lock Task Mode) अपने-आप Home, Recents व Back बटन ब्लॉक करता है; Emergency Exit हमेशा सुरक्षित उपलब्ध है।',
+      en: 'Uses browser Fullscreen API on web. In the native Android APK, Strict/Kiosk mode engages Android Screen Pinning (Lock Task Mode) to block Home, Recents, and Back until finished or safely exited.',
     },
     troubleshooting: {
       hi: 'यदि फुलस्क्रीन बंद हो जाए, तो ऊपर दिए "Re-enter Fullscreen" बटन को दबाएँ—आपका टाइमर सुरक्षित रूप से चलता रहता है।',
@@ -449,16 +449,16 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'फिजिकल QR कोड स्कैन से अलार्म बंद करने का चैलेंज',
-        'प्रिंटेबल LEARVEXA-QR कोड जनरेशन और डाउनलोड',
-        'कस्टम रिंगटोन अपलोड और वाइब्रेशन सपोर्ट',
-        'Missed व Alarm History का पूरा रिकॉर्ड',
+        'Screen OFF / Lock-Screen पर अपने-आप Wake-Up व फुल कंट्रोल UI',
+        'AlarmManager setAlarmClock() व रीबूट के बाद ऑटो री-शेड्यूल',
+        'QR कोड / Math / Memory चैलेंज व कस्टम रिंगटोन अपलोड',
+        'Snooze, Missed व Alarm History का पूरा रिकॉर्ड',
       ],
       en: [
-        'Physical QR code scan challenge to dismiss alarm',
-        'Printable LEARVEXA-QR token generator & PNG download',
-        'Custom ringtone uploads & gentle ramp volume',
-        'Complete alarm completion and missed log history',
+        'Auto wake-up & full-screen alarm controls even when screen is OFF',
+        'Exact AlarmManager setAlarmClock() with boot-safe rescheduling',
+        'QR / Math / Memory wake challenges & custom ringtone uploads',
+        'Complete Snooze, completed, and missed wake-up history',
       ],
     },
     whatItDoes: {
@@ -504,12 +504,12 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Alarm rules and history save locally; custom ringtones persist in IndexedDB. Previously printed QR tokens remain compatible.',
     },
     permissions: {
-      hi: 'QR स्कैन हेतु Camera व अलर्ट हेतु Notifications। ईमानदार सीमा: वेब ब्राउज़र में अलार्म तभी बजता है जब टैब खुला हो; लॉक-स्क्रीन/रीबूट अलार्म के लिए नेटिव Android APK (Battery = Unrestricted) आवश्यक है।',
-      en: 'Uses Camera (for QR) and Notifications. Honest Limit: On web, the app tab must stay open for audio; lock-screen and reboot-safe alarms require the native Android APK with Unrestricted battery.',
+      hi: 'QR स्कैन हेतु Camera व लॉक-स्क्रीन अलर्ट हेतु Notifications + Full-Screen Intent (Android 14+) + Exact Alarms। Android APK में स्क्रीन बंद होने पर भी अलार्म स्क्रीन अपने-आप ऑन हो जाती है। वेब पर टैब खुला रहना आवश्यक है।',
+      en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Intent (Android 14+). The Android APK wakes a locked/off screen with full alarm controls; web requires an open tab.',
     },
     troubleshooting: {
-      hi: 'यदि कैमरा न खुले, तो अनुमति री-ट्राई करें या सेव की गई QR इमेज अपलोड करें। Android APK में Battery Optimization बंद रखें।',
-      en: 'If camera access is blocked, retry permission or upload the saved QR image. Set Battery to Unrestricted on Android.',
+      hi: 'Android APK में Notifications, Exact Alarms, Full-Screen Intent और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें। Test Lock-Screen Alarm से तुरंत जांचें।',
+      en: 'On Android APK enable Notifications, Exact Alarms, Full-Screen Intent, and Unrestricted battery (plus Display Over Other Apps on MIUI/Oppo/Vivo/Realme). Use Test Lock-Screen Alarm to verify.',
     },
   },
   {
