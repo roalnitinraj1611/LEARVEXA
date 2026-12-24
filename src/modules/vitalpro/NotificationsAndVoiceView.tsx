@@ -199,7 +199,7 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
     setBrowserPerm(res);
   };
 
-  const handleSendTestAlert = () => {
+  const handleSendCheckIn = () => {
     if (!notif.enabled) {
       setNotifFeedback('Notifications are currently paused globally.');
       return;
@@ -214,10 +214,10 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
       new Notification('LEARVEXA Health', {
         body: 'Posture & Hydration Check: Stand up, rest eyes for 20s, and take a sip of water.',
       });
-      setNotifFeedback('Test notification sent successfully.');
+      setNotifFeedback('Check-in reminder sent.');
     } else {
       setNotifFeedback(
-        'In-app preview: Browser Notification permission is not granted; enable it above for OS notifications.'
+        'Enable notification permission above to receive system reminders.'
       );
     }
   };
@@ -241,7 +241,7 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
   const handleStartVoiceRecognition = async () => {
     if (!SpeechRecognitionCtor) {
       setVoiceStatus(
-        'Web Speech Recognition is not supported by this browser. Use the quick touch commands or text tester below.'
+        'Voice input is not supported here. Use the quick touch commands or typed command box below.'
       );
       return;
     }
@@ -295,13 +295,10 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="border-b border-slate-200 dark:border-slate-800/80 pb-5">
+      <div className="border-b border-slate-200 dark:border-slate-800/80 pb-4">
         <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-          Smart Notifications &amp; Bilingual Voice Control
+          Reminders &amp; Voice
         </h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Customize quiet-hours-aware study &amp; wellness alerts and navigate hands-free in English or Hindi.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -403,10 +400,8 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
               />
             </div>
 
-            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-              Current Status:{' '}
-              {inQuietHours ? 'Quiet Hours Active (alerts muted)' : 'Active Window'} · Browser
-              Permission: {browserPerm}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {inQuietHours ? 'Quiet Hours active' : 'Reminders active'}
             </p>
           </div>
 
@@ -455,10 +450,10 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
             )}
             <button
               type="button"
-              onClick={handleSendTestAlert}
+              onClick={handleSendCheckIn}
               className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <Volume2 className="w-3.5 h-3.5" /> Test Wellness Alert
+              <Volume2 className="w-3.5 h-3.5" /> Send Check-In
             </button>
           </div>
           {notifFeedback && (
@@ -526,9 +521,11 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
                 <Mic className="w-4 h-4" />
                 {isListening ? 'Listening...' : 'Speak Voice Command'}
               </button>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                Mic status: {micPermission}
-              </span>
+              {micPermission === 'denied' && (
+                <span className="text-xs text-rose-500">
+                  Allow microphone access in settings
+                </span>
+              )}
             </div>
 
             {transcript && (

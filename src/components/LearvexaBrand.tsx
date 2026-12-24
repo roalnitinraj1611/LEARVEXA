@@ -142,6 +142,20 @@ export const LearvexaSplashScreen: React.FC<LearvexaSplashScreenProps> = ({
 }) => {
   const [fading, setFading] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const dismissedRef = React.useRef(false);
+  const timersRef = React.useRef<number[]>([]);
+
+  const clearTimers = React.useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  const finishOnce = React.useCallback(() => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    clearTimers();
+    onDone();
+  }, [clearTimers, onDone]);
 
   useEffect(() => {
     const reduceMotion =
@@ -151,29 +165,29 @@ export const LearvexaSplashScreen: React.FC<LearvexaSplashScreenProps> = ({
       () => setFading(true),
       reduceMotion ? 150 : 780
     );
-    const doneTimer = window.setTimeout(onDone, reduceMotion ? 220 : 1120);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(doneTimer);
-    };
-  }, [onDone]);
+    const doneTimer = window.setTimeout(finishOnce, reduceMotion ? 220 : 1120);
+    timersRef.current.push(fadeTimer, doneTimer);
+    return clearTimers;
+  }, [clearTimers, finishOnce]);
 
   return (
     <div
       role="status"
       aria-label="Loading LEARVEXA"
       onClick={() => {
+        if (dismissedRef.current) return;
+        clearTimers();
         setFading(true);
-        window.setTimeout(onDone, 180);
+        timersRef.current.push(window.setTimeout(finishOnce, 180));
       }}
-      className={`fixed inset-0 z-[140] flex flex-col items-center justify-center bg-[#06080B] px-6 text-center transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[140] flex flex-col items-center justify-center bg-[#F6F8FB] dark:bg-[#06080B] px-6 text-center transition-opacity duration-300 ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Subtle ambient obsidian-emerald rim */}
+      {/* Subtle ambient emerald halo */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute h-80 w-80 rounded-full blur-3xl opacity-30"
+        className="pointer-events-none absolute h-80 w-80 rounded-full blur-3xl opacity-20 dark:opacity-30"
         style={{
           background:
             'radial-gradient(circle, rgba(0,214,143,0.28) 0%, rgba(16,185,129,0.08) 45%, transparent 72%)',
@@ -181,7 +195,7 @@ export const LearvexaSplashScreen: React.FC<LearvexaSplashScreenProps> = ({
       />
 
       <div className="relative flex flex-col items-center gap-5">
-        <div className="rounded-[26px] p-1 bg-gradient-to-b from-white/15 to-white/[0.02] shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85),0_0_42px_-12px_rgba(0,214,143,0.32)]">
+        <div className="rounded-[26px] p-1 bg-white dark:bg-gradient-to-b dark:from-white/15 dark:to-white/[0.02] border border-slate-200/80 dark:border-transparent shadow-[0_18px_40px_-16px_rgba(15,23,42,0.22),0_0_32px_-12px_rgba(0,214,143,0.28)] dark:shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85),0_0_42px_-12px_rgba(0,214,143,0.32)]">
           {!imgFailed ? (
             <img
               src="/pwa-192x192.png"
@@ -195,16 +209,16 @@ export const LearvexaSplashScreen: React.FC<LearvexaSplashScreenProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[0.14em] text-white">
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[0.14em] text-[#0B1220] dark:text-white">
             <span>LEAR</span>
-            <span className="text-[#00D68F]">VEXA</span>
+            <span className="text-[#059669] dark:text-[#00D68F]">VEXA</span>
           </h1>
-          <p className="text-[13px] font-medium text-slate-300/90 tracking-tight">
+          <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300/90 tracking-tight">
             {LEARVEXA_BRAND.tagline}
           </p>
         </div>
 
-        <div className="mt-2 w-28 h-[2px] rounded-full bg-white/10 overflow-hidden">
+        <div className="mt-2 w-28 h-[2px] rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
           <div className="h-full w-full bg-gradient-to-r from-transparent via-[#00D68F] to-transparent animate-pulse" />
         </div>
       </div>

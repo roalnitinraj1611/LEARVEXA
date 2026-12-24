@@ -168,25 +168,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            {mode === 'exam'
-              ? 'Exam Tracker & Countdown'
-              : mode === 'mock-test'
-              ? 'Mock Test & OMR Tracker'
-              : 'Analytics & Discipline Tracker'}
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            {mode === 'exam'
-              ? 'Manage upcoming exams, dates, boards, and exam history.'
-              : mode === 'mock-test'
-              ? 'Run timed offline OMR tests with automatic negative marking and accuracy history.'
-              : includeSample
-              ? 'Activity summary'
-              : 'Your study & focus progress.'}
-          </p>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">
+          {mode === 'exam'
+            ? 'Exams'
+            : mode === 'mock-test'
+            ? 'Mock Tests'
+            : 'Analytics'}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto max-w-full">
           <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 overflow-x-auto no-scrollbar max-w-full">

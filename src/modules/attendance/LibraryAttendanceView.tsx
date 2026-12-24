@@ -231,15 +231,8 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
   return (
     <div className="space-y-6 pb-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            Library Attendance
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Mark Attendance saves PRESENT immediately (one entry per day); library duration and categories are tracked separately.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Attendance</h1>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button

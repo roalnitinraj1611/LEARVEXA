@@ -253,15 +253,10 @@ export const CalcSpeedMasterView: React.FC = () => {
   return (
     <div className="space-y-6 pb-10">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
-            Calculation Speed Master
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Daily timed mental math drills, speed charts, tricks, and accuracy stats.
-          </p>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
+          Calc Speed
+        </h1>
 
         <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 overflow-x-auto no-scrollbar max-w-full">
           {(

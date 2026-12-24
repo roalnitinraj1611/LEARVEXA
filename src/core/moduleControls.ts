@@ -7,25 +7,28 @@ import {
 
 export const LOCKED_HEALTH_MODULE_IDS: HealthSubSectionId[] = [
   'dashboard',
-  'settings',
+];
+
+export const STUDENT_ESSENTIAL_HEALTH_MODULES: HealthSubSectionId[] = [
+  'dashboard',
+  'run_walk',
+  'yoga',
+  'breathing',
+  'posture',
+  'sleep',
+  'hydration',
+  'recovery',
 ];
 
 export const ALL_HEALTH_MODULE_IDS: HealthSubSectionId[] = [
   'dashboard',
   'run_walk',
-  'gps',
   'yoga',
-  'activity',
   'breathing',
-  'sleep',
-  'hydration',
-  'nutrition',
   'posture',
   'recovery',
-  'analytics',
-  'calendar',
-  'achievements',
-  'settings',
+  'sleep',
+  'hydration',
 ];
 
 export interface HealthModulePreset {
@@ -37,36 +40,22 @@ export interface HealthModulePreset {
 
 export const HEALTH_MODULE_PRESETS: HealthModulePreset[] = [
   {
-    id: 'all',
-    label: 'All 15 Modules',
-    subtitle: 'Everything enabled',
-    modules: [...ALL_HEALTH_MODULE_IDS],
-  },
-  {
     id: 'student',
-    label: 'Student Essentials',
-    subtitle: 'Sleep, Water, Breathing, Posture',
-    modules: ['dashboard', 'breathing', 'sleep', 'hydration', 'posture', 'settings'],
-  },
-  {
-    id: 'fitness',
-    label: 'Fitness Focus',
-    subtitle: 'Run/Walk, GPS, Activity, Water',
-    modules: [
-      'dashboard',
-      'run_walk',
-      'gps',
-      'activity',
-      'hydration',
-      'analytics',
-      'settings',
-    ],
+    label: 'All Essentials',
+    subtitle: 'All 8 Rest, Exercise & GPS tools',
+    modules: [...STUDENT_ESSENTIAL_HEALTH_MODULES],
   },
   {
     id: 'calm',
-    label: 'Calm & Mind',
-    subtitle: 'Yoga, Breathing, Sleep, Recovery',
-    modules: ['dashboard', 'yoga', 'breathing', 'sleep', 'recovery', 'settings'],
+    label: 'Fatigue & Eye Rest',
+    subtitle: 'Breathing, Posture, Yoga, Sleep',
+    modules: ['dashboard', 'breathing', 'posture', 'yoga', 'sleep', 'recovery'],
+  },
+  {
+    id: 'fitness',
+    label: 'Exercise & Run',
+    subtitle: 'Run/Walk GPS, Yoga, Water',
+    modules: ['dashboard', 'run_walk', 'yoga', 'hydration', 'recovery'],
   },
 ];
 
@@ -75,7 +64,7 @@ export function getEnabledHealthModules(
 ): Set<HealthSubSectionId> {
   const raw = settings?.enabledModules;
   if (!Array.isArray(raw) || raw.length === 0) {
-    return new Set(ALL_HEALTH_MODULE_IDS);
+    return new Set(STUDENT_ESSENTIAL_HEALTH_MODULES);
   }
   const set = new Set<HealthSubSectionId>(
     raw.filter((id) => ALL_HEALTH_MODULE_IDS.includes(id))
@@ -135,7 +124,7 @@ export const ALL_MAIN_MODULE_META: MainModuleMeta[] = [
   { id: 'pdf', label: 'PDF Library', desc: 'Offline books & notes' },
   { id: 'scanner', label: 'Document Scanner', desc: 'Scan, crop, OCR & PDF' },
   { id: 'job-utility', label: 'Job Utility Center', desc: 'Photo, resume & docs' },
-  { id: 'health', label: 'Health', desc: 'Wellness & fitness hub' },
+  { id: 'health', label: 'Rest & Exercise', desc: 'Fatigue, yoga & run GPS' },
   { id: 'settings', label: 'Settings', desc: 'Controls & backup', locked: true },
 ];
 

@@ -571,7 +571,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   if (awayNotice) onDismissAwayNotice?.();
                   setDistractionNotice('');
                 }}
-                className="text-amber-300 hover:text-white shrink-0"
+                className="text-amber-300 hover:text-[#F5F7F7] shrink-0"
                 aria-label="Dismiss notice"
               >
                 <X className="w-3.5 h-3.5" />

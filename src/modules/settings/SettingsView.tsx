@@ -27,7 +27,6 @@ import {
   openOverlayPermissionSettings,
   requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
-  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
 import {
   checkBiometricAvailable,
@@ -52,21 +51,14 @@ const HEALTH_MODULE_LABELS: Array<{
   id: (typeof ALL_HEALTH_MODULE_IDS)[number];
   label: string;
 }> = [
-  { id: 'dashboard', label: 'Health Dashboard' },
-  { id: 'run_walk', label: 'Running & Walking' },
-  { id: 'gps', label: 'GPS Tracking' },
-  { id: 'yoga', label: 'Yoga Studio' },
-  { id: 'activity', label: 'Physical Activity' },
-  { id: 'breathing', label: 'Breathing & Calm' },
-  { id: 'sleep', label: 'Sleep Intelligence' },
-  { id: 'hydration', label: 'Hydration Tracker' },
-  { id: 'nutrition', label: 'Nutrition Journal' },
-  { id: 'posture', label: 'Posture & Eye Care' },
-  { id: 'recovery', label: 'Recovery & Rest' },
-  { id: 'analytics', label: 'Health Analytics' },
-  { id: 'calendar', label: 'Health Calendar' },
-  { id: 'achievements', label: 'Achievements' },
-  { id: 'settings', label: 'Health Settings' },
+  { id: 'dashboard', label: 'Overview' },
+  { id: 'run_walk', label: 'Run & Walk GPS' },
+  { id: 'yoga', label: 'Exercise & Yoga' },
+  { id: 'breathing', label: 'Breathing' },
+  { id: 'posture', label: 'Eye & Posture' },
+  { id: 'recovery', label: 'Rest & Fatigue' },
+  { id: 'sleep', label: 'Sleep' },
+  { id: 'hydration', label: 'Water' },
 ];
 
 const LAST_BACKUP_KEY = 'vyroniq_last_backup_iso';
@@ -290,12 +282,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="border-b border-white/[0.08] pb-5">
-        <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-          Settings & Device Management
-        </h1>
+      <div className="border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Settings</h1>
         <p className="mt-1 text-sm text-[#929B9B]">
-          Profile, focus &amp; alarm preferences, app permissions, local backups, and user guide.
+          Profile, preferences, permissions &amp; backup.
         </p>
       </div>
 
@@ -303,10 +293,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1">
         {(
           [
-            { id: 'general', label: 'Profile & Preferences' },
-            { id: 'permissions', label: 'Permissions & Compatibility' },
-            { id: 'backup', label: 'Backup, Privacy & Recovery' },
-            { id: 'guide', label: 'About & User Guide' },
+            { id: 'general', label: 'Profile' },
+            { id: 'permissions', label: 'Permissions' },
+            { id: 'backup', label: 'Backup' },
+            { id: 'guide', label: 'About' },
           ] as const
         ).map((tab) => (
           <button
@@ -573,38 +563,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs">
-                  <span className="text-[#929B9B]">
-                    OS Push Permission:{' '}
-                    <strong
-                      className={
-                        permStates.notifications === 'granted'
-                          ? 'text-[#00D68F]'
-                          : permStates.notifications === 'denied'
-                            ? 'text-rose-400'
-                            : 'text-amber-400'
-                      }
-                    >
-                      {permStates.notifications === 'granted'
-                        ? 'Allowed'
-                        : permStates.notifications === 'denied'
-                          ? 'Blocked'
-                          : permStates.notifications === 'unsupported'
-                            ? 'In-App Only'
-                            : 'Not Granted'}
-                    </strong>
-                  </span>
-                  {permStates.notifications !== 'granted' &&
-                    permStates.notifications !== 'unsupported' && (
+                {permStates.notifications !== 'granted' &&
+                  permStates.notifications !== 'unsupported' && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs">
+                      <span className="text-[#929B9B]">Notification access needed</span>
                       <button
                         type="button"
                         onClick={() => void handleRequestBrowserPermission('notifications')}
                         className="min-h-[30px] px-3 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] text-[11px] font-semibold"
                       >
-                        Enable Browser Alerts
+                        Allow
                       </button>
-                    )}
-                </div>
+                    </div>
+                  )}
               </div>
 
               <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#0D1012]">
@@ -1439,14 +1410,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="space-y-3 pt-4 border-t border-white/[0.06]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[#F5F7F7]">
-                  Health &amp; Wellness Tools
+                  Rest &amp; Exercise Tools
                 </h3>
                 <span className="text-xs font-mono tabular-nums text-cyan-400">
                   {getEnabledHealthModules(db.vitalPro.settings).size} / {ALL_HEALTH_MODULE_IDS.length} active
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {HEALTH_MODULE_PRESETS.map((preset) => {
                   const enabledHealth = getEnabledHealthModules(db.vitalPro.settings);
                   const active =
@@ -1571,53 +1542,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {activeTab === 'permissions' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Permissions Dashboard */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
+        <div className="max-w-3xl space-y-5">
+          {/* App Permissions */}
+          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#00D68F]" />
               <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Permissions Dashboard
+                Permissions
               </h2>
             </div>
             {isNativeCapacitor() && (
-              <div className="rounded-xl bg-[#0D1012] border border-[#00D68F]/25 p-3.5 space-y-3">
-                <div>
-                  <p className="text-xs font-semibold text-[#F5F7F7]">
-                    Android Lock-Screen Alarm &amp; Screen-Off Wake-Up
-                  </p>
-                  <p className="text-[11px] text-[#929B9B] mt-0.5 leading-relaxed">
-                    Tap the test button, then immediately lock your phone screen. In 5 seconds, LEARVEXA will wake your screen and show full alarm controls right over the lock screen.
-                  </p>
-                </div>
+              <div className="rounded-xl bg-[#0D1012] border border-[#00D68F]/25 p-3.5 space-y-2.5">
+                <p className="text-xs font-semibold text-[#F5F7F7]">
+                  Alarm &amp; Battery Controls
+                </p>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await scheduleTestAlarmNotification(5);
-                      setSaveMessage(
-                        ok
-                          ? 'Lock-screen alarm set for 5 seconds — press power button & lock your phone now!'
-                          : 'Please allow Notifications & Exact Alarms first.'
-                      );
-                    }}
-                    className="min-h-[38px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold"
-                  >
-                    Test Lock-Screen Alarm (5s)
-                  </button>
                   <button
                     type="button"
                     onClick={async () => {
                       const status = await openExactAlarmSettings();
                       setSaveMessage(
                         status === 'granted'
-                          ? 'Exact Alarms & Reminders are enabled.'
-                          : 'Opened Android Exact Alarm settings.'
+                          ? 'Exact Alarms enabled.'
+                          : 'Opened Exact Alarm settings.'
                       );
                     }}
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
                   >
-                    Allow Exact Alarms
+                    Exact Alarms
                   </button>
                   <button
                     type="button"
@@ -1625,13 +1577,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const opened = await openFullScreenIntentSettings();
                       setSaveMessage(
                         opened
-                          ? 'Opened Full-Screen Alarm settings — turn it ON for screen-off popups.'
-                          : 'Full-screen alarm permission is managed automatically on this Android version.'
+                          ? 'Turn ON Full-Screen Alarms.'
+                          : 'Managed automatically on this device.'
                       );
                     }}
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
                   >
-                    Full-Screen Alarm Permission
+                    Full-Screen Alarm
                   </button>
                   <button
                     type="button"
@@ -1639,15 +1591,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const res = await requestIgnoreBatteryOptimizations();
                       setSaveMessage(
                         res === 'already'
-                          ? 'Battery limit is already disabled for LEARVEXA.'
+                          ? 'Battery limit is already off.'
                           : res === 'opened'
-                          ? 'Allow Unrestricted Battery so alarms ring even when screen is off.'
-                          : 'Open Android App Info → Battery → Unrestricted.'
+                          ? 'Select Unrestricted battery.'
+                          : 'App Info → Battery → Unrestricted.'
                       );
                     }}
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
                   >
-                    Disable Battery Limit
+                    Battery
                   </button>
                   <button
                     type="button"
@@ -1655,87 +1607,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const res = await openOverlayPermissionSettings();
                       setSaveMessage(
                         res === 'granted'
-                          ? 'Display over other apps is already enabled.'
+                          ? 'Display over apps already enabled.'
                           : res === 'opened'
-                          ? 'Enable Display over other apps for Xiaomi/Oppo/Vivo/Realme lock-screen popups.'
-                          : 'Not needed or unavailable on this device.'
+                          ? 'Enable Display over other apps.'
+                          : 'Not required on this device.'
                       );
                     }}
                     className="min-h-[38px] px-3.5 rounded-lg bg-[#121719] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
                   >
-                    Display Over Other Apps
+                    Display Over Apps
                   </button>
                 </div>
               </div>
             )}
-            <p className="text-xs text-[#929B9B]">
-              LEARVEXA explains why each permission is needed before requesting it and never requests unnecessary privileges.
-            </p>
             <div className="divide-y divide-white/[0.06]">
               {PERMISSION_ITEMS.map((perm) => {
                 const state = permStates[perm.id] || 'checking';
                 return (
-                  <div key={perm.id} className="py-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-[#F5F7F7]">{perm.name}</p>
-                        <p className="text-[11px] text-[#929B9B]">
-                          {perm.requiredFor}
-                        </p>
-                      </div>
-                      {state === 'native_only' ? (
-                        <span className="text-xs font-medium text-[#00D68F]">
-                          Android App
-                        </span>
-                      ) : state === 'granted' ? (
-                        <span className="text-xs font-medium text-[#00D68F]">Allowed</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleRequestBrowserPermission(perm.id)}
-                          className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF] hover:border-[#438BFF]"
-                        >
-                          Allow
-                        </button>
-                      )}
+                  <div key={perm.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#F5F7F7]">{perm.name}</p>
+                      <p className="text-[11px] text-[#929B9B]">
+                        {perm.requiredFor}
+                      </p>
                     </div>
-                    <p className="text-xs text-[#929B9B]">{perm.purpose}</p>
+                    {state === 'native_only' ? (
+                      <span className="text-xs font-medium text-[#00D68F] shrink-0">
+                        Active
+                      </span>
+                    ) : state === 'granted' ? (
+                      <span className="text-xs font-medium text-[#00D68F] shrink-0">
+                        Allowed
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestBrowserPermission(perm.id)}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF] hover:border-[#438BFF] shrink-0"
+                      >
+                        Allow
+                      </button>
+                    )}
                   </div>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Offline Features Overview */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-[#00D68F]" />
-              <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Offline Features &amp; Device Support
-              </h2>
-            </div>
-            <div className="divide-y divide-white/[0.06]">
-              {ANDROID_CAPABILITIES.map((cap) => (
-                <div key={cap.id} className="py-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-[#F5F7F7]">{cap.title}</p>
-                    <span
-                      className={`text-[11px] font-medium ${
-                        cap.status === 'supported_in_browser'
-                          ? 'text-[#00D68F]'
-                          : 'text-[#438BFF]'
-                      }`}
-                    >
-                      {cap.status === 'supported_in_browser'
-                        ? 'Active'
-                        : 'Android App'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#929B9B] leading-relaxed">
-                    {cap.explanation}
-                  </p>
-                </div>
-              ))}
             </div>
           </div>
         </div>
@@ -1809,7 +1724,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] border border-amber-500/35 text-xs font-medium text-amber-400 inline-flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Clear Vital Pro Records Only
+                  Clear Health Records Only
                 </button>
               ) : (
                 <>
@@ -1822,7 +1737,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className="min-h-[40px] px-4 rounded-xl bg-amber-600 text-white text-xs font-semibold"
                   >
-                    Confirm Clear Vital Records
+                    Confirm Clear Health Data
                   </button>
                   <button
                     type="button"
@@ -1915,7 +1830,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <ul className="space-y-3 text-xs text-[#929B9B] leading-relaxed list-disc pl-4">
               <li>
-                <strong className="text-[#F5F7F7]">Private Offline Data:</strong> Your health, GPS, sleep, hydration, nutrition, and study records stay strictly on your device.
+                <strong className="text-[#F5F7F7]">Private Offline Data:</strong> Your rest, exercise, GPS, sleep, hydration, and study records stay strictly on your device.
               </li>
               <li>
                 <strong className="text-[#F5F7F7]">No Hidden Telemetry:</strong> Your study sessions, PDFs, and notes are never uploaded to third-party tracking servers.

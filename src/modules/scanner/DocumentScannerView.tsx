@@ -519,15 +519,10 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
   return (
     <div className="space-y-6 pb-8">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
-            Document Scanner
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Scan documents, crop perspectives, apply filters, and merge PDFs offline.
-          </p>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
+          Scanner
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button

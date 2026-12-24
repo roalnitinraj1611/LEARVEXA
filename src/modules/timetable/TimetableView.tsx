@@ -95,15 +95,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            Timetable & Study Planner
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Organize daily blocks, weekly slots, break durations, revision reminders, and session targets.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Timetable</h1>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
@@ -402,26 +395,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </div>
         )}
       </div>
-
-      {/* Active Break Integration Suggestion */}
-      {dailyEntries.length > 0 && onNavigate && (
-        <div className="rounded-xl bg-[#0D1012] border border-cyan-500/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <span className="text-[#929B9B]">
-            LEARVEXA Health Tip: Use your{' '}
-            <span className="font-mono text-[#F5F7F7]">
-              {dailyEntries[0]?.breakMinutes ?? 10}m
-            </span>{' '}
-            gaps between study blocks for eye-rest, stretching, or brief breathing resets.
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigate('vital-studio')}
-            className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-cyan-500/40 text-cyan-400 font-medium whitespace-nowrap self-start sm:self-auto"
-          >
-            Open Activity Breaks
-          </button>
-        </div>
-      )}
 
       {/* Daily Schedule View */}
       {viewMode === 'daily' ? (

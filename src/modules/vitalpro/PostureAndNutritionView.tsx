@@ -209,15 +209,10 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-5">
-        <div>
-          <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-            Posture, Study Care &amp; Nutrition Journal
-          </h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Prevent library &amp; screen fatigue with guided mobility breaks and maintain balanced meal habits without restrictive dieting.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-4">
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+          Posture &amp; Meals
+        </h2>
 
         <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800 self-start sm:self-auto">
           <button

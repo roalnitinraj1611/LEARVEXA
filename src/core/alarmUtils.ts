@@ -1,4 +1,4 @@
-import { AlarmConfiguration, DayOfWeek } from './types';
+import { AlarmConfiguration, ChallengeDifficulty, DayOfWeek } from './types';
 
 export const ALARM_LABEL_PRESETS = [
   'Wake Up',
@@ -148,3 +148,99 @@ export function resolveAlarmDismissMethod(alarm: AlarmConfiguration): 'normal' |
   return alarm.challengesEnabled && alarm.enableQrChallenge ? 'qr' : 'normal';
 }
 
+export function hasAnyAlarmMission(alarm: AlarmConfiguration): boolean {
+  return Boolean(
+    alarm.enableMathChallenge ||
+      alarm.enableMemoryChallenge ||
+      alarm.enableTypingChallenge ||
+      alarm.enableShakeChallenge ||
+      resolveAlarmDismissMethod(alarm) === 'qr'
+  );
+}
+
+export const TYPING_MISSION_PHRASES: Record<ChallengeDifficulty, string[]> = {
+  Easy: [
+    'I am awake now',
+    'Rise and focus',
+    'New day fresh start',
+    'Ready to study',
+  ],
+  Medium: [
+    'I am awake and ready to win today',
+    'Discipline today builds freedom tomorrow',
+    'One focused hour changes everything',
+    'My goals matter more than extra sleep',
+  ],
+  Hard: [
+    'I choose discipline over comfort and I am starting my day right now',
+    'Success is built in the quiet morning hours before the world wakes up',
+    'Every morning I show up focused calm and ready to conquer my exam',
+  ],
+};
+
+export interface SleepCycleOption {
+  cycles: number;
+  hoursLabel: string;
+  timeHHMM: string; // HH:mm
+  displayTime: string;
+  tag: string;
+}
+
+function toHHMM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function toDisplayTime(d: Date): string {
+  const h24 = d.getHours();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const ampm = h24 < 12 ? 'AM' : 'PM';
+  return `${h12}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`;
+}
+
+/**
+ * Computes optimal 90-minute sleep cycle wake-up or bedtime suggestions (+15m fall-asleep buffer).
+ */
+export function computeSleepCycleOptions(
+  mode: 'sleep_now' | 'wake_at',
+  targetHHMM: string
+): SleepCycleOption[] {
+  const fallAsleepMs = 15 * 60_000;
+  const cycleMs = 90 * 60_000;
+  const cycleSpecs = [
+    { cycles: 6, hoursLabel: '9h', tag: 'Full Rest' },
+    { cycles: 5, hoursLabel: '7.5h', tag: 'Recommended' },
+    { cycles: 4, hoursLabel: '6h', tag: 'Balanced' },
+    { cycles: 3, hoursLabel: '4.5h', tag: 'Short' },
+  ];
+
+  if (mode === 'sleep_now') {
+    const baseMs = Date.now() + fallAsleepMs;
+    return cycleSpecs.map((spec) => {
+      const dt = new Date(baseMs + spec.cycles * cycleMs);
+      return {
+        cycles: spec.cycles,
+        hoursLabel: spec.hoursLabel,
+        timeHHMM: toHHMM(dt),
+        displayTime: toDisplayTime(dt),
+        tag: spec.tag,
+      };
+    });
+  }
+
+  const [hhRaw, mmRaw] = targetHHMM.split(':').map(Number);
+  const wake = new Date();
+  wake.setHours(Number.isFinite(hhRaw) ? hhRaw : 6, Number.isFinite(mmRaw) ? mmRaw : 0, 0, 0);
+  if (wake.getTime() <= Date.now()) {
+    wake.setDate(wake.getDate() + 1);
+  }
+  return cycleSpecs.map((spec) => {
+    const dt = new Date(wake.getTime() - spec.cycles * cycleMs - fallAsleepMs);
+    return {
+      cycles: spec.cycles,
+      hoursLabel: spec.hoursLabel,
+      timeHHMM: toHHMM(dt),
+      displayTime: toDisplayTime(dt),
+      tag: spec.tag,
+    };
+  });
+}

@@ -83,10 +83,16 @@ export interface ImageTransformOptions {
   targetWidth: number;
   targetHeight: number;
   rotateDegrees: number;
+  flipHorizontal?: boolean;
   cropRect?: { xPct: number; yPct: number; wPct: number; hPct: number };
   whiteBackground: boolean;
   outputMime: 'image/jpeg' | 'image/png';
   quality?: number;
+  nameDateStrip?: {
+    enabled: boolean;
+    name: string;
+    dateText: string;
+  };
 }
 
 export async function transformImageFile(
@@ -98,10 +104,10 @@ export async function transformImageFile(
   const crop = opts.cropRect || { xPct: 0, yPct: 0, wPct: 1, hPct: 1 };
   const sx = Math.max(0, Math.round(img.naturalWidth * crop.xPct));
   const sy = Math.max(0, Math.round(img.naturalHeight * crop.yPct));
-  const sw = Math.max(1, Math.round(img.naturalWidth * crop.wPct));
-  const sh = Math.max(1, Math.round(img.naturalHeight * crop.hPct));
+  const sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.round(img.naturalWidth * crop.wPct)));
+  const sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.round(img.naturalHeight * crop.hPct)));
 
-  // First draw cropped & rotated into intermediate canvas
+  // First draw cropped, rotated & flipped into intermediate canvas
   const rad = ((opts.rotateDegrees % 360) * Math.PI) / 180;
   const isRightAngle = Math.abs(Math.round(opts.rotateDegrees) % 180) === 90;
   const rotCanvas = document.createElement('canvas');
@@ -116,6 +122,9 @@ export async function transformImageFile(
   }
   rCtx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
   rCtx.rotate(rad);
+  if (opts.flipHorizontal) {
+    rCtx.scale(-1, 1);
+  }
   rCtx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
 
   // Resize into final target dimensions
@@ -131,7 +140,55 @@ export async function transformImageFile(
     oCtx.fillStyle = '#FFFFFF';
     oCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
   }
-  oCtx.drawImage(rotCanvas, 0, 0, outCanvas.width, outCanvas.height);
+
+  const stripEnabled = Boolean(
+    opts.nameDateStrip?.enabled &&
+      (opts.nameDateStrip.name.trim() || opts.nameDateStrip.dateText.trim())
+  );
+
+  if (stripEnabled && opts.nameDateStrip) {
+    const nameStr = opts.nameDateStrip.name.trim().toUpperCase();
+    const dateStr = opts.nameDateStrip.dateText.trim();
+    const lineCount = (nameStr ? 1 : 0) + (dateStr ? 1 : 0);
+    const stripRatio = lineCount === 2 ? 0.18 : 0.11;
+    const stripHeight = Math.max(24, Math.round(outCanvas.height * stripRatio));
+    const photoHeight = Math.max(10, outCanvas.height - stripHeight);
+
+    oCtx.drawImage(rotCanvas, 0, 0, outCanvas.width, photoHeight);
+    oCtx.fillStyle = '#FFFFFF';
+    oCtx.fillRect(0, photoHeight, outCanvas.width, stripHeight);
+    oCtx.strokeStyle = '#D4D4D8';
+    oCtx.lineWidth = 1;
+    oCtx.beginPath();
+    oCtx.moveTo(0, photoHeight + 0.5);
+    oCtx.lineTo(outCanvas.width, photoHeight + 0.5);
+    oCtx.stroke();
+
+    const maxTextWidth = Math.max(20, outCanvas.width - 12);
+    const fontSize = Math.max(
+      9,
+      Math.min(Math.round(stripHeight / (lineCount === 2 ? 2.6 : 1.9)), Math.round(outCanvas.width * 0.095))
+    );
+    oCtx.fillStyle = '#111827';
+    oCtx.textAlign = 'center';
+    oCtx.textBaseline = 'middle';
+    oCtx.font = `700 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+
+    if (lineCount === 2) {
+      oCtx.fillText(nameStr, outCanvas.width / 2, photoHeight + stripHeight * 0.34, maxTextWidth);
+      oCtx.font = `600 ${Math.max(8, fontSize - 1)}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+      oCtx.fillText(dateStr, outCanvas.width / 2, photoHeight + stripHeight * 0.72, maxTextWidth);
+    } else {
+      oCtx.fillText(
+        nameStr || dateStr,
+        outCanvas.width / 2,
+        photoHeight + stripHeight * 0.52,
+        maxTextWidth
+      );
+    }
+  } else {
+    oCtx.drawImage(rotCanvas, 0, 0, outCanvas.width, outCanvas.height);
+  }
 
   const blob = await canvasToBlob(outCanvas, opts.outputMime, opts.quality ?? 0.92);
   const dataUrl = outCanvas.toDataURL(opts.outputMime, opts.quality ?? 0.92);
@@ -1067,6 +1124,90 @@ export async function rotatePdfPages(
       const current = p.getRotation().angle;
       p.setRotation(degrees((current + angleDelta) % 360));
     }
+  });
+  return await doc.save();
+}
+
+export async function deletePdfPages(
+  buffer: ArrayBuffer,
+  oneBasedPagesToDelete: number[]
+): Promise<Uint8Array> {
+  const src = await PDFDocument.load(buffer);
+  const total = src.getPageCount();
+  const removeSet = new Set(oneBasedPagesToDelete);
+  const keepIndices: number[] = [];
+  for (let i = 0; i < total; i++) {
+    if (!removeSet.has(i + 1)) keepIndices.push(i);
+  }
+  if (keepIndices.length === 0) {
+    throw new Error('Cannot delete all pages — at least 1 page must remain.');
+  }
+  const out = await PDFDocument.create();
+  const copied = await out.copyPages(src, keepIndices);
+  copied.forEach((p) => out.addPage(p));
+  return await out.save();
+}
+
+export async function addPdfWatermark(
+  buffer: ArrayBuffer,
+  watermarkText: string,
+  opacity: number = 0.22
+): Promise<Uint8Array> {
+  const cleanText = watermarkText.trim();
+  if (!cleanText) throw new Error('Enter watermark text first.');
+  if (!/^[\x20-\x7E]+$/.test(cleanText)) {
+    throw new Error('Watermark supports English letters, numbers, and basic symbols.');
+  }
+  const doc = await PDFDocument.load(buffer);
+  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+  const safeOpacity = Math.max(0.05, Math.min(0.65, opacity));
+  for (const page of doc.getPages()) {
+    const { width, height } = page.getSize();
+    const baseSize = Math.min(width, height) * 0.095;
+    const textWidth = font.widthOfTextAtSize(cleanText, baseSize);
+    const maxSpan = Math.min(width, height) * 0.85;
+    const fontSize =
+      textWidth > maxSpan ? Math.max(16, (baseSize * maxSpan) / textWidth) : baseSize;
+    const finalWidth = font.widthOfTextAtSize(cleanText, fontSize);
+    page.drawText(cleanText, {
+      x: width / 2 - finalWidth * 0.35,
+      y: height / 2 - finalWidth * 0.25,
+      size: fontSize,
+      font,
+      color: rgb(0.35, 0.38, 0.42),
+      opacity: safeOpacity,
+      rotate: degrees(38),
+    });
+  }
+  return await doc.save();
+}
+
+export async function addPdfPageNumbers(
+  buffer: ArrayBuffer,
+  position: 'bottom-center' | 'bottom-right' | 'top-right' = 'bottom-right'
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(buffer);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pages = doc.getPages();
+  const total = pages.length;
+  pages.forEach((page, idx) => {
+    const { width, height } = page.getSize();
+    const label = `${idx + 1} / ${total}`;
+    const size = 9.5;
+    const labelW = font.widthOfTextAtSize(label, size);
+    const margin = 24;
+    const x =
+      position === 'bottom-center'
+        ? (width - labelW) / 2
+        : Math.max(margin, width - labelW - margin);
+    const y = position === 'top-right' ? Math.max(18, height - margin) : 18;
+    page.drawText(label, {
+      x,
+      y,
+      size,
+      font,
+      color: rgb(0.28, 0.32, 0.38),
+    });
   });
   return await doc.save();
 }

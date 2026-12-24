@@ -61,9 +61,13 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   const [chartWindow, setChartWindow] = useState<'7d' | '30d'>('7d');
 
   const watchIdRef = useRef<number | null>(null);
+  const lastPointRef = useRef<RouteCoordinate | null>(null);
+  const fallbackAttemptedRef = useRef(false);
   const trackingStatusRef = useRef(trackingStatus);
   trackingStatusRef.current = trackingStatus;
   const lastSavedStampRef = useRef<string>('');
+  const [liveAccuracyM, setLiveAccuracyM] = useState<number | null>(null);
+  const [gpsChecking, setGpsChecking] = useState(false);
 
   useEffect(() => {
     async function checkGeo() {
@@ -112,70 +116,178 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
     }
   };
 
-  const beginGpsWatch = () => {
+  const requestNativeLocationPermission = async (): Promise<'granted' | 'denied' | 'prompt'> => {
+    try {
+      const cap = (window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            Geolocation?: {
+              requestPermissions?: (opts?: { permissions?: string[] }) => Promise<{ location?: string; coarseLocation?: string }>;
+            };
+          };
+        };
+      }).Capacitor;
+      if (cap?.isNativePlatform?.() && cap.Plugins?.Geolocation?.requestPermissions) {
+        const res = await cap.Plugins.Geolocation.requestPermissions({
+          permissions: ['location', 'coarseLocation'],
+        });
+        if (res.location === 'granted' || res.coarseLocation === 'granted') {
+          setPermissionState('granted');
+          return 'granted';
+        }
+        if (res.location === 'denied' && res.coarseLocation === 'denied') {
+          setPermissionState('denied');
+          return 'denied';
+        }
+      }
+    } catch {
+      // Fall through to standard Web Geolocation prompt
+    }
+    return 'prompt';
+  };
+
+  const handlePositionFix = (pos: GeolocationPosition, recordDistance: boolean) => {
+    const acc = Math.round(pos.coords.accuracy || 0);
+    setPermissionState('granted');
+    setLiveAccuracyM(acc);
+    setGpsNotice(`GPS locked · ±${acc}m accuracy`);
+
+    if (!recordDistance || trackingStatusRef.current !== 'running') return;
+    const point: RouteCoordinate = {
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      timestamp: pos.timestamp || Date.now(),
+      accuracyMeters: pos.coords.accuracy,
+    };
+
+    const prevPoint = lastPointRef.current;
+    if (!prevPoint) {
+      lastPointRef.current = point;
+      setRoutePoints([point]);
+      return;
+    }
+
+    // Ignore wild low-accuracy jumps after first lock
+    if (acc > 85) return;
+
+    const stepKm = calculateHaversineKm(prevPoint, point);
+    // Filter stationary GPS jitter under 4 meters
+    if (stepKm < 0.004) return;
+    // Ignore impossible single-step spikes (> 250m between consecutive pings)
+    if (stepKm > 0.25 && acc > 30) return;
+
+    lastPointRef.current = point;
+    setDistanceKm((d) => Math.round((d + stepKm) * 1000) / 1000);
+    setRoutePoints((prev) => [...prev, point]);
+  };
+
+  const beginGpsWatch = async (useHighAccuracy = true) => {
     if (!('geolocation' in navigator)) {
-      setGpsNotice('GPS location is not available on this device. Use Manual Workout Entry below.');
+      setPermissionState('unsupported');
+      setGpsNotice('GPS location is not available on this device. Use Manual Run entry.');
       return;
     }
     stopWatcher();
-    setGpsNotice('Requesting live GPS signal...');
+    const nativeStatus = await requestNativeLocationPermission();
+    if (nativeStatus === 'denied') {
+      setGpsNotice('Location permission denied. Enable Location in Phone Settings → LEARVEXA → Permissions.');
+      return;
+    }
+
+    setGpsNotice(useHighAccuracy ? 'Searching for GPS signal...' : 'Switching to balanced location...');
     watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        setPermissionState('granted');
-        setGpsNotice(
-          `GPS active · Accuracy ±${Math.round(pos.coords.accuracy)}m`
-        );
-        if (trackingStatusRef.current !== 'running') return;
-        const point: RouteCoordinate = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          timestamp: pos.timestamp || Date.now(),
-          accuracyMeters: pos.coords.accuracy,
-        };
-        setRoutePoints((prev) => {
-          if (prev.length === 0) return [point];
-          const last = prev[prev.length - 1];
-          const stepKm = calculateHaversineKm(last, point);
-          // Filter micro jitter under 4 meters unless accuracy is very sharp
-          if (stepKm < 0.004) return prev;
-          setDistanceKm((d) => Math.round((d + stepKm) * 1000) / 1000);
-          return [...prev, point];
-        });
-      },
+      (pos) => handlePositionFix(pos, true),
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
           setPermissionState('denied');
           setGpsNotice(
-            'Location permission denied or blocked by browser/frame policy. Timer stays active; log distance manually if GPS cannot access your position.'
+            'Location permission blocked. Allow Location permission in App / Browser settings, then tap Enable GPS.'
           );
-        } else {
-          setGpsNotice(
-            `GPS signal notice: ${err.message || 'Location unavailable indoors'}.`
-          );
+          return;
         }
+        // Automatically fall back to network/balanced accuracy if high-accuracy GPS times out indoors
+        if (useHighAccuracy && !fallbackAttemptedRef.current) {
+          fallbackAttemptedRef.current = true;
+          void beginGpsWatch(false);
+          return;
+        }
+        setGpsNotice(
+          'Weak GPS signal. Step outdoors under open sky or turn ON Phone Location (GPS).'
+        );
       },
       {
-        enableHighAccuracy: true,
-        maximumAge: 3000,
-        timeout: 15000,
+        enableHighAccuracy: useHighAccuracy,
+        maximumAge: useHighAccuracy ? 2000 : 10000,
+        timeout: useHighAccuracy ? 12000 : 15000,
       }
     );
   };
 
+  const handleCheckGps = async () => {
+    if (!('geolocation' in navigator)) {
+      setPermissionState('unsupported');
+      setGpsNotice('GPS is not supported on this device.');
+      return;
+    }
+    setGpsChecking(true);
+    setGpsNotice('Checking GPS & requesting permission...');
+    const nativeStatus = await requestNativeLocationPermission();
+    if (nativeStatus === 'denied') {
+      setGpsChecking(false);
+      setGpsNotice('Location denied. Turn ON Location in Phone Settings → Apps → LEARVEXA → Permissions.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsChecking(false);
+        handlePositionFix(pos, false);
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setGpsChecking(false);
+          setPermissionState('denied');
+          setGpsNotice('Location permission denied. Allow Location in device/browser settings.');
+          return;
+        }
+        // Retry once with balanced accuracy
+        navigator.geolocation.getCurrentPosition(
+          (pos2) => {
+            setGpsChecking(false);
+            handlePositionFix(pos2, false);
+          },
+          () => {
+            setGpsChecking(false);
+            setGpsNotice('Turn ON device Location (GPS) and try again outdoors.');
+          },
+          { enableHighAccuracy: false, timeout: 12000, maximumAge: 15000 }
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  };
+
   const handleStartRun = () => {
+    lastPointRef.current = null;
+    fallbackAttemptedRef.current = false;
     setRoutePoints([]);
     setDistanceKm(0);
     setElapsedSeconds(0);
     setStartedAtIso(new Date().toISOString());
     setTrackingStatus('running');
-    beginGpsWatch();
+    void beginGpsWatch(true);
   };
 
   const handlePauseToggle = () => {
     if (trackingStatus === 'running') {
+      stopWatcher();
       setTrackingStatus('paused');
+      setGpsNotice('Paused · GPS stopped');
     } else if (trackingStatus === 'paused') {
+      lastPointRef.current = null;
+      fallbackAttemptedRef.current = false;
       setTrackingStatus('running');
+      void beginGpsWatch(true);
     }
   };
 
@@ -307,15 +419,10 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-5">
-        <div>
-          <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-            Running &amp; Walking GPS Tracker
-          </h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Real W3C Geolocation route tracking, live Haversine pace &amp; speed, and honest manual run/walk logging.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-4">
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+          Run &amp; Walk
+        </h2>
 
         <button
           type="button"
@@ -449,10 +556,28 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800/80 p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
-              <Navigation className="w-4 h-4 text-cyan-500" />
-              Geolocation Permission: <span className="font-mono">{permissionState}</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+                <Navigation className="w-4 h-4 text-cyan-500" />
+                {permissionState === 'denied'
+                  ? 'Location blocked'
+                  : permissionState === 'unsupported'
+                  ? 'GPS unavailable'
+                  : liveAccuracyM !== null
+                  ? `GPS ±${liveAccuracyM}m`
+                  : 'GPS Tracker'}
+              </span>
+              {trackingStatus === 'idle' && (
+                <button
+                  type="button"
+                  onClick={handleCheckGps}
+                  disabled={gpsChecking}
+                  className="min-h-[30px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-cyan-600 dark:text-cyan-400 disabled:opacity-50"
+                >
+                  {gpsChecking ? 'Checking...' : permissionState === 'granted' ? 'Refresh GPS' : 'Enable GPS'}
+                </button>
+              )}
+            </div>
 
             <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800">
               {(['running', 'walking'] as const).map((mode) => (

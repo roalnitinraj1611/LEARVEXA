@@ -168,7 +168,7 @@ const MAIN_NAV_ITEMS: Array<{
   { id: 'pdf', label: 'PDF Library', shortLabel: 'Library', group: 'library', icon: BookOpen },
   { id: 'scanner', label: 'Document Scanner', shortLabel: 'Scanner', group: 'library', icon: ScanLine },
   { id: 'job-utility', label: 'Job Utility Center', shortLabel: 'Job Tools', group: 'library', icon: Briefcase },
-  { id: 'health', label: 'Health', shortLabel: 'Health', group: 'wellbeing', icon: HeartPulse },
+  { id: 'health', label: 'Rest & Exercise', shortLabel: 'Exercise', group: 'wellbeing', icon: HeartPulse },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', group: 'wellbeing', icon: Settings },
 ];
 
@@ -200,6 +200,11 @@ export default function App() {
     }
   });
   const [showSplash, setShowSplash] = useState(true);
+  const [resolvedIsDark, setResolvedIsDark] = useState<boolean>(() =>
+    typeof document !== 'undefined'
+      ? document.documentElement.classList.contains('dark')
+      : true
+  );
 
   // Persistent Active Focus Lock Session State (survives reload / app reopen)
   const [activeFocus, setActiveFocus] = useState<ActiveFocusState | null>(() =>
@@ -246,6 +251,13 @@ export default function App() {
       return [];
     }
   });
+  const [snoozeUsedByAlarmId, setSnoozeUsedByAlarmId] = useState<Record<string, number>>({});
+  const [activeNapEndsAtMs, setActiveNapEndsAtMs] = useState<number | null>(null);
+  const [wakeUpCheckPending, setWakeUpCheckPending] = useState<{
+    alarm: AlarmConfiguration;
+    expiresAtMs: number;
+  } | null>(null);
+  const [wakeUpCheckNowMs, setWakeUpCheckNowMs] = useState<number>(() => Date.now());
   const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
   const [biometricLocked, setBiometricLocked] = useState<boolean>(
     () => isNativeCapacitor() && Boolean(db.preferences.biometricLockEnabled)
@@ -491,6 +503,9 @@ export default function App() {
         window.matchMedia?.('(prefers-color-scheme: dark)').matches;
       const isDark = mode === 'system' ? Boolean(prefersDark) : mode !== 'light';
       document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.style.backgroundColor = isDark ? '#06080B' : '#F6F8FB';
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      setResolvedIsDark(isDark);
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
         metaTheme.setAttribute('content', isDark ? '#06080B' : '#F6F8FB');
@@ -832,6 +847,52 @@ export default function App() {
       localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
       if (ringingAlarm) return;
 
+      // 0. Check Power Nap completion timer
+      if (activeNapEndsAtMs !== null && activeNapEndsAtMs <= nowMs) {
+        const nowTime = new Date(nowMs);
+        const napHHMM = `${String(nowTime.getHours()).padStart(2, '0')}:${String(
+          nowTime.getMinutes()
+        ).padStart(2, '0')}`;
+        const napAlarm: AlarmConfiguration = {
+          id: 'nap_timer',
+          label: 'Power Nap Done',
+          time: napHHMM,
+          enabled: true,
+          repeatDays: [],
+          dismissMethod: 'normal',
+          challengesEnabled: false,
+          enableMathChallenge: false,
+          enableMemoryChallenge: false,
+          enableQrChallenge: false,
+          difficulty: 'Easy',
+          soundId: 'dawn_birdsong_chime',
+          vibration: true,
+          vibrationMode: 'pulse',
+          alertMode: 'sound_vibration',
+          volumePercent: 90,
+          gradualVolume: true,
+          snoozeEnabled: false,
+          backupAlarmEnabled: false,
+          backupDelayMinutes: 0,
+          registeredQrPayload: '',
+        };
+        setActiveNapEndsAtMs(null);
+        setRingingAlarm(napAlarm);
+        setActiveSection('alarm');
+        dispatchWakeNotification(napAlarm);
+        return;
+      }
+
+      // 0b. Check Wake-Up Check expiration (re-rings alarm if user fell back asleep)
+      if (wakeUpCheckPending && wakeUpCheckPending.expiresAtMs <= nowMs) {
+        const reRingAlarm = wakeUpCheckPending.alarm;
+        setWakeUpCheckPending(null);
+        setRingingAlarm(reRingAlarm);
+        setActiveSection('alarm');
+        dispatchWakeNotification(reRingAlarm);
+        return;
+      }
+
       // 1. Check due snoozed alarms first
       const dueSnooze = snoozedAlarms.find((s) => s.wakeAtMs <= nowMs);
       if (dueSnooze) {
@@ -878,7 +939,14 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onAlarmVisibility);
     };
-  }, [db.alarms, ringingAlarm, snoozedAlarms]);
+  }, [db.alarms, ringingAlarm, snoozedAlarms, activeNapEndsAtMs, wakeUpCheckPending]);
+
+  useEffect(() => {
+    if (!wakeUpCheckPending) return;
+    setWakeUpCheckNowMs(Date.now());
+    const id = window.setInterval(() => setWakeUpCheckNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [wakeUpCheckPending]);
 
   const handleStartFocusSession = (config: {
     subjectId: string;
@@ -1304,13 +1372,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  const isCurrentlyDark = document.documentElement.classList.contains('dark');
-                  handleSetThemeMode(isCurrentlyDark ? 'light' : 'dark');
+                  handleSetThemeMode(resolvedIsDark ? 'light' : 'dark');
                 }}
-                aria-label="Toggle theme"
+                aria-label={resolvedIsDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                 className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
-                {db.vitalPro.themeMode !== 'light' ? (
+                {resolvedIsDark ? (
                   <>
                     <Sun className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>Light Mode</span>
@@ -1482,16 +1549,15 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              const isCurrentlyDark = document.documentElement.classList.contains('dark');
-              handleSetThemeMode(isCurrentlyDark ? 'light' : 'dark');
+              handleSetThemeMode(resolvedIsDark ? 'light' : 'dark');
             }}
-            aria-label="Toggle theme"
+            aria-label={resolvedIsDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             className="min-h-[40px] min-w-[40px] rounded-xl bg-[#121719] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0"
           >
-            {db.vitalPro.themeMode === 'light' ? (
-              <Moon className="w-4 h-4 text-[#438BFF]" />
-            ) : (
+            {resolvedIsDark ? (
               <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#438BFF]" />
             )}
           </button>
           <NotificationBellControl
@@ -1633,10 +1699,30 @@ export default function App() {
               db={db}
               ringingAlarm={ringingAlarm}
               snoozedAlarms={snoozedAlarms}
+              snoozeUsedByAlarmId={snoozeUsedByAlarmId}
+              activeNapEndsAtMs={activeNapEndsAtMs}
+              onStartPowerNap={(minutes) =>
+                setActiveNapEndsAtMs(Date.now() + minutes * 60_000)
+              }
+              onCancelPowerNap={() => setActiveNapEndsAtMs(null)}
+              onStartFocusAfterAlarm={(minutes, label) => {
+                handleStartFocusSession({
+                  subjectId: db.subjects[0]?.id || '',
+                  studyTarget: `${label} Session`,
+                  mode: 'Strict',
+                  plannedMinutes: minutes,
+                  allowPdfInsideLock: true,
+                });
+                setActiveSection('focus');
+              }}
               onTriggerTestAlarm={(alarm) => setRingingAlarm(alarm)}
               onSnoozeAlarm={(alarm, minutes) => {
                 const wakeAtMs = Date.now() + minutes * 60_000;
                 const today = getTodayDateStr();
+                setSnoozeUsedByAlarmId((prev) => ({
+                  ...prev,
+                  [alarm.id]: (prev[alarm.id] || 0) + 1,
+                }));
                 setSnoozedAlarms((prev) => [
                   ...prev.filter((s) => s.alarmId !== alarm.id),
                   {
@@ -1671,11 +1757,24 @@ export default function App() {
               }}
               onCancelSnooze={(alarmId) => {
                 setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== alarmId));
+                setSnoozeUsedByAlarmId((prev) => {
+                  const next = { ...prev };
+                  delete next[alarmId];
+                  return next;
+                });
               }}
-              onDismissAlarm={(historyEntry: Omit<AlarmHistory, 'id'>) => {
+              onDismissAlarm={(
+                historyEntry: Omit<AlarmHistory, 'id'>,
+                sourceAlarm?: AlarmConfiguration
+              ) => {
                 const today = getTodayDateStr();
+                const isNapTimer =
+                  sourceAlarm?.id === 'nap_timer' ||
+                  historyEntry.alarmId === 'nap_timer';
                 setDb((prev) => {
-                  const target = prev.alarms.find((a) => a.id === historyEntry.alarmId);
+                  const target = isNapTimer
+                    ? undefined
+                    : prev.alarms.find((a) => a.id === historyEntry.alarmId);
                   const shouldAutoDisableOneTime =
                     target &&
                     target.repeatDays.length === 0 &&
@@ -1699,13 +1798,31 @@ export default function App() {
                     ],
                     analyticsRecords: recordDailyDelta(prev, {
                       alarmsCompleted:
-                        historyEntry.outcome === 'completed' ? 1 : 0,
+                        !isNapTimer && historyEntry.outcome === 'completed' ? 1 : 0,
                     }),
                   };
                 });
                 setSnoozedAlarms((prev) =>
                   prev.filter((s) => s.alarmId !== historyEntry.alarmId)
                 );
+                setSnoozeUsedByAlarmId((prev) => {
+                  const next = { ...prev };
+                  delete next[historyEntry.alarmId];
+                  return next;
+                });
+                if (
+                  !isNapTimer &&
+                  historyEntry.outcome === 'completed' &&
+                  sourceAlarm &&
+                  (sourceAlarm.wakeUpCheckMinutes ?? 0) > 0
+                ) {
+                  setWakeUpCheckPending({
+                    alarm: sourceAlarm,
+                    expiresAtMs:
+                      Date.now() +
+                      (sourceAlarm.wakeUpCheckMinutes as number) * 60_000,
+                  });
+                }
                 void stopNativeActiveAlarm();
                 setRingingAlarm(null);
               }}
@@ -1727,6 +1844,11 @@ export default function App() {
               }}
               onDeleteAlarm={(id) => {
                 setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== id));
+                setSnoozeUsedByAlarmId((prev) => {
+                  const next = { ...prev };
+                  delete next[id];
+                  return next;
+                });
                 setDb((prev) => ({
                   ...prev,
                   alarms: prev.alarms.filter((a) => a.id !== id),
@@ -2789,6 +2911,31 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {wakeUpCheckPending && !ringingAlarm && !isStrictFocusActive && (
+        <div className="fixed bottom-20 md:bottom-6 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-[105] rounded-2xl bg-[#121719] border border-[#00D68F]/45 shadow-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#00D68F]">Wake-Up Check</p>
+            <p className="text-xs text-[#929B9B] truncate">
+              {wakeUpCheckPending.alarm.label} ·{' '}
+              <span className="font-mono tabular-nums text-[#F5F7F7]">
+                {Math.max(
+                  0,
+                  Math.ceil((wakeUpCheckPending.expiresAtMs - wakeUpCheckNowMs) / 1000)
+                )}
+                s
+              </span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWakeUpCheckPending(null)}
+            className="shrink-0 min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] transition-colors"
+          >
+            I&apos;m Awake!
+          </button>
         </div>
       )}
 

@@ -984,12 +984,6 @@ export const NoteStudioPanel: React.FC<NoteStudioPanelProps> = ({
                   </div>
                 </div>
               </div>
-
-              {!speechSupported && (
-                <p className="text-[11px] text-[#929B9B] pt-1">
-                  Voice dictation uses built-in browser speech support (Chrome, Edge, Safari). Keyboard typing works everywhere.
-                </p>
-              )}
             </div>
           )}
 

@@ -64,8 +64,8 @@ const TOOL_CARDS: Array<{
   {
     id: 'photo-resize',
     number: '02',
-    title: 'Photo Resize',
-    instruction: 'Crop, rotate, apply editable exam presets, and resize photos to exact pixel dimensions.',
+    title: 'Photo Studio (All-in-One)',
+    instruction: 'Crop, rotate, flip, resize width/height, compress KB, enhance, and add exam Name & Date in one step.',
     accent: 'blue',
     icon: Crop,
   },
@@ -129,7 +129,7 @@ const TOOL_CARDS: Array<{
     id: 'pdf-tools',
     number: '10',
     title: 'PDF Tools',
-    instruction: 'Merge, split, extract, reorder, rotate, compress PDFs, and export pages as PNG or JPG.',
+    instruction: 'Merge, split, extract, delete, reorder, rotate, compress, watermark, number pages & export JPG/PNG.',
     accent: 'blue',
     icon: Scissors,
   },
@@ -191,13 +191,8 @@ export const JobUtilityCenterView: React.FC<JobUtilityCenterViewProps> = ({
             </button>
           )}
           <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            {activeCard ? activeCard.title : 'Government Job Utility Center'}
+            {activeCard ? activeCard.title : 'Job Utility'}
           </h1>
-          <p className="text-sm text-[#929B9B]">
-            {activeCard
-              ? activeCard.instruction
-              : 'Offline-first toolkit for resumes, exam photos, signatures, A4 PDFs, DOCX conversion, and document management.'}
-          </p>
         </div>
 
         {activeTool === 'hub' && (

@@ -1,8 +1,34 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#06080B" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('focus_study_db_v1');
+          var mode = 'dark';
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.vitalPro && parsed.vitalPro.themeMode) {
+              mode = parsed.vitalPro.themeMode;
+            }
+          }
+          var isDark = mode === 'system'
+            ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+            : mode !== 'light';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.style.backgroundColor = isDark ? '#06080B' : '#F6F8FB';
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#06080B' : '#F6F8FB');
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
     <title>LEARVEXA — Your All-in-One Student Solution.</title>
     <meta
       name="description"
@@ -15,7 +41,6 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#06080B" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

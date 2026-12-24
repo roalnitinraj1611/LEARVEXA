@@ -442,28 +442,28 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     number: '06',
     group: 'daily',
     icon: AlarmClock,
-    title: { hi: 'Smart Alarm', en: 'Smart Alarm' },
+    title: { hi: 'Smart Alarm & Sleep', en: 'Smart Alarm & Sleep' },
     subtitle: {
-      hi: 'QR व चैलेंज आधारित मॉर्निंग अलार्म',
-      en: 'QR & wake-up challenge smart alarms',
+      hi: 'मिशन्स, Power Nap, Sleep Cycles और Auto-Focus',
+      en: 'Wake missions, Power Nap, Sleep Cycles & Auto-Focus',
     },
     highlights: {
       hi: [
-        'Screen OFF / Lock-Screen पर अपने-आप Wake-Up व फुल कंट्रोल UI',
-        'समय पर सटीक अलार्म व रीस्टार्ट के बाद ऑटो री-शेड्यूल',
-        'QR कोड / Math / Memory चैलेंज व कस्टम रिंगटोन अपलोड',
-        'Snooze, Missed व Alarm History का पूरा रिकॉर्ड',
+        'Math, Memory, Typing, Shake और QR कोड वेक-अप मिशन्स',
+        'Max Snooze लिमिट और Wake-Up Check ("I’m Awake!" टाइमर)',
+        'Power Nap (15–90m), Sleep Cycles व ऑफ़लाइन Rain/Brown/White/Ocean साउंड',
+        'अलार्म बंद होते ही सीधा Strict Focus सेशन शुरू करने का ऑप्शन',
       ],
       en: [
-        'Auto wake-up & full-screen alarm controls even when screen is OFF',
-        'Exact on-time alarms that stay active even after restarting your phone',
-        'QR / Math / Memory wake challenges & custom ringtone uploads',
-        'Complete Snooze, completed, and missed wake-up history',
+        'Math, Memory, Typing, Shake & QR code wake-up missions',
+        'Max Snooze cap and Wake-Up Check ("I’m Awake!" re-ring guard)',
+        'Power Nap (15–90m), Sleep Cycles & offline Rain/Brown/White/Ocean sounds',
+        'Launch a Strict Focus study session right after dismissing',
       ],
     },
     whatItDoes: {
-      hi: 'सामान्य स्नूज़ आदत तोड़ने के लिए स्मार्ट अलार्म सिस्टम, जिसमें आप अलार्म बंद करने के लिए अपने स्टडी डेस्क के प्रिंटेड QR कोड को स्कैन करना अनिवार्य कर सकते हैं।',
-      en: 'Wake-up alarm system designed to prevent oversleeping by pairing ringtones with a scannable physical study-desk QR code challenge.',
+      hi: 'ओवरस्लीपिंग रोकने के लिए सख्त स्मार्ट अलार्म, पावर नैप, स्लीप साइकल कैलकुलेटर, ऑफ़लाइन स्लीप साउंड्स और उठते ही सीधे फोकस स्टडी शुरू करने वाला सिस्टम।',
+      en: 'Complete wake-up and sleep toolkit combining anti-oversleep missions, snooze limits, wake-up checks, power naps, 90-minute sleep cycles, offline ambient sounds, and instant post-alarm focus launch.',
     },
     howToOpen: {
       hi: 'Daily Study सेक्शन में "Smart Alarm" चुनें।',
@@ -508,8 +508,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Alarm permission. On the Android app, the alarm wakes even when your screen is locked or off.',
     },
     troubleshooting: {
-      hi: 'Android ऐप में Notifications, Exact Alarms, Full-Screen Alarm और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें। Test Lock-Screen Alarm से तुरंत जांचें।',
-      en: 'Enable Notifications, Exact Alarms, Full-Screen Alarm, and Unrestricted battery (plus Display Over Other Apps on MIUI/Oppo/Vivo/Realme). Use Test Lock-Screen Alarm to verify.',
+      hi: 'Android ऐप में Notifications, Exact Alarms, Full-Screen Alarm और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें ताकि स्क्रीन बंद होने पर अलार्म समय पर खुले।',
+      en: 'Enable Notifications, Exact Alarms, Full-Screen Alarm, and Unrestricted battery (plus Display Over Other Apps on MIUI/Oppo/Vivo/Realme) so alarms wake reliably with the screen off.',
     },
   },
   {
@@ -710,13 +710,6 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
         action: {
           hi: 'आगामी या पूर्ण परीक्षा का विवरण सेव करता है।',
           en: 'Adds an upcoming or completed exam entry.',
-        },
-      },
-      {
-        name: { hi: 'Clear Sample Baseline', en: 'Clear Sample Baseline' },
-        action: {
-          hi: 'Settings से शुरुआती सैंपल डेटा हटाकर केवल रियल डेटा रखता है।',
-          en: 'Removes starter sample points inside Settings anytime.',
         },
       },
     ],
@@ -961,26 +954,26 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     icon: Briefcase,
     title: { hi: 'Job Utility Center', en: 'Job Utility Center' },
     subtitle: {
-      hi: 'सरकारी फॉर्म फोटो, सिग्नेचर व रिज्यूमे टूल्स',
-      en: 'Govt exam photo, resume & document suite',
+      hi: 'All-in-One Photo Studio, PDF Tools व रिज्यूमे सुइट',
+      en: 'All-in-One Photo Studio, PDF Tools & Resume Suite',
     },
     highlights: {
       hi: [
-        'SSC/UPSC/Railway साइज़ प्रीसेट में फोटो व सिग्नेचर KB कम्प्रेशन',
-        'A4 PDF Resume Builder (मल्टी-टेम्पलेट)',
-        'DOCX से PDF व 2-on-1 A4 शीट टूल',
-        'प्री-सबमिशन फॉर्म वेरिफिकेशन चेकलिस्ट',
+        'Photo Studio: लाइव क्रॉप, रोटेट/फ्लिप, Width×Height, KB कम्प्रेशन, Name/Date स्ट्रिप व JPG/PNG',
+        'PDF Tools: Merge (+auto-compress), Split, Extract, Delete, Reorder, Rotate, Watermark & Page No.',
+        'Signature Resize, 2-on-1 A4 शीट, DOCX से PDF व Image to PDF',
+        'A4 Resume Builder, Job Docs Vault व फॉर्म चेकलिस्ट',
       ],
       en: [
-        'Photo & signature KB compressor with govt exam presets',
-        'Multi-template A4 PDF Resume Builder',
-        'DOCX-to-PDF conversion & 2-on-1 A4 sheet layout',
-        'Manual pre-submission application checklist',
+        'Photo Studio: Live crop, rotate/flip, W×H px, target KB, Name & Date strip, JPG/PNG',
+        'PDF Tools: Merge (+auto-compress), Split, Extract, Delete, Reorder, Rotate, Watermark & Page No.',
+        'Signature Resize, 2-on-1 A4 sheet, DOCX-to-PDF & Image-to-PDF',
+        'A4 Resume Builder, Job Docs Vault & pre-submission checklist',
       ],
     },
     whatItDoes: {
-      hi: 'सरकारी नौकरी और प्रतियोगी परीक्षाओं के फॉर्म भरने से पहले फोटो/सिग्नेचर का सटीक आकार (KB/Dimension), रिज्यूमे और डॉक्यूमेंट्स 100% ऑफ़लाइन तैयार करने वाला टूलकिट।',
-      en: 'Offline toolkit for preparing exam application photos, signatures, resumes, PDFs, and pre-submission checklists without uploading personal documents anywhere.',
+      hi: 'सरकारी परीक्षा फॉर्म के लिए फोटो/सिग्नेचर तैयार करने, PDF एडिट/मर्ज करने और रिज्यूमे बनाने वाला 100% ऑफ़लाइन टूलकिट — कोई भी फ़ाइल बाहर अपलोड नहीं होती।',
+      en: '100% offline toolkit for exam photos, signatures, full PDF editing/merging, resumes, and application checklists — zero uploads.',
     },
     howToOpen: {
       hi: 'Library & Tools सेक्शन में "Job Utility Center" चुनें।',
@@ -1032,32 +1025,32 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     number: '14',
     group: 'wellbeing',
     icon: HeartPulse,
-    title: { hi: 'Health & Wellness', en: 'Health & Wellness' },
+    title: { hi: 'Rest & Exercise', en: 'Rest & Exercise' },
     subtitle: {
-      hi: 'फिटनेस, नींद, पानी, योग और आँखों की देखभाल',
-      en: 'Activity, GPS run, hydration, sleep & yoga',
+      hi: 'थकान, आँखों का आराम, योग व GPS Run/Walk',
+      en: 'Fatigue recovery, eye care, yoga & GPS run/walk',
     },
     highlights: {
       hi: [
-        'असली डिवाइस GPS पर आधारित Running & Walking ट्रैकर',
-        'Hydration, Sleep, Yoga, Breathing & Nutrition लॉग्स',
-        'लंबे स्टडी सेशन के लिए Posture & Eye-Rest रिमाइंडर',
-        'Health डेटा को अलग से बैकअप / CSV में एक्सपोर्ट करने की सुविधा',
+        'असली डिवाइस GPS के साथ Run & Walk ट्रैकर (Enable GPS + auto-fallback)',
+        'Exercise & Yoga स्ट्रेच और 1–10 min Breathing रीसेट',
+        '20-20-20 Eye & Posture ब्रेक और Rest & Fatigue लॉग',
+        'सिंपल Sleep व Water ट्रैकर — बिना किसी एक्स्ट्रा शोर के',
       ],
       en: [
-        'Real device GPS Running & Walking tracker (no fake routes)',
-        'Hydration, Sleep, Yoga, Breathing & Nutrition logs',
-        'Posture & 20-20-20 eye-rest support during long study hours',
-        'Independent Backup & CSV health data export',
+        'Run & Walk tracker with live device GPS (Enable GPS + balanced fallback)',
+        'Exercise & Yoga stretches plus 1–10 min Breathing resets',
+        '20-20-20 Eye & Posture breaks and Rest & Fatigue check-in',
+        'Clean Sleep & Water tracking — distraction-free for students',
       ],
     },
     whatItDoes: {
-      hi: 'पढ़ाई के साथ-साथ शारीरिक और मानसिक सेहत को संतुलित रखने के लिए एक ही जगह पानी, नींद, योग, श्वास अभ्यास, पोस्टर रिमाइंडर और वास्तविक GPS रनिंग ट्रैकिंग।',
-      en: 'Integrated student wellness suite tracking hydration, sleep, yoga, breathing, nutrition, posture care, and real outdoor GPS runs.',
+      hi: 'स्टूडेंट्स के लिए ज़रूरी 8 सिंपल टूल्स: Overview, Run & Walk GPS, Exercise & Yoga, Breathing, Eye & Posture, Rest & Fatigue, Sleep और Water।',
+      en: 'Streamlined to the 8 student essentials: Overview, Run & Walk GPS, Exercise & Yoga, Breathing, Eye & Posture, Rest & Fatigue, Sleep, and Water.',
     },
     howToOpen: {
-      hi: 'Wellness & App सेक्शन में "Health" चुनें।',
-      en: 'Open "Health" under Wellness & App in the navigation menu.',
+      hi: 'नेविगेशन मेन्यू में "Rest & Exercise" खोलें।',
+      en: 'Open "Rest & Exercise" from the navigation menu.',
     },
     steps: {
       hi: [
@@ -1163,8 +1156,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       },
     ],
     dataManagement: {
-      hi: 'बैकअप रिस्टोर, केवल सैंपल डेटा हटाने, केवल Health डेटा हटाने और पूर्ण रीसेट के अलग-अलग सुरक्षित विकल्प उपलब्ध हैं।',
-      en: 'Includes separate safe controls for backup restore, clearing sample data, clearing Health only, or full reset.',
+      hi: 'बैकअप रिस्टोर, केवल Health डेटा हटाने और पूर्ण रीसेट के अलग-अलग सुरक्षित विकल्प उपलब्ध हैं।',
+      en: 'Includes separate safe controls for backup restore, clearing Health data only, or full reset.',
     },
     permissions: {
       hi: 'LEARVEXA किसी भी परमिशन को मांगने से पहले उसका कारण स्पष्ट बताता है।',

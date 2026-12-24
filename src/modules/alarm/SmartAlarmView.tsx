@@ -15,6 +15,8 @@ import {
   Clock,
   Download,
   Info,
+  Keyboard,
+  Moon,
   Music,
   Play,
   Plus,
@@ -23,6 +25,7 @@ import {
   ShieldCheck,
   Smartphone,
   Square,
+  Target,
   Trash2,
   Upload,
   Vibrate,
@@ -51,20 +54,22 @@ import {
 } from '../../core/alarmAudioEngine';
 import {
   ALARM_LABEL_PRESETS,
+  TYPING_MISSION_PHRASES,
   formatRepeatSchedule,
   generateSecureQrToken,
   getNextAlarmOccurrence,
+  hasAnyAlarmMission,
   maskQrTokenForDisplay,
   resolveAlarmDismissMethod,
   verifyScannedQrPayload,
 } from '../../core/alarmUtils';
+import { SleepNapPanel } from './SleepNapPanel';
 import {
   checkNativeNotificationPermission,
   isNativeCapacitor,
   openFullScreenIntentSettings,
   requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
-  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
 import {
   deleteCustomRingtoneBlob,
@@ -83,10 +88,15 @@ interface SmartAlarmViewProps {
   db: AppDatabaseState;
   ringingAlarm: AlarmConfiguration | null;
   snoozedAlarms?: SnoozedAlarmItem[];
+  snoozeUsedByAlarmId?: Record<string, number>;
+  activeNapEndsAtMs?: number | null;
+  onStartPowerNap?: (minutes: number) => void;
+  onCancelPowerNap?: () => void;
+  onStartFocusAfterAlarm?: (minutes: number, label: string) => void;
   onTriggerTestAlarm: (alarm: AlarmConfiguration) => void;
   onSnoozeAlarm: (alarm: AlarmConfiguration, minutes: SnoozeMinutesOption) => void;
   onCancelSnooze?: (alarmId: string) => void;
-  onDismissAlarm: (historyEntry: Omit<AlarmHistory, 'id'>) => void;
+  onDismissAlarm: (historyEntry: Omit<AlarmHistory, 'id'>, sourceAlarm?: AlarmConfiguration) => void;
   onSaveAlarm: (alarm: AlarmConfiguration) => void;
   onDeleteAlarm: (alarmId: string) => void;
   onNavigate?: (section: NavSection) => void;
@@ -158,6 +168,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   db,
   ringingAlarm,
   snoozedAlarms = [],
+  snoozeUsedByAlarmId = {},
+  activeNapEndsAtMs = null,
+  onStartPowerNap,
+  onCancelPowerNap,
+  onStartFocusAfterAlarm,
   onTriggerTestAlarm,
   onSnoozeAlarm,
   onCancelSnooze,
@@ -165,11 +180,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   onSaveAlarm,
   onDeleteAlarm,
 }) => {
+  const [alarmViewTab, setAlarmViewTab] = useState<'alarms' | 'sleep'>('alarms');
   const [editingAlarm, setEditingAlarm] = useState<AlarmConfiguration | null>(null);
   const [ringtoneCategory, setRingtoneCategory] = useState<'all' | AlarmRingtoneCategory>('all');
   const [previewingSoundId, setPreviewingSoundId] = useState<AlarmSoundId | null>(null);
   const [customUploadStatus, setCustomUploadStatus] = useState('');
-  const [hardwareTestFeedback, setHardwareTestFeedback] = useState('');
   const [editorError, setEditorError] = useState('');
   const [dismissSuccessBanner, setDismissSuccessBanner] = useState('');
   const [notifPermission, setNotifPermission] = useState<string>(() => {
@@ -230,7 +245,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   }, []);
 
   // Active Ringing Flow State
-  const [flowStep, setFlowStep] = useState<'ringing' | 'math' | 'memory' | 'qr'>('ringing');
+  const [flowStep, setFlowStep] = useState<'ringing' | 'math' | 'memory' | 'typing' | 'shake' | 'qr'>('ringing');
   const [triggeredAtIso, setTriggeredAtIso] = useState('');
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [mathQuestions, setMathQuestions] = useState<MathQuestion[]>([]);
@@ -243,6 +258,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const [memoryVisible, setMemoryVisible] = useState(true);
   const [memoryInput, setMemoryInput] = useState('');
   const [memoryError, setMemoryError] = useState('');
+
+  const [typingPhrase, setTypingPhrase] = useState('');
+  const [typingInput, setTypingInput] = useState('');
+  const [typingError, setTypingError] = useState('');
+
+  const [shakeCount, setShakeCount] = useState(0);
+  const lastShakeAtRef = useRef(0);
+  const [lastDismissedFocusOffer, setLastDismissedFocusOffer] = useState<{ label: string; minutes: number } | null>(null);
 
   const [qrStatusTone, setQrStatusTone] = useState<'neutral' | 'error' | 'success'>('neutral');
   const [qrStatusMsg, setQrStatusMsg] = useState('');
@@ -318,7 +341,15 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       const isQrOnlyDismiss =
         resolveAlarmDismissMethod(ringingAlarm) === 'qr' &&
         !ringingAlarm.enableMathChallenge &&
-        !ringingAlarm.enableMemoryChallenge;
+        !ringingAlarm.enableMemoryChallenge &&
+        !ringingAlarm.enableTypingChallenge &&
+        !ringingAlarm.enableShakeChallenge;
+
+      const phrasePool = TYPING_MISSION_PHRASES[ringingAlarm.difficulty] || TYPING_MISSION_PHRASES.Medium;
+      setTypingPhrase(phrasePool[Math.floor(Math.random() * phrasePool.length)]);
+      setTypingInput('');
+      setTypingError('');
+      setShakeCount(0);
 
       setTriggeredAtIso(new Date().toISOString());
       setFlowStep(isQrOnlyDismiss ? 'qr' : 'ringing');
@@ -330,7 +361,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       setMemoryError('');
       setQrStatusMsg(
         isQrOnlyDismiss
-          ? 'Alarm is ringing! Scan your registered QR code to silence and dismiss.'
+          ? 'Scan your registered QR code to silence and dismiss.'
           : ''
       );
       setQrStatusTone('neutral');
@@ -436,15 +467,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   };
 
   const handleTestVibrationOnly = (mode: AlarmVibrationMode) => {
-    const ok = alarmAudioEngine.testVibration(mode, 2400);
-    const label = VIBRATION_PATTERN_SPECS[mode].label;
-    setHardwareTestFeedback(
-      ok
-        ? `${label} pattern triggered on device.`
-        : supportsVibration
-        ? `${label} dispatched (if you feel nothing, turn ON vibration in Android Sound/DND settings).`
-        : `${label} selected, but this desktop browser does not expose hardware vibration.`
-    );
+    alarmAudioEngine.testVibration(mode, 2400);
   };
 
   const handleUploadCustomRingtone = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -529,7 +552,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setEditorError('');
     setQrSetupStatus({
       tone: 'success',
-      message: 'Generated QR linked to this alarm. Download/print it and test with Retest QR.',
+      message: 'Generated QR linked to this alarm. Download/print it and verify with Retest QR.',
     });
   };
 
@@ -711,52 +734,142 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   // ============================================================================
   const finishAlarmFlow = (outcome: AlarmHistory['outcome']) => {
     if (!ringingAlarm) return;
-    const isQrAlarm = resolveAlarmDismissMethod(ringingAlarm) === 'qr';
+    const active = ringingAlarm;
+    const isQrAlarm = resolveAlarmDismissMethod(active) === 'qr';
     alarmAudioEngine.stopAll();
     stopRingCamera();
     if (outcome === 'completed') {
+      const checkMin = active.wakeUpCheckMinutes ?? 0;
       setDismissSuccessBanner(
-        isQrAlarm
-          ? `"${ringingAlarm.label}" dismissed — QR verified and logged in History.`
-          : `"${ringingAlarm.label}" dismissed and logged in History.`
+        checkMin > 0
+          ? `"${active.label}" dismissed — Wake-Up Check in ${checkMin}m.`
+          : `"${active.label}" dismissed.`
       );
+      if (active.focusOnDismissMinutes && active.focusOnDismissMinutes > 0) {
+        setLastDismissedFocusOffer({
+          label: active.label,
+          minutes: active.focusOnDismissMinutes,
+        });
+      }
     } else if (outcome === 'emergency_dismissed') {
-      setDismissSuccessBanner(`"${ringingAlarm.label}" stopped via Emergency Recovery.`);
+      setDismissSuccessBanner(`"${active.label}" stopped.`);
     }
-    onDismissAlarm({
-      alarmId: ringingAlarm.id,
-      alarmLabel: ringingAlarm.label,
-      triggeredAt: triggeredAtIso || new Date().toISOString(),
-      dismissedAt: new Date().toISOString(),
-      triggeredDate: getTodayDateStr(),
-      mathScore: ringingAlarm.enableMathChallenge ? '3/3' : 'None',
-      memoryLevelReached: ringingAlarm.enableMemoryChallenge ? memoryRound : 0,
-      qrVerified: isQrAlarm && outcome === 'completed',
-      outcome,
-    });
+    onDismissAlarm(
+      {
+        alarmId: active.id,
+        alarmLabel: active.label,
+        triggeredAt: triggeredAtIso || new Date().toISOString(),
+        dismissedAt: new Date().toISOString(),
+        triggeredDate: getTodayDateStr(),
+        mathScore: active.enableMathChallenge ? '3/3' : 'None',
+        memoryLevelReached: active.enableMemoryChallenge ? memoryRound : 0,
+        qrVerified: isQrAlarm && outcome === 'completed',
+        outcome,
+      },
+      active
+    );
+  };
+
+  const advanceAfterStep = (completed: 'start' | 'math' | 'memory' | 'typing' | 'shake') => {
+    if (!ringingAlarm) return;
+    const isQrAlarm = resolveAlarmDismissMethod(ringingAlarm) === 'qr';
+    const order: Array<'math' | 'memory' | 'typing' | 'shake' | 'qr'> = [];
+    if (ringingAlarm.challengesEnabled) {
+      if (ringingAlarm.enableMathChallenge) order.push('math');
+      if (ringingAlarm.enableMemoryChallenge) order.push('memory');
+      if (ringingAlarm.enableTypingChallenge) order.push('typing');
+      if (ringingAlarm.enableShakeChallenge) order.push('shake');
+    }
+    if (isQrAlarm) order.push('qr');
+
+    const startIdx = completed === 'start' ? 0 : order.indexOf(completed) + 1;
+    const nextStep = order[startIdx];
+    if (!nextStep) {
+      finishAlarmFlow('completed');
+      return;
+    }
+    if (nextStep === 'memory') {
+      startMemoryRound(1, ringingAlarm.difficulty);
+    }
+    if (nextStep === 'typing') {
+      const pool = TYPING_MISSION_PHRASES[ringingAlarm.difficulty] || TYPING_MISSION_PHRASES.Medium;
+      setTypingPhrase((prev) => prev || pool[Math.floor(Math.random() * pool.length)]);
+      setTypingInput('');
+      setTypingError('');
+    }
+    if (nextStep === 'shake') {
+      setShakeCount(0);
+    }
+    if (nextStep === 'qr') {
+      setQrStatusTone('neutral');
+      setQrStatusMsg('Scan your registered QR code to silence the alarm.');
+      startQrCamera();
+    }
+    setFlowStep(nextStep);
   };
 
   const advanceFromStop = () => {
-    if (!ringingAlarm) return;
-    const isQrAlarm = resolveAlarmDismissMethod(ringingAlarm) === 'qr';
+    advanceAfterStep('start');
+  };
 
-    if (ringingAlarm.challengesEnabled && ringingAlarm.enableMathChallenge) {
-      setFlowStep('math');
-      return;
+  // Real phone accelerometer shake listener during Shake Mission
+  useEffect(() => {
+    if (!ringingAlarm || flowStep !== 'shake') return;
+    const target = ringingAlarm.shakeTargetCount ?? 20;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity || e.acceleration;
+      if (!acc) return;
+      const mag = Math.sqrt(
+        (acc.x ?? 0) ** 2 + (acc.y ?? 0) ** 2 + (acc.z ?? 0) ** 2
+      );
+      if (mag > 19) {
+        const nowTs = Date.now();
+        if (nowTs - lastShakeAtRef.current > 240) {
+          lastShakeAtRef.current = nowTs;
+          setShakeCount((prev) => {
+            const next = prev + 1;
+            if (typeof navigator !== 'undefined' && navigator.vibrate) {
+              try {
+                navigator.vibrate(40);
+              } catch {
+                // ignore
+              }
+            }
+            if (next >= target) {
+              window.setTimeout(() => advanceAfterStep('shake'), 120);
+            }
+            return Math.min(next, target);
+          });
+        }
+      }
+    };
+    window.addEventListener('devicemotion', onMotion);
+    return () => window.removeEventListener('devicemotion', onMotion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ringingAlarm, flowStep]);
+
+  const handleManualShakeTap = () => {
+    if (!ringingAlarm) return;
+    const target = ringingAlarm.shakeTargetCount ?? 20;
+    setShakeCount((prev) => {
+      const next = prev + 1;
+      if (next >= target) {
+        window.setTimeout(() => advanceAfterStep('shake'), 100);
+      }
+      return Math.min(next, target);
+    });
+  };
+
+  const handleSubmitTyping = (e: React.FormEvent) => {
+    e.preventDefault();
+    const expected = typingPhrase.trim().toLowerCase().replace(/\s+/g, ' ');
+    const actual = typingInput.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (actual === expected && expected.length > 0) {
+      setTypingError('');
+      advanceAfterStep('typing');
+    } else {
+      setTypingError('Type the exact phrase shown above.');
     }
-    if (ringingAlarm.challengesEnabled && ringingAlarm.enableMemoryChallenge) {
-      startMemoryRound(1, ringingAlarm.difficulty);
-      setFlowStep('memory');
-      return;
-    }
-    if (isQrAlarm) {
-      setFlowStep('qr');
-      setQrStatusTone('neutral');
-      setQrStatusMsg('Scan the QR code registered for this alarm. Sound & vibration stay ON.');
-      startQrCamera();
-      return;
-    }
-    finishAlarmFlow('completed');
   };
 
   const startMemoryRound = (round: number, difficulty: ChallengeDifficulty) => {
@@ -773,49 +886,34 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     e.preventDefault();
     if (!ringingAlarm) return;
     const current = mathQuestions[mathIdx];
-    const isQrAlarm = resolveAlarmDismissMethod(ringingAlarm) === 'qr';
 
     if (Number(mathInput.trim()) === current.answer) {
       setMathError('');
       setMathInput('');
       if (mathIdx + 1 < mathQuestions.length) {
         setMathIdx(mathIdx + 1);
-      } else if (ringingAlarm.enableMemoryChallenge) {
-        startMemoryRound(1, ringingAlarm.difficulty);
-        setFlowStep('memory');
-      } else if (isQrAlarm) {
-        setFlowStep('qr');
-        setQrStatusTone('neutral');
-        setQrStatusMsg('Now scan your registered QR code to silence the alarm.');
-        startQrCamera();
       } else {
-        finishAlarmFlow('completed');
+        advanceAfterStep('math');
       }
     } else {
-      setMathError('Incorrect answer. Check the arithmetic and try again.');
+      setMathError('Incorrect answer. Try again.');
     }
   };
 
   const handleSubmitMemory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ringingAlarm) return;
-    const isQrAlarm = resolveAlarmDismissMethod(ringingAlarm) === 'qr';
 
     if (memoryInput.trim() === memorySeq) {
       setMemoryError('');
       if (memoryRound < 2) {
         setMemoryRound(2);
         startMemoryRound(2, ringingAlarm.difficulty);
-      } else if (isQrAlarm) {
-        setFlowStep('qr');
-        setQrStatusTone('neutral');
-        setQrStatusMsg('Now scan your registered QR code to silence the alarm.');
-        startQrCamera();
       } else {
-        finishAlarmFlow('completed');
+        advanceAfterStep('memory');
       }
     } else {
-      setMemoryError('Sequence mismatch. Watch carefully and reproduce the digits.');
+      setMemoryError('Sequence mismatch. Watch carefully and try again.');
       startMemoryRound(memoryRound, ringingAlarm.difficulty);
     }
   };
@@ -1002,7 +1100,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       label: editingAlarm.label.trim() || 'Smart Alarm',
       enableQrChallenge: isQr,
       challengesEnabled:
-        isQr || editingAlarm.enableMathChallenge || editingAlarm.enableMemoryChallenge,
+        isQr ||
+        editingAlarm.enableMathChallenge ||
+        editingAlarm.enableMemoryChallenge ||
+        Boolean(editingAlarm.enableTypingChallenge) ||
+        Boolean(editingAlarm.enableShakeChallenge),
       vibration:
         editingAlarm.alertMode === 'vibration_only' ? true : editingAlarm.vibration,
     };
@@ -1044,28 +1146,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     } catch {
       setCameraPermissionState('denied');
     }
-  };
-
-  const handleRunHardwareSelfTest = async () => {
-    const mode: AlarmVibrationMode = 'strong';
-    const vibrated = alarmAudioEngine.testVibration(mode, 2200);
-    await alarmAudioEngine.preview({
-      soundId: 'urgent_beacon',
-      volumePercent: 95,
-      highVolumeBoost: true,
-      vibration: true,
-      vibrationMode: mode,
-      alertMode: 'sound_vibration',
-    });
-    setHardwareTestFeedback(
-      `Loud ringtone played at 95% with boost. Strong Vibration ${
-        vibrated
-          ? 'triggered on device.'
-          : supportsVibration
-          ? 'dispatched (verify Android vibration/DND settings).'
-          : 'not supported in this desktop browser.'
-      }`
-    );
   };
 
   const visibleHistory = db.preferences.showSampleBaseline
@@ -1218,36 +1298,51 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   onClick={advanceFromStop}
                   className="alarm-cta-pulse w-full min-h-[56px] rounded-2xl bg-[#00D68F] text-[#050607] text-base font-bold hover:bg-[#00C07F] active:scale-[0.985] transition-all inline-flex items-center justify-center gap-2.5 px-4"
                 >
-                  {isQrRequired && !ringingAlarm.enableMathChallenge && !ringingAlarm.enableMemoryChallenge && (
+                  {isQrRequired && !ringingAlarm.enableMathChallenge && !ringingAlarm.enableMemoryChallenge && !ringingAlarm.enableTypingChallenge && !ringingAlarm.enableShakeChallenge && (
                     <QrCode className="w-5 h-5" />
                   )}
-                  {isQrRequired
-                    ? ringingAlarm.enableMathChallenge || ringingAlarm.enableMemoryChallenge
-                      ? 'START CHALLENGE & QR SCAN'
-                      : 'SCAN QR TO DISMISS'
-                    : ringingAlarm.challengesEnabled
-                    ? 'STOP & START DISMISS CHALLENGE'
+                  {hasAnyAlarmMission(ringingAlarm)
+                    ? 'START WAKE-UP MISSION'
                     : 'DISMISS ALARM'}
                 </button>
 
-                {snoozeAllowed && (
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {SNOOZE_OPTIONS.map((mins) => (
-                      <button
-                        key={mins}
-                        type="button"
-                        onClick={() => onSnoozeAlarm(ringingAlarm, mins)}
-                        className={`min-h-[48px] rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
-                          mins === snoozeDuration
-                            ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
-                            : 'bg-[#0D1012] border-white/[0.1] text-[#F5F7F7]'
-                        }`}
-                      >
-                        SNOOZE {mins}m
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {snoozeAllowed && (() => {
+                  const maxCap = ringingAlarm.maxSnoozeCount ?? 0;
+                  const used = snoozeUsedByAlarmId[ringingAlarm.id] ?? 0;
+                  const exhausted = maxCap > 0 && used >= maxCap;
+                  if (exhausted) {
+                    return (
+                      <p className="text-xs font-semibold text-amber-400">
+                        Snooze limit reached ({used}/{maxCap})
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {SNOOZE_OPTIONS.map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => onSnoozeAlarm(ringingAlarm, mins)}
+                            className={`min-h-[48px] rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
+                              mins === snoozeDuration
+                                ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                                : 'bg-[#0D1012] border-white/[0.1] text-[#F5F7F7]'
+                            }`}
+                          >
+                            SNOOZE {mins}m
+                          </button>
+                        ))}
+                      </div>
+                      {maxCap > 0 && (
+                        <p className="text-[11px] text-[#929B9B]">
+                          Snoozes left: {maxCap - used}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1335,6 +1430,77 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               )}
             </form>
           )}
+
+          {flowStep === 'typing' && (
+            <form
+              key="step-typing"
+              onSubmit={handleSubmitTyping}
+              className="alarm-card-enter rounded-2xl bg-[#121719] border border-white/[0.08] p-6 sm:p-8 space-y-5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between text-xs text-[#929B9B]">
+                <span className="inline-flex items-center gap-1.5 text-[#00D68F] font-medium">
+                  <Keyboard className="w-4 h-4" />
+                  Typing Mission
+                </span>
+                <span>{ringingAlarm.difficulty}</span>
+              </div>
+              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-4 text-center text-base sm:text-lg font-semibold text-[#F5F7F7] select-none">
+                {typingPhrase}
+              </div>
+              <input
+                type="text"
+                autoFocus
+                onPaste={(e) => e.preventDefault()}
+                value={typingInput}
+                onChange={(e) => setTypingInput(e.target.value)}
+                placeholder="Type the exact phrase..."
+                className="w-full min-h-[48px] rounded-xl bg-[#0D1012] border border-white/[0.1] px-4 text-center text-sm font-medium text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
+              />
+              {typingError && <p className="text-xs text-red-400 text-center">{typingError}</p>}
+              <button
+                type="submit"
+                className="w-full min-h-[48px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold"
+              >
+                Confirm Phrase
+              </button>
+            </form>
+          )}
+
+          {flowStep === 'shake' && (() => {
+            const target = ringingAlarm.shakeTargetCount ?? 20;
+            const pct = Math.min(100, Math.round((shakeCount / target) * 100));
+            return (
+              <div
+                key="step-shake"
+                className="alarm-card-enter rounded-2xl bg-[#121719] border border-white/[0.08] p-6 sm:p-8 text-center space-y-5 shadow-2xl"
+              >
+                <div className="flex items-center justify-between text-xs text-[#929B9B]">
+                  <span className="inline-flex items-center gap-1.5 text-[#00D68F] font-medium">
+                    <Smartphone className="w-4 h-4" />
+                    Shake Mission
+                  </span>
+                  <span className="font-mono tabular-nums">{pct}%</span>
+                </div>
+                <div className="text-5xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+                  {shakeCount} <span className="text-2xl text-[#929B9B]">/ {target}</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-[#0D1012] overflow-hidden">
+                  <div
+                    className="h-full bg-[#00D68F] transition-all duration-150"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-[#929B9B]">Shake your phone vigorously</p>
+                <button
+                  type="button"
+                  onClick={handleManualShakeTap}
+                  className="w-full min-h-[48px] rounded-xl bg-[#0D1012] border border-[#00D68F]/40 text-sm font-semibold text-[#00D68F] active:scale-95 transition-transform"
+                >
+                  Tap to Count Shake
+                </button>
+              </div>
+            );
+          })()}
 
           {flowStep === 'qr' && (
             <div
@@ -1488,104 +1654,159 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   // ============================================================================
   return (
     <div className="space-y-6 pb-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">Smart Alarm Pro</h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Loud ringtones, Strong/Continuous/Pulse vibration, Snooze, and QR Scan to Dismiss.
-          </p>
+      {/* Header + Clean Alarm / Sleep Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold text-[#F5F7F7]">Smart Alarm</h1>
+          <div className="inline-flex p-1 rounded-xl bg-[#121719] border border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setAlarmViewTab('alarms')}
+              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                alarmViewTab === 'alarms'
+                  ? 'bg-[#00D68F] text-[#050607]'
+                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              Alarms
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlarmViewTab('sleep')}
+              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                alarmViewTab === 'sleep'
+                  ? 'bg-[#00D68F] text-[#050607]'
+                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" />
+              Sleep
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={handleNewAlarm}
-          className="h-10 px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto shrink-0"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>New Smart Alarm</span>
-        </button>
+
+        {alarmViewTab === 'alarms' && (
+          <button
+            type="button"
+            onClick={handleNewAlarm}
+            className="h-10 px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>New Alarm</span>
+          </button>
+        )}
       </div>
 
       {dismissSuccessBanner && (
-        <div className="rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/35 px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#00D68F]">
+        <div className="rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#00D68F]">
           <span className="inline-flex items-center gap-2 font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {dismissSuccessBanner}
           </span>
+          <div className="flex items-center gap-2">
+            {lastDismissedFocusOffer && onStartFocusAfterAlarm && (
+              <button
+                type="button"
+                onClick={() => {
+                  const offer = lastDismissedFocusOffer;
+                  setLastDismissedFocusOffer(null);
+                  setDismissSuccessBanner('');
+                  onStartFocusAfterAlarm(offer.minutes, offer.label);
+                }}
+                className="min-h-[32px] px-3 rounded-lg bg-[#00D68F] text-[#050607] font-semibold inline-flex items-center gap-1"
+              >
+                <Target className="w-3.5 h-3.5" />
+                Start {lastDismissedFocusOffer.minutes}m Focus
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDismissSuccessBanner('');
+                setLastDismissedFocusOffer(null);
+              }}
+              className="text-[#929B9B] hover:text-[#F5F7F7] font-medium"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {alarmViewTab === 'sleep' && (
+        <SleepNapPanel
+          activeNapEndsAtMs={activeNapEndsAtMs}
+          onStartPowerNap={(mins) => {
+            if (onStartPowerNap) onStartPowerNap(mins);
+          }}
+          onCancelPowerNap={() => {
+            if (onCancelPowerNap) onCancelPowerNap();
+          }}
+          onQuickCreateAlarm={(timeHHMM, label) => {
+            const newAlarm: AlarmConfiguration = {
+              id: `alm_sleep_${Date.now()}`,
+              label,
+              time: timeHHMM,
+              enabled: true,
+              repeatDays: [],
+              dismissMethod: 'normal',
+              challengesEnabled: false,
+              enableMathChallenge: false,
+              enableMemoryChallenge: false,
+              enableTypingChallenge: false,
+              enableShakeChallenge: false,
+              enableQrChallenge: false,
+              difficulty: 'Medium',
+              soundId: 'dawn_birdsong_chime',
+              vibration: true,
+              vibrationMode: 'strong',
+              alertMode: 'sound_vibration',
+              volumePercent: 90,
+              highVolumeBoost: true,
+              gradualVolume: true,
+              snoozeEnabled: true,
+              snoozeMinutes: 5,
+              maxSnoozeCount: 2,
+              wakeUpCheckMinutes: 0,
+              focusOnDismissMinutes: 0,
+              ringUntilAction: true,
+              backupAlarmEnabled: true,
+              backupDelayMinutes: 5,
+              registeredQrPayload: '',
+              qrSetupCompleted: false,
+            };
+            onSaveAlarm(newAlarm);
+            setDismissSuccessBanner(`Alarm set for ${timeHHMM} (${label})`);
+            setAlarmViewTab('alarms');
+          }}
+        />
+      )}
+
+      {alarmViewTab === 'alarms' && (
+        <>
+
+      {/* Compact permission banner — shown only when an action is needed */}
+      {(notifPermission !== 'granted' && notifPermission !== 'unsupported') && (
+        <div className="rounded-xl bg-[#121719] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-3 text-xs">
+          <span className="inline-flex items-center gap-2 text-[#F5F7F7] font-medium">
+            <Bell className="w-4 h-4 text-[#00D68F] shrink-0" />
+            Allow notifications for alarms
+          </span>
           <button
             type="button"
-            onClick={() => setDismissSuccessBanner('')}
-            className="text-[#929B9B] hover:text-[#F5F7F7] font-medium"
+            onClick={handleRequestNotifications}
+            className="min-h-[34px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] font-semibold shrink-0"
           >
-            Dismiss
+            Allow
           </button>
         </div>
       )}
 
-      {isNativeCapacitor() && (
-        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-[#F5F7F7] inline-flex items-center gap-1.5">
-              <Smartphone className="w-4 h-4 text-[#00D68F]" />
-              Screen-Off Lock-Screen Alarm Engine
-            </div>
-            <p className="text-[11px] text-[#929B9B] mt-0.5 leading-relaxed">
-              Wakes your screen automatically when locked and shows Snooze &amp; Challenge controls right on the lock screen.
-            </p>
-            {hardwareTestFeedback && (
-              <p className="text-[11px] font-medium text-[#00D68F] mt-1">
-                {hardwareTestFeedback}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await scheduleTestAlarmNotification(5);
-                setHardwareTestFeedback(
-                  ok
-                    ? 'Test alarm set for 5s — lock your phone screen right now!'
-                    : 'Allow Notifications & Exact Alarms first.'
-                );
-              }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
-            >
-              Test Screen-Off (5s)
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                await openFullScreenIntentSettings();
-                setHardwareTestFeedback('Turn ON Full-Screen Alarm permission for lock-screen wake-up.');
-              }}
-              className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
-            >
-              Lock-Screen Perm
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await requestIgnoreBatteryOptimizations();
-                setHardwareTestFeedback(
-                  res === 'already'
-                    ? 'Battery optimization is already off.'
-                    : 'Set Battery to Unrestricted for 100% reliable wake-ups.'
-                );
-              }}
-              className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
-            >
-              Battery
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Next Upcoming Alarm & Active Snooze / Hardware Self-Test Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Next Alarm & Active Snooze (snooze shown only while active) */}
+      <div className={`grid grid-cols-1 ${snoozedAlarms.length > 0 ? 'md:grid-cols-2' : ''} gap-4`}>
         <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-[#929B9B]">Next Scheduled Alarm</div>
+            <div className="text-xs text-[#929B9B]">Next Alarm</div>
             {nextOccurrence ? (
               <>
                 <div className="mt-1 flex items-baseline gap-2.5">
@@ -1603,26 +1824,23 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     : getRingtoneInfo(
                         nextOccurrence.alarm.soundId,
                         nextOccurrence.alarm.customRingtoneName
-                      ).name}{' '}
-                  ·{' '}
+                      ).name}
                   {resolveAlarmDismissMethod(nextOccurrence.alarm) === 'qr'
-                    ? 'QR Scan Dismiss'
-                    : 'Normal Dismiss'}
+                    ? ' · QR'
+                    : ''}
                 </p>
               </>
             ) : (
-              <p className="mt-1 text-sm text-[#929B9B]">
-                No enabled alarms. Turn on or create an alarm.
-              </p>
+              <p className="mt-1 text-sm text-[#929B9B]">No active alarms</p>
             )}
           </div>
           <AlarmClock className="w-7 h-7 text-[#00D68F] shrink-0" />
         </div>
 
-        <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-xs text-[#929B9B]">Active Snooze &amp; Hardware Self-Test</div>
-            {snoozedAlarms.length > 0 ? (
+        {snoozedAlarms.length > 0 && (
+          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-[#929B9B]">Snoozed</div>
               <div className="mt-1.5 space-y-1.5">
                 {snoozedAlarms.map((s) => {
                   const remSec = Math.max(0, Math.round((s.wakeAtMs - now.getTime()) / 1000));
@@ -1641,43 +1859,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onCancelSnooze(s.alarmId)}
-                          className="min-h-[36px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400 shrink-0"
+                          className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400 shrink-0"
                         >
-                          Cancel Snooze
+                          Cancel
                         </button>
                       )}
                     </div>
                   );
                 })}
               </div>
-            ) : (
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleRunHardwareSelfTest}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1.5"
-                >
-                  <Volume2 className="w-3.5 h-3.5 text-[#00D68F]" />
-                  Test Sound + Vibration
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTestVibrationOnly('strong')}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#438BFF]/50 inline-flex items-center gap-1.5"
-                >
-                  <Vibrate className="w-3.5 h-3.5 text-[#438BFF]" />
-                  Test Vibration
-                </button>
-              </div>
-            )}
-            {hardwareTestFeedback && (
-              <p className="mt-2 text-[11px] text-[#929B9B] leading-snug">
-                {hardwareTestFeedback}
-              </p>
-            )}
+            </div>
+            <Clock className="w-6 h-6 text-[#438BFF] shrink-0" />
           </div>
-          <Clock className="w-6 h-6 text-[#438BFF] shrink-0" />
-        </div>
+        )}
       </div>
 
       {/* Alarm Editor & QR Setup Wizard & Vibration/Ringtone Studio */}
@@ -2121,11 +2315,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               </div>
             )}
 
-            {/* Optional Extra Wake-Up Puzzles (Math / Memory) */}
+            {/* Wake-Up Missions (Alarmy-grade) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-[#0D1012] border border-white/[0.06] p-4">
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="text-xs font-semibold text-[#F5F7F7]">
-                  Optional Extra Challenges
+                  Wake-Up Missions
                 </div>
                 <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
                   <input
@@ -2138,12 +2332,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         challengesEnabled:
                           e.target.checked ||
                           editingAlarm.enableMemoryChallenge ||
+                          Boolean(editingAlarm.enableTypingChallenge) ||
+                          Boolean(editingAlarm.enableShakeChallenge) ||
                           editingAlarm.dismissMethod === 'qr',
                       })
                     }
                     className="accent-[#00D68F]"
                   />
-                  Math Question Challenge
+                  Math Problems
                 </label>
                 <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
                   <input
@@ -2156,35 +2352,107 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         challengesEnabled:
                           e.target.checked ||
                           editingAlarm.enableMathChallenge ||
+                          Boolean(editingAlarm.enableTypingChallenge) ||
+                          Boolean(editingAlarm.enableShakeChallenge) ||
                           editingAlarm.dismissMethod === 'qr',
                       })
                     }
                     className="accent-[#00D68F]"
                   />
-                  Memory Sequence Challenge
+                  Memory Sequence
                 </label>
-              </div>
-              {(editingAlarm.enableMathChallenge || editingAlarm.enableMemoryChallenge) && (
-                <div>
-                  <label className="block text-xs text-[#929B9B] mb-1.5">
-                    Challenge Difficulty
-                  </label>
-                  <select
-                    value={editingAlarm.difficulty}
+                <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingAlarm.enableTypingChallenge)}
                     onChange={(e) =>
                       setEditingAlarm({
                         ...editingAlarm,
-                        difficulty: e.target.value as ChallengeDifficulty,
+                        enableTypingChallenge: e.target.checked,
+                        challengesEnabled:
+                          e.target.checked ||
+                          editingAlarm.enableMathChallenge ||
+                          editingAlarm.enableMemoryChallenge ||
+                          Boolean(editingAlarm.enableShakeChallenge) ||
+                          editingAlarm.dismissMethod === 'qr',
                       })
                     }
-                    className="w-full min-h-[42px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-                  >
-                    <option value="Easy">Easy</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Hard">Hard</option>
-                  </select>
-                </div>
-              )}
+                    className="accent-[#00D68F]"
+                  />
+                  Typing Phrase
+                </label>
+                <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingAlarm.enableShakeChallenge)}
+                    onChange={(e) =>
+                      setEditingAlarm({
+                        ...editingAlarm,
+                        enableShakeChallenge: e.target.checked,
+                        shakeTargetCount: editingAlarm.shakeTargetCount ?? 20,
+                        challengesEnabled:
+                          e.target.checked ||
+                          editingAlarm.enableMathChallenge ||
+                          editingAlarm.enableMemoryChallenge ||
+                          Boolean(editingAlarm.enableTypingChallenge) ||
+                          editingAlarm.dismissMethod === 'qr',
+                      })
+                    }
+                    className="accent-[#00D68F]"
+                  />
+                  Shake Phone
+                </label>
+              </div>
+              <div className="space-y-3">
+                {(editingAlarm.enableMathChallenge ||
+                  editingAlarm.enableMemoryChallenge ||
+                  editingAlarm.enableTypingChallenge) && (
+                  <div>
+                    <label className="block text-xs text-[#929B9B] mb-1.5">
+                      Difficulty
+                    </label>
+                    <select
+                      value={editingAlarm.difficulty}
+                      onChange={(e) =>
+                        setEditingAlarm({
+                          ...editingAlarm,
+                          difficulty: e.target.value as ChallengeDifficulty,
+                        })
+                      }
+                      className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                    >
+                      <option value="Easy">Easy</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Hard">Hard</option>
+                    </select>
+                  </div>
+                )}
+                {editingAlarm.enableShakeChallenge && (
+                  <div>
+                    <label className="block text-xs text-[#929B9B] mb-1.5">
+                      Shakes Required
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[15, 25, 40].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() =>
+                            setEditingAlarm({ ...editingAlarm, shakeTargetCount: cnt })
+                          }
+                          className={`min-h-[36px] rounded-lg font-mono text-xs border ${
+                            (editingAlarm.shakeTargetCount ?? 20) === cnt
+                              ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          {cnt}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -2462,7 +2730,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       className="text-xs font-semibold text-[#438BFF] hover:underline inline-flex items-center gap-1"
                     >
                       <Vibrate className="w-3.5 h-3.5" />
-                      Test Vibration
+                      Preview Vibration
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -2545,6 +2813,76 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Max Snooze Limit + Wake-Up Check + Regain Auto-Focus */}
+                <div className="pt-2 border-t border-white/[0.06] space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#F5F7F7]">Max Snoozes</span>
+                    <div className="flex gap-1.5">
+                      {[0, 1, 2, 3].map((cap) => (
+                        <button
+                          key={cap}
+                          type="button"
+                          disabled={editingAlarm.snoozeEnabled === false}
+                          onClick={() =>
+                            setEditingAlarm({ ...editingAlarm, maxSnoozeCount: cap })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border disabled:opacity-40 ${
+                            (editingAlarm.maxSnoozeCount ?? 0) === cap
+                              ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          {cap === 0 ? '∞' : cap}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#F5F7F7]">Wake-Up Check</span>
+                    <div className="flex gap-1.5">
+                      {([0, 2, 5] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            setEditingAlarm({ ...editingAlarm, wakeUpCheckMinutes: m })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
+                            (editingAlarm.wakeUpCheckMinutes ?? 0) === m
+                              ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          {m === 0 ? 'Off' : `${m}m`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#F5F7F7]">Focus After Dismiss</span>
+                    <div className="flex gap-1.5">
+                      {([0, 25, 45, 60] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            setEditingAlarm({ ...editingAlarm, focusOnDismissMinutes: m })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
+                            (editingAlarm.focusOnDismissMinutes ?? 0) === m
+                              ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          {m === 0 ? 'Off' : `${m}m`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2569,12 +2907,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
 
       {/* Main Split: Alarms + History & Android Permission/QR Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 space-y-4">
+        <div
+          className={`${
+            db.alarms.some((a) => resolveAlarmDismissMethod(a) === 'qr') ||
+            (supportsCameraQr && cameraPermissionState !== 'granted')
+              ? 'lg:col-span-7'
+              : 'lg:col-span-12'
+          } space-y-4`}
+        >
           {db.alarms.length === 0 ? (
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 text-center space-y-3">
-              <p className="text-sm font-medium text-[#F5F7F7]">No Smart Alarms Configured</p>
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-8 text-center space-y-3">
+              <p className="text-sm font-medium text-[#F5F7F7]">No alarms yet</p>
               <p className="text-xs text-[#929B9B]">
-                Create loud Wake Up, Study, Library, or Revision alarms with custom ringtones, Strong Vibration, and optional QR Scan to Dismiss.
+                Tap New Alarm to set a wake-up or study reminder.
               </p>
               <button
                 type="button"
@@ -2591,22 +2936,24 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               const extraChallenges = [
                 alarm.enableMathChallenge && 'Math',
                 alarm.enableMemoryChallenge && 'Memory',
+                alarm.enableTypingChallenge && 'Typing',
+                alarm.enableShakeChallenge && 'Shake',
               ]
                 .filter(Boolean)
                 .join(' + ');
 
               const dismissSummary = isQr
                 ? extraChallenges
-                  ? `${extraChallenges} + QR Scan`
-                  : 'QR Scan to Dismiss'
-                : extraChallenges || 'Normal Dismiss';
+                  ? `${extraChallenges} + QR`
+                  : 'QR Scan'
+                : extraChallenges || 'Normal';
 
               const vibLabel =
                 alarm.alertMode === 'vibration_only'
-                  ? `Vibration Only (${alarm.vibrationMode ?? 'strong'})`
+                  ? `Vibration (${alarm.vibrationMode ?? 'strong'})`
                   : alarm.vibration
-                  ? `${alarm.vibrationMode ?? 'strong'} Vibration`
-                  : 'Sound Only';
+                  ? `${alarm.vibrationMode ?? 'strong'} vib`
+                  : 'Sound only';
 
               return (
                 <div
@@ -2624,7 +2971,13 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       {isQr && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00D68F]">
                           <QrCode className="w-3.5 h-3.5" />
-                          QR Linked
+                          QR
+                        </span>
+                      )}
+                      {(alarm.focusOnDismissMinutes ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#438BFF]">
+                          <Target className="w-3 h-3" />
+                          {alarm.focusOnDismissMinutes}m Focus
                         </span>
                       )}
                     </div>
@@ -2633,9 +2986,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       {alarm.alertMode === 'vibration_only' ? 'Muted' : `${toneInfo.name} (${alarm.volumePercent ?? 90}%)`}{' '}
                       · <span className="capitalize">{vibLabel}</span> ·{' '}
                       {alarm.snoozeEnabled !== false
-                        ? `Snooze ${alarm.snoozeMinutes ?? 5}m`
+                        ? `Snooze ${alarm.snoozeMinutes ?? 5}m${alarm.maxSnoozeCount ? ` (×${alarm.maxSnoozeCount})` : ''}`
                         : 'No Snooze'}{' '}
                       · {dismissSummary}
+                      {(alarm.wakeUpCheckMinutes ?? 0) > 0
+                        ? ` · Check ${alarm.wakeUpCheckMinutes}m`
+                        : ''}
                     </p>
                   </div>
 
@@ -2645,7 +3001,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       onClick={() => onTriggerTestAlarm(alarm)}
                       className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#438BFF] hover:bg-[#171D20] whitespace-nowrap"
                     >
-                      Test Alarm
+                      Preview
                     </button>
                     <button
                       type="button"
@@ -2736,126 +3092,67 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: QR Summary & Android/Permission Readiness */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <QrCode className="w-5 h-5 text-[#00D68F]" />
-              <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Per-Alarm QR Security Overview
-              </h2>
-            </div>
-            <p className="text-xs text-[#929B9B] leading-relaxed">
-              Each alarm using <strong className="text-[#F5F7F7]">QR Scan to Dismiss</strong> binds its own unique random token or physical QR code inside the alarm editor via <strong className="text-[#F5F7F7]">Set My QR Code</strong>.
-            </p>
-            {db.alarms.filter((a) => resolveAlarmDismissMethod(a) === 'qr').length === 0 ? (
-              <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] p-4 text-xs text-[#929B9B]">
-                No QR-locked alarms yet. Create an alarm or edit an existing one and choose &ldquo;QR Scan to Dismiss&rdquo;.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {db.alarms
-                  .filter((a) => resolveAlarmDismissMethod(a) === 'qr')
-                  .map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-xl bg-[#0D1012] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#F5F7F7] truncate">
-                          {a.time} · {a.label}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#00D68F]">
-                          {maskQrTokenForDisplay(a.registeredQrPayload)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectEditAlarm(a)}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50 shrink-0"
+        {/* Right Column: Shown only when there are QR-locked alarms or camera permission needs action */}
+        {(db.alarms.some((a) => resolveAlarmDismissMethod(a) === 'qr') ||
+          (supportsCameraQr && cameraPermissionState !== 'granted')) && (
+          <div className="lg:col-span-5 space-y-4">
+            {db.alarms.some((a) => resolveAlarmDismissMethod(a) === 'qr') && (
+              <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[#00D68F]" />
+                  <h2 className="text-sm font-semibold text-[#F5F7F7]">
+                    QR Alarms
+                  </h2>
+                </div>
+                <div className="space-y-2">
+                  {db.alarms
+                    .filter((a) => resolveAlarmDismissMethod(a) === 'qr')
+                    .map((a) => (
+                      <div
+                        key={a.id}
+                        className="rounded-xl bg-[#0D1012] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
                       >
-                        QR Setup / Retest
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#F5F7F7] truncate">
+                            {a.time} · {a.label}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#00D68F]">
+                            {maskQrTokenForDisplay(a.registeredQrPayload)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectEditAlarm(a)}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50 shrink-0"
+                        >
+                          Edit QR
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {supportsCameraQr && cameraPermissionState !== 'granted' && (
+              <div className="rounded-xl bg-[#121719] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                <span className="inline-flex items-center gap-2 text-[#F5F7F7] font-medium">
+                  <Camera className="w-4 h-4 text-[#438BFF] shrink-0" />
+                  Allow camera for QR alarms
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRequestCameraPermissionCheck}
+                  className="min-h-[34px] px-3.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[#438BFF] font-semibold shrink-0"
+                >
+                  Allow
+                </button>
               </div>
             )}
           </div>
-
-          {/* Battery, Permissions & Native Android Readiness */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-4 text-xs">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F7F7]">
-              <ShieldCheck className="w-4 h-4 text-[#438BFF]" />
-              Permissions, Vibration &amp; Background Guide
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0D1012] border border-white/[0.06]">
-                <div>
-                  <div className="font-medium text-[#F5F7F7] inline-flex items-center gap-1.5">
-                    <Bell className="w-3.5 h-3.5 text-[#00D68F]" />
-                    Alert Notifications
-                  </div>
-                  <div className="text-[11px] text-[#929B9B] mt-0.5">
-                    Status: {notifPermission}
-                  </div>
-                </div>
-                {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
-                  <button
-                    type="button"
-                    onClick={handleRequestNotifications}
-                    className="min-h-[38px] px-3 rounded-lg bg-[#00D68F] text-[#050607] font-semibold shrink-0"
-                  >
-                    Enable
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0D1012] border border-white/[0.06]">
-                <div>
-                  <div className="font-medium text-[#F5F7F7] inline-flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5 text-[#438BFF]" />
-                    QR Camera Access
-                  </div>
-                  <div className="text-[11px] text-[#929B9B] mt-0.5">
-                    Status: {supportsCameraQr ? cameraPermissionState : 'unsupported'}
-                  </div>
-                </div>
-                {supportsCameraQr && cameraPermissionState !== 'granted' && (
-                  <button
-                    type="button"
-                    onClick={handleRequestCameraPermissionCheck}
-                    className="min-h-[38px] px-3 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[#438BFF] font-semibold shrink-0"
-                  >
-                    Request
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2.5 text-[#929B9B] leading-relaxed">
-              <div className="flex items-start gap-2">
-                <Smartphone className="w-4 h-4 text-[#438BFF] shrink-0 mt-0.5" />
-                <p>
-                  <strong className="text-[#F5F7F7]">Lock-Screen Protection:</strong> On the Android app, alarms wake your screen automatically with sound, vibration, and full controls — even when locked, off, or after restarting your phone.
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <BatteryCharging className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <p>
-                  <strong className="text-[#F5F7F7]">Battery Saving:</strong> Set LEARVEXA Battery to <em>Unrestricted</em> so your phone does not delay scheduled alarms.
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <Info className="w-4 h-4 text-[#929B9B] shrink-0 mt-0.5" />
-                <p>
-                  <strong className="text-[#F5F7F7]">Best Experience:</strong> On the Android app, alarms ring even when your screen is locked or off. On web, keep this tab open for live alarm sound.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
+        </>
+      )}
     </div>
   );
 };

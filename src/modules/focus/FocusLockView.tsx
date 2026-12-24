@@ -400,11 +400,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="border-b border-white/[0.08] pb-5">
+      <div className="border-b border-white/[0.08] pb-4">
         <h1 className="text-2xl font-semibold text-[#F5F7F7]">Focus Lock</h1>
-        <p className="mt-1 text-sm text-[#929B9B]">
-          Seal the entire app during study sessions, schedule automatic time locks, and use auto-resuming emergency breaks.
-        </p>
       </div>
 
       {/* Next Armed Auto-Lock Banner */}
@@ -953,7 +950,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                 className="min-h-[34px] px-3 rounded-xl text-xs font-semibold border bg-[#121719] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40 inline-flex items-center gap-1.5"
               >
                 <BellRing className="w-3.5 h-3.5 text-[#00D68F]" />
-                Test Ring
+                Preview Sound
               </button>
             </div>
 
@@ -1396,22 +1393,6 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
             )}
           </div>
 
-          {/* Native Kiosk Info */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#438BFF]" />
-              <h3 className="text-sm font-semibold text-[#F5F7F7]">
-                Lock Persistence &amp; Native Kiosk
-              </h3>
-            </div>
-            <p className="text-xs text-[#929B9B] leading-relaxed">
-              Active locks, timers, and emergency breaks keep running accurately even if you reopen the app. On Android, Strict &amp; Kiosk modes pin your screen until the session ends or you exit safely.
-            </p>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#929B9B]">
-              <Info className="w-3.5 h-3.5 text-[#438BFF] shrink-0" />
-              <span>Emergency break &amp; phone safety are always preserved.</span>
-            </div>
-          </div>
         </div>
       </div>
     </div>

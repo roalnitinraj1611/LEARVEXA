@@ -65,7 +65,7 @@ jobs:
           cp capacitor.config.json capacitor-build/capacitor.config.json
           cd capacitor-build
           npm init -y > /dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor-community/keep-awake@7 @capgo/capacitor-native-biometric@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/geolocation@7 @capacitor-community/keep-awake@7 @capgo/capacitor-native-biometric@7
           npx cap add android
           npx cap sync android
 
@@ -103,12 +103,17 @@ jobs:
               "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
               "android.permission.USE_BIOMETRIC",
               "android.permission.USE_FINGERPRINT",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
               "android.permission.SYSTEM_ALERT_WINDOW",
           ]:
               if perm not in existing_perms:
                   el = ET.Element("uses-permission", {android_ns + "name": perm})
                   root.insert(0, el)
 
+          existing_features = {el.get(android_ns + "name") for el in root.findall("uses-feature")}
+          if "android.hardware.location.gps" not in existing_features:
+              root.insert(0, ET.Element("uses-feature", {android_ns + "name": "android.hardware.location.gps", android_ns + "required": "false"}))
           # Configure MainActivity for wake-on-alarm, singleTask, deep links & app icon shortcuts
           app_el = root.find("application")
           if app_el is not None:

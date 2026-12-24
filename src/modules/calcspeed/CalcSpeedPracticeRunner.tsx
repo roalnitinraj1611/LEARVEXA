@@ -675,7 +675,7 @@ export const CalcSpeedPracticeRunner: React.FC<CalcSpeedPracticeRunnerProps> = (
             <button
               type="button"
               onClick={() => onToggleBookmark(currentQuestion)}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-white/10"
+              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-white/[0.06]"
               aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark question'}
             >
               <BookmarkIcon bookmarked={bookmarked} />

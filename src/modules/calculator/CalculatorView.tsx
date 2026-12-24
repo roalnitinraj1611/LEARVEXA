@@ -206,15 +206,8 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            Scientific Calculator
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            Offline BODMAS expression engine with trigonometry, logarithms, powers, factorials, and constants.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Calculator</h1>
 
         <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 self-start sm:self-auto shrink-0">
           {(['DEG', 'RAD'] as const).map((mode) => (

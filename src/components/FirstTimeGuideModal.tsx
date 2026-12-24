@@ -59,7 +59,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
     points: [
       'Camera & gallery import with auto perspective crop.',
       'B&W, Grayscale, Enhanced filters & PDF merge/compress.',
-      'On-device English & Hindi OCR (first run caches model).',
+      'English & Hindi text scan (OCR) directly on your device.',
     ],
     accent: '#06B6D4',
     Icon: Camera,

@@ -187,6 +187,9 @@ export interface AlarmConfiguration {
   challengesEnabled: boolean;
   enableMathChallenge: boolean;
   enableMemoryChallenge: boolean;
+  enableTypingChallenge?: boolean;
+  enableShakeChallenge?: boolean;
+  shakeTargetCount?: number; // e.g. 15, 25, 40
   enableQrChallenge: boolean;
   difficulty: ChallengeDifficulty;
   soundId: AlarmSoundId;
@@ -198,6 +201,9 @@ export interface AlarmConfiguration {
   gradualVolume?: boolean;
   snoozeEnabled?: boolean;
   snoozeMinutes?: SnoozeMinutesOption;
+  maxSnoozeCount?: number; // 0 = no limit, 1..5 = strict cap
+  wakeUpCheckMinutes?: 0 | 2 | 5; // 0 = off, else confirm awake or alarm re-rings
+  focusOnDismissMinutes?: 0 | 25 | 45 | 60; // Regain-style instant focus launch after dismiss
   ringUntilAction?: boolean;
   customRingtoneId?: string;
   customRingtoneName?: string;

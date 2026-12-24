@@ -198,9 +198,12 @@ import { JobDocumentRecord } from '../../../core/types';
 import {
   A4SheetConfig,
   DocxConversionResult,
+  addPdfPageNumbers,
+  addPdfWatermark,
   compressPdfBuffer,
   convertDocxToA4Pdf,
   convertPdfPagesToImages,
+  deletePdfPages,
   exportA4SheetOutput,
   extractOrReorderPdfPages,
   formatBytesHuman,
@@ -224,9 +227,12 @@ type PdfUtilityOp =
   | 'merge'
   | 'split'
   | 'extract'
+  | 'delete'
   | 'reorder'
   | 'rotate'
   | 'compress'
+  | 'watermark'
+  | 'page-numbers'
   | 'pdf-to-images';
 
 export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
@@ -266,6 +272,12 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
   const [compressMode, setCompressMode] = useState<
     'lossless' | 'raster_medium' | 'raster_compact'
   >('lossless');
+  const [compressAfterMerge, setCompressAfterMerge] = useState(false);
+  const [watermarkText, setWatermarkText] = useState('SELF ATTESTED');
+  const [watermarkOpacity, setWatermarkOpacity] = useState(0.22);
+  const [pageNumberPos, setPageNumberPos] = useState<
+    'bottom-center' | 'bottom-right' | 'top-right'
+  >('bottom-right');
   const [imgFormat, setImgFormat] = useState<'png' | 'jpg'>('png');
   const [pdfOutputName, setPdfOutputName] = useState('processed_document.pdf');
   const [pdfOutputBytes, setPdfOutputBytes] = useState<Uint8Array | null>(null);
@@ -427,9 +439,18 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
     setBusy(true);
     try {
       if (pdfOp === 'merge') {
-        const bytes = await mergePdfBuffers(pdfInputs.map((p) => p.buffer.slice(0)));
-        setPdfOutputBytes(bytes);
-        setStatusMsg(`Merged ${pdfInputs.length} PDFs (${formatBytesHuman(bytes.byteLength)}).`);
+        const merged = await mergePdfBuffers(pdfInputs.map((p) => p.buffer.slice(0)));
+        if (compressAfterMerge) {
+          const mergedCopy = merged.slice().buffer as ArrayBuffer;
+          const comp = await compressPdfBuffer(mergedCopy, 'lossless');
+          setPdfOutputBytes(comp.bytes);
+          setStatusMsg(
+            `Merged ${pdfInputs.length} PDFs & optimized (${formatBytesHuman(comp.compressedBytes)}).`
+          );
+        } else {
+          setPdfOutputBytes(merged);
+          setStatusMsg(`Merged ${pdfInputs.length} PDFs (${formatBytesHuman(merged.byteLength)}).`);
+        }
       } else {
         const first = pdfInputs[0];
         if (!first) throw new Error('Select a PDF file first.');
@@ -442,6 +463,11 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
           const bytes = await extractOrReorderPdfPages(first.buffer.slice(0), order);
           setPdfOutputBytes(bytes);
           setStatusMsg(`Extracted ${order.length} page(s).`);
+        } else if (pdfOp === 'delete') {
+          const toDelete = parsePageSelection(pageRangeInput, first.pageCount);
+          const bytes = await deletePdfPages(first.buffer.slice(0), toDelete);
+          setPdfOutputBytes(bytes);
+          setStatusMsg(`Deleted ${toDelete.length} page(s).`);
         } else if (pdfOp === 'reorder') {
           const order = parsePageSelection(reorderInput, first.pageCount);
           const bytes = await extractOrReorderPdfPages(first.buffer.slice(0), order);
@@ -454,6 +480,18 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
           const bytes = await rotatePdfPages(first.buffer.slice(0), rotateAngle, pages);
           setPdfOutputBytes(bytes);
           setStatusMsg(`Rotated pages by ${rotateAngle}°.`);
+        } else if (pdfOp === 'watermark') {
+          const bytes = await addPdfWatermark(
+            first.buffer.slice(0),
+            watermarkText,
+            watermarkOpacity
+          );
+          setPdfOutputBytes(bytes);
+          setStatusMsg(`Added watermark "${watermarkText.trim()}" to all pages.`);
+        } else if (pdfOp === 'page-numbers') {
+          const bytes = await addPdfPageNumbers(first.buffer.slice(0), pageNumberPos);
+          setPdfOutputBytes(bytes);
+          setStatusMsg(`Stamped page numbers on ${first.pageCount} page(s).`);
         } else if (pdfOp === 'compress') {
           const res = await compressPdfBuffer(first.buffer.slice(0), compressMode);
           setPdfOutputBytes(res.bytes);
@@ -945,9 +983,12 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                 { id: 'merge', label: 'Merge PDFs' },
                 { id: 'split', label: 'Split Pages' },
                 { id: 'extract', label: 'Extract Pages' },
+                { id: 'delete', label: 'Delete Pages' },
                 { id: 'reorder', label: 'Reorder Pages' },
                 { id: 'rotate', label: 'Rotate Pages' },
                 { id: 'compress', label: 'Compress PDF' },
+                { id: 'watermark', label: 'Watermark' },
+                { id: 'page-numbers', label: 'Page Numbers' },
                 { id: 'pdf-to-images', label: 'PDF to Images' },
               ] as const
             ).map((op) => (
@@ -1037,11 +1078,25 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(pdfOp === 'extract' || pdfOp === 'rotate') && (
+              {pdfOp === 'merge' && (
+                <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs text-[#F5F7F7]">
+                  <input
+                    type="checkbox"
+                    checked={compressAfterMerge}
+                    onChange={(e) => setCompressAfterMerge(e.target.checked)}
+                    className="accent-[#00D68F]"
+                  />
+                  Optimize &amp; compress size automatically after merging
+                </label>
+              )}
+
+              {(pdfOp === 'extract' || pdfOp === 'delete' || pdfOp === 'rotate') && (
                 <div>
                   <label className="block text-xs text-[#929B9B] mb-1">
                     {pdfOp === 'rotate'
                       ? 'Pages to Rotate (blank = all, e.g. 1,3-4)'
+                      : pdfOp === 'delete'
+                      ? 'Pages to Delete (e.g. 2, 4-5)'
                       : 'Pages to Extract (e.g. 1, 3-5)'}
                   </label>
                   <input
@@ -1050,6 +1105,65 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                     onChange={(e) => setPageRangeInput(e.target.value)}
                     className="w-full min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
                   />
+                </div>
+              )}
+
+              {pdfOp === 'watermark' && (
+                <>
+                  <div className="space-y-2">
+                    <label className="block text-xs text-[#929B9B]">Watermark Text</label>
+                    <input
+                      type="text"
+                      value={watermarkText}
+                      onChange={(e) => setWatermarkText(e.target.value)}
+                      placeholder="e.g. SELF ATTESTED"
+                      className="w-full min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {['SELF ATTESTED', 'COPY', 'DRAFT', 'CONFIDENTIAL'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setWatermarkText(preset)}
+                          className="px-2 py-1 rounded-md bg-[#0D1012] border border-white/[0.08] text-[10px] text-[#929B9B] hover:text-[#00D68F]"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[#929B9B] mb-1">
+                      Opacity: {Math.round(watermarkOpacity * 100)}%
+                    </label>
+                    <input
+                      type="range"
+                      min={10}
+                      max={55}
+                      value={Math.round(watermarkOpacity * 100)}
+                      onChange={(e) => setWatermarkOpacity(Number(e.target.value) / 100)}
+                      className="w-full accent-[#00D68F] mt-2"
+                    />
+                  </div>
+                </>
+              )}
+
+              {pdfOp === 'page-numbers' && (
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">Number Position</label>
+                  <select
+                    value={pageNumberPos}
+                    onChange={(e) =>
+                      setPageNumberPos(
+                        e.target.value as 'bottom-center' | 'bottom-right' | 'top-right'
+                      )
+                    }
+                    className="w-full min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                  >
+                    <option value="bottom-right">Bottom Right</option>
+                    <option value="bottom-center">Bottom Center</option>
+                    <option value="top-right">Top Right</option>
+                  </select>
                 </div>
               )}
 

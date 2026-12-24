@@ -1131,23 +1131,14 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            {libraryTab === 'flashcards'
-              ? 'Flashcards & Quick Revision'
-              : libraryTab === 'notes'
-              ? 'Smart Note Studio'
-              : 'PDF Library & Reader'}
-          </h1>
-          <p className="mt-1 text-sm text-[#929B9B]">
-            {libraryTab === 'flashcards'
-              ? 'Build Q&A cards from your notes and run 5-minute offline active recall sessions.'
-              : libraryTab === 'notes'
-              ? 'Type or dictate rich formatted notes, sketch 2D diagrams, and export clean PDFs offline.'
-              : 'Read textbooks and notes completely offline.'}
-          </p>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold text-[#F5F7F7]">
+          {libraryTab === 'flashcards'
+            ? 'Flashcards'
+            : libraryTab === 'notes'
+            ? 'Notes'
+            : 'PDF Library'}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 overflow-x-auto max-w-full">

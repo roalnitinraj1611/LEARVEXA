@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   Upload,
   RotateCw,
+  FlipHorizontal2,
   Download,
   AlertTriangle,
   CheckCircle2,
   FolderPlus,
   Plus,
   Trash2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   GovtPhotoPreset,
@@ -53,17 +55,30 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
   const [heightPx, setHeightPx] = useState(mode === 'signature-resize' ? 60 : 531);
   const [lockAspect, setLockAspect] = useState(false);
   const [rotateDeg, setRotateDeg] = useState(0);
+  const [flipH, setFlipH] = useState(false);
   const [cropX, setCropX] = useState(0);
   const [cropY, setCropY] = useState(0);
   const [cropW, setCropW] = useState(100);
   const [cropH, setCropH] = useState(100);
-  const [outputFormat, setOutputFormat] = useState<'JPG' | 'JPEG'>('JPG');
+  const [outputFormat, setOutputFormat] = useState<'JPG' | 'JPEG' | 'PNG'>('JPG');
   const [whiteBg, setWhiteBg] = useState(mode === 'signature-resize');
+  const [enableInlineCompress, setEnableInlineCompress] = useState(true);
+  const [addNameDate, setAddNameDate] = useState(false);
+  const [stripName, setStripName] = useState('');
+  const [stripDate, setStripDate] = useState(() => {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `DOP: ${dd}-${mm}-${d.getFullYear()}`;
+  });
+  const [showQuickEnhance, setShowQuickEnhance] = useState(false);
+  const [applyInlineEnhance, setApplyInlineEnhance] = useState(false);
   const [resizedResult, setResizedResult] = useState<{
     blob: Blob;
     dataUrl: string;
     width: number;
     height: number;
+    mime: 'image/jpeg' | 'image/png';
     compressed?: CompressionOutcome;
   } | null>(null);
 
@@ -103,12 +118,41 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
       setHeightPx(60);
       setWhiteBg(true);
       setTargetKb(20);
+      setOutputFormat('JPG');
+      setAddNameDate(false);
     } else if (mode === 'photo-resize') {
       setWidthPx(413);
       setHeightPx(531);
       setWhiteBg(false);
+      setTargetKb(50);
+      setEnableInlineCompress(true);
     }
   }, [mode]);
+
+  const applyAspectCrop = (ratioW: number, ratioH: number) => {
+    if (!naturalSize) {
+      setCropX(0);
+      setCropY(0);
+      setCropW(100);
+      setCropH(100);
+      return;
+    }
+    const targetRatio = ratioW / ratioH;
+    const natRatio = naturalSize.w / naturalSize.h;
+    if (natRatio > targetRatio) {
+      const wPct = Math.max(20, Math.min(100, Math.round((targetRatio / natRatio) * 100)));
+      setCropW(wPct);
+      setCropH(100);
+      setCropX(Math.round((100 - wPct) / 2));
+      setCropY(0);
+    } else {
+      const hPct = Math.max(20, Math.min(100, Math.round((natRatio / targetRatio) * 100)));
+      setCropW(100);
+      setCropH(hPct);
+      setCropX(0);
+      setCropY(Math.round((100 - hPct) / 2));
+    }
+  };
 
   const handleSelectImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -139,7 +183,12 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
     setWidthPx(p.widthPx);
     setHeightPx(p.heightPx);
     setTargetKb(p.maxKb);
-    if (p.format === 'JPG' || p.format === 'JPEG') setOutputFormat(p.format);
+    if (p.format === 'JPG' || p.format === 'JPEG' || p.format === 'PNG') {
+      setOutputFormat(p.format);
+    }
+    if (mode === 'photo-resize') {
+      setEnableInlineCompress(true);
+    }
     setStatusMsg(`Applied preset "${p.name}" (${p.widthPx}×${p.heightPx} px, max ${p.maxKb} KB).`);
   };
 
@@ -152,24 +201,42 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const transformed = await transformImageFile(sourceFile, {
+      let workingBlob: Blob = sourceFile;
+      if (mode === 'photo-resize' && applyInlineEnhance) {
+        const enh = await enhanceImageFile(sourceFile, enhance);
+        workingBlob = enh.blob;
+      }
+
+      const targetMime: 'image/jpeg' | 'image/png' =
+        outputFormat === 'PNG' ? 'image/png' : 'image/jpeg';
+
+      const transformed = await transformImageFile(workingBlob, {
         targetWidth: widthPx,
         targetHeight: heightPx,
         rotateDegrees: rotateDeg,
+        flipHorizontal: flipH,
         cropRect: {
           xPct: cropX / 100,
           yPct: cropY / 100,
-          wPct: Math.max(5, cropW) / 100,
-          hPct: Math.max(5, cropH) / 100,
+          wPct: Math.max(5, Math.min(100 - cropX, cropW)) / 100,
+          hPct: Math.max(5, Math.min(100 - cropY, cropH)) / 100,
         },
-        whiteBackground: whiteBg,
-        outputMime: 'image/jpeg',
+        whiteBackground: whiteBg || targetMime === 'image/jpeg',
+        outputMime: targetMime,
         quality: 0.93,
+        nameDateStrip:
+          mode === 'photo-resize' && addNameDate
+            ? { enabled: true, name: stripName, dateText: stripDate }
+            : undefined,
       });
 
-      if (mode === 'signature-resize') {
+      const shouldCompress =
+        mode === 'signature-resize' ||
+        (mode === 'photo-resize' && enableInlineCompress && targetMime === 'image/jpeg');
+
+      if (shouldCompress) {
         const comp = await compressImageToTargetKb(transformed.blob, targetKb, {
-          allowDimensionScaleDown: false,
+          allowDimensionScaleDown: mode === 'photo-resize' && allowScaleDown,
           whiteBackground: true,
         });
         setResizedResult({
@@ -177,12 +244,23 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
           dataUrl: comp.dataUrl,
           width: comp.width,
           height: comp.height,
+          mime: 'image/jpeg',
           compressed: comp,
         });
+        setStatusMsg(
+          comp.meetsTarget
+            ? `Ready: ${comp.width}×${comp.height} px · ${(comp.compressedBytes / 1024).toFixed(1)} KB (≤ ${targetKb} KB).`
+            : `Ready: ${(comp.compressedBytes / 1024).toFixed(1)} KB (lowest possible at ${comp.width}×${comp.height} px).`
+        );
       } else {
-        setResizedResult(transformed);
+        setResizedResult({
+          ...transformed,
+          mime: targetMime,
+        });
+        setStatusMsg(
+          `Ready: ${transformed.width}×${transformed.height} px · ${formatBytesHuman(transformed.blob.size)}.`
+        );
       }
-      setStatusMsg('Preview ready below. Inspect before saving.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to process image.');
     } finally {
@@ -239,15 +317,16 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
 
   const saveOutputLocally = async (
     blob: Blob,
-    ext: 'jpg' | 'jpeg',
+    ext: 'jpg' | 'jpeg' | 'png',
     category: JobDocumentCategory,
     saveToVault: boolean
   ) => {
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
     const base = (sourceFile?.name || 'image').replace(/\.[^.]+$/, '');
     const fileName = `${base}_${mode}.${ext}`;
     if (!saveToVault) {
-      triggerDownloadBytes(bytes, fileName, 'image/jpeg');
+      triggerDownloadBytes(bytes, fileName, mime);
       setStatusMsg(`Saved ${fileName} locally.`);
     } else {
       const docId = `jdoc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -257,7 +336,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
         id: docId,
         title: fileName,
         fileName,
-        mimeType: 'image/jpeg',
+        mimeType: mime,
         fileSizeBytes: bytes.byteLength,
         category,
         createdAt: nowIso,
@@ -483,7 +562,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
               <h3 className="text-sm font-semibold text-[#F5F7F7]">
                 {mode === 'signature-resize'
                   ? 'Signature Crop, White Matte & KB Settings'
-                  : 'Crop, Rotate & Pixel Dimensions'}
+                  : 'All-in-One: Crop, Size, KB & Name/Date'}
               </h3>
 
               <div className="grid grid-cols-2 gap-3">
@@ -495,10 +574,14 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                     max={4000}
                     value={widthPx}
                     onChange={(e) => {
-                      const w = Math.max(10, Number(e.target.value));
+                      const raw = Number(e.target.value);
+                      if (!Number.isFinite(raw)) return;
+                      const w = Math.min(4000, Math.max(10, Math.round(raw)));
                       setWidthPx(w);
                       if (lockAspect && naturalSize) {
-                        setHeightPx(Math.max(10, Math.round((w * naturalSize.h) / naturalSize.w)));
+                        setHeightPx(
+                          Math.min(4000, Math.max(10, Math.round((w * naturalSize.h) / naturalSize.w)))
+                        );
                       }
                     }}
                     className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
@@ -512,10 +595,14 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                     max={4000}
                     value={heightPx}
                     onChange={(e) => {
-                      const h = Math.max(10, Number(e.target.value));
+                      const raw = Number(e.target.value);
+                      if (!Number.isFinite(raw)) return;
+                      const h = Math.min(4000, Math.max(10, Math.round(raw)));
                       setHeightPx(h);
                       if (lockAspect && naturalSize) {
-                        setWidthPx(Math.max(10, Math.round((h * naturalSize.w) / naturalSize.h)));
+                        setWidthPx(
+                          Math.min(4000, Math.max(10, Math.round((h * naturalSize.w) / naturalSize.h)))
+                        );
                       }
                     }}
                     className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
@@ -531,36 +618,93 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                     onChange={(e) => setLockAspect(e.target.checked)}
                     className="accent-[#00D68F]"
                   />
-                  Lock Original Aspect Ratio
+                  Lock Ratio
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setRotateDeg((d) => (d + 90) % 360)}
-                  className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] inline-flex items-center gap-1.5"
-                >
-                  <RotateCw className="w-3.5 h-3.5 text-[#00D68F]" />
-                  Rotate ({rotateDeg}°)
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRotateDeg((d) => (d + 90) % 360)}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] inline-flex items-center gap-1"
+                  >
+                    <RotateCw className="w-3.5 h-3.5 text-[#00D68F]" />
+                    {rotateDeg}°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFlipH((v) => !v)}
+                    className={`min-h-[34px] px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 ${
+                      flipH
+                        ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                        : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                    }`}
+                  >
+                    <FlipHorizontal2 className="w-3.5 h-3.5" />
+                    Flip
+                  </button>
+                </div>
               </div>
 
-              {/* Crop sliders (%) */}
+              {/* Crop sliders (%) + Quick Aspect */}
               <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-                <p className="text-xs text-[#929B9B]">Crop Framing (%)</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[#929B9B]">Crop Frame (%)</p>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCropX(0);
+                        setCropY(0);
+                        setCropW(100);
+                        setCropH(100);
+                      }}
+                      className="px-2 py-1 rounded-md bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7]"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyAspectCrop(35, 45);
+                        if (mode === 'photo-resize') {
+                          setWidthPx(413);
+                          setHeightPx(531);
+                        }
+                      }}
+                      className="px-2 py-1 rounded-md bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#00D68F]"
+                    >
+                      Passport
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyAspectCrop(1, 1)}
+                      className="px-2 py-1 rounded-md bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#438BFF]"
+                    >
+                      1:1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyAspectCrop(7, 3)}
+                      className="px-2 py-1 rounded-md bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7]"
+                    >
+                      7:3
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-3 text-[11px]">
                   <label className="space-y-1 text-[#929B9B]">
-                    <span>Left Offset: {cropX}%</span>
+                    <span>Left: {cropX}%</span>
                     <input type="range" min={0} max={70} value={cropX} onChange={(e) => setCropX(Number(e.target.value))} className="w-full accent-[#00D68F]" />
                   </label>
                   <label className="space-y-1 text-[#929B9B]">
-                    <span>Top Offset: {cropY}%</span>
+                    <span>Top: {cropY}%</span>
                     <input type="range" min={0} max={70} value={cropY} onChange={(e) => setCropY(Number(e.target.value))} className="w-full accent-[#00D68F]" />
                   </label>
                   <label className="space-y-1 text-[#929B9B]">
-                    <span>Crop Width: {cropW}%</span>
+                    <span>Width: {cropW}%</span>
                     <input type="range" min={20} max={100} value={cropW} onChange={(e) => setCropW(Number(e.target.value))} className="w-full accent-[#00D68F]" />
                   </label>
                   <label className="space-y-1 text-[#929B9B]">
-                    <span>Crop Height: {cropH}%</span>
+                    <span>Height: {cropH}%</span>
                     <input type="range" min={20} max={100} value={cropH} onChange={(e) => setCropH(Number(e.target.value))} className="w-full accent-[#00D68F]" />
                   </label>
                 </div>
@@ -571,20 +715,21 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                   <label className="block text-xs text-[#929B9B] mb-1">Output Format</label>
                   <select
                     value={outputFormat}
-                    onChange={(e) => setOutputFormat(e.target.value as 'JPG' | 'JPEG')}
+                    onChange={(e) => setOutputFormat(e.target.value as 'JPG' | 'JPEG' | 'PNG')}
                     className="w-full min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
                   >
                     <option value="JPG">JPG (.jpg)</option>
                     <option value="JPEG">JPEG (.jpeg)</option>
+                    <option value="PNG">PNG (.png)</option>
                   </select>
                 </div>
-                {mode === 'signature-resize' ? (
+                {(mode === 'signature-resize' || (mode === 'photo-resize' && enableInlineCompress && outputFormat !== 'PNG')) ? (
                   <div>
                     <label className="block text-xs text-[#929B9B] mb-1">Target Max KB</label>
                     <input
                       type="number"
                       min={5}
-                      max={500}
+                      max={5000}
                       value={targetKb}
                       onChange={(e) => setTargetKb(Math.max(5, Number(e.target.value)))}
                       className="w-full min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
@@ -598,10 +743,140 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                       onChange={(e) => setWhiteBg(e.target.checked)}
                       className="accent-[#00D68F]"
                     />
-                    White Background
+                    White BG
                   </label>
                 )}
               </div>
+
+              {mode === 'photo-resize' && outputFormat !== 'PNG' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label className="inline-flex items-center gap-2 text-[#F5F7F7]">
+                      <input
+                        type="checkbox"
+                        checked={enableInlineCompress}
+                        onChange={(e) => setEnableInlineCompress(e.target.checked)}
+                        className="accent-[#00D68F]"
+                      />
+                      Compress to Target KB
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[#929B9B]">
+                      <input
+                        type="checkbox"
+                        checked={whiteBg}
+                        onChange={(e) => setWhiteBg(e.target.checked)}
+                        className="accent-[#00D68F]"
+                      />
+                      White BG
+                    </label>
+                  </div>
+                  {enableInlineCompress && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {[20, 30, 50, 100, 200].map((kb) => (
+                        <button
+                          key={kb}
+                          type="button"
+                          onClick={() => setTargetKb(kb)}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-mono border ${
+                            targetKb === kb
+                              ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                              : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          {kb} KB
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mode === 'photo-resize' && (
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <label className="inline-flex items-center gap-2 text-xs text-[#F5F7F7]">
+                    <input
+                      type="checkbox"
+                      checked={addNameDate}
+                      onChange={(e) => setAddNameDate(e.target.checked)}
+                      className="accent-[#00D68F]"
+                    />
+                    Add Name &amp; Date Strip (Govt Exam Photo)
+                  </label>
+                  {addNameDate && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={stripName}
+                        onChange={(e) => setStripName(e.target.value)}
+                        placeholder="Full Name (e.g. RAHUL KUMAR)"
+                        className="min-h-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
+                      />
+                      <input
+                        type="text"
+                        value={stripDate}
+                        onChange={(e) => setStripDate(e.target.value)}
+                        placeholder="DOP: DD-MM-YYYY"
+                        className="min-h-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs font-mono text-[#F5F7F7]"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mode === 'photo-resize' && (
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-[#F5F7F7]">
+                      <input
+                        type="checkbox"
+                        checked={applyInlineEnhance}
+                        onChange={(e) => {
+                          setApplyInlineEnhance(e.target.checked);
+                          if (e.target.checked) setShowQuickEnhance(true);
+                        }}
+                        className="accent-[#00D68F]"
+                      />
+                      Apply Light &amp; Clarity Boost
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickEnhance((v) => !v)}
+                      className="text-[11px] text-[#438BFF] inline-flex items-center gap-1"
+                    >
+                      <SlidersHorizontal className="w-3 h-3" />
+                      {showQuickEnhance ? 'Hide' : 'Tune'}
+                    </button>
+                  </div>
+                  {showQuickEnhance && (
+                    <div className="grid grid-cols-1 gap-2 text-[11px]">
+                      {(
+                        [
+                          { key: 'brightness', label: 'Brightness', min: -40, max: 40 },
+                          { key: 'contrast', label: 'Contrast', min: -40, max: 40 },
+                          { key: 'sharpness', label: 'Sharpness', min: 0, max: 100 },
+                        ] as const
+                      ).map((ctrl) => (
+                        <label key={ctrl.key} className="space-y-0.5 text-[#929B9B]">
+                          <span className="flex justify-between">
+                            <span>{ctrl.label}</span>
+                            <span className="font-mono text-[#F5F7F7]">{enhance[ctrl.key]}</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={ctrl.min}
+                            max={ctrl.max}
+                            value={enhance[ctrl.key]}
+                            onChange={(e) =>
+                              setEnhance({ ...enhance, [ctrl.key]: Number(e.target.value) })
+                            }
+                            className="w-full accent-[#00D68F]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {mode === 'signature-resize' && (
                 <label className="flex items-center gap-2 text-xs text-[#F5F7F7]">
@@ -621,7 +896,11 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                 onClick={handleRunResizeOrSignature}
                 className="w-full min-h-[44px] rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold disabled:opacity-50"
               >
-                {busy ? 'Processing...' : 'Generate Preview'}
+                {busy
+                  ? 'Processing...'
+                  : mode === 'photo-resize'
+                  ? 'Process All & Preview'
+                  : 'Generate Preview'}
               </button>
             </>
           )}
@@ -825,11 +1104,26 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                 className="max-h-[360px] w-auto object-contain rounded-lg"
               />
             ) : sourcePreviewUrl ? (
-              <img
-                src={sourcePreviewUrl}
-                alt="Selected source"
-                className="max-h-[360px] w-auto object-contain rounded-lg opacity-85"
-              />
+              <div className="relative inline-block max-w-full">
+                <img
+                  src={sourcePreviewUrl}
+                  alt="Selected source"
+                  className="max-h-[360px] w-auto object-contain rounded-lg block"
+                />
+                {(mode === 'photo-resize' || mode === 'signature-resize') &&
+                  (cropX > 0 || cropY > 0 || cropW < 100 || cropH < 100) && (
+                    <div
+                      className="pointer-events-none absolute border-2 border-[#00D68F] rounded-sm"
+                      style={{
+                        left: `${cropX}%`,
+                        top: `${cropY}%`,
+                        width: `${Math.min(100 - cropX, cropW)}%`,
+                        height: `${Math.min(100 - cropY, cropH)}%`,
+                        boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.45)',
+                      }}
+                    />
+                  )}
+              </div>
             ) : (
               <p className="text-xs text-[#929B9B]">
                 Select an image above to preview and process it locally.
@@ -849,7 +1143,12 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                     : mode === 'photo-enhance'
                     ? enhancedResult!.blob
                     : resizedResult!.blob;
-                const ext = outputFormat === 'JPEG' ? 'jpeg' : 'jpg';
+                const ext: 'jpg' | 'jpeg' | 'png' =
+                  mode === 'photo-resize' && resizedResult?.mime === 'image/png'
+                    ? 'png'
+                    : outputFormat === 'JPEG'
+                    ? 'jpeg'
+                    : 'jpg';
                 const cat: JobDocumentCategory =
                   mode === 'signature-resize' ? 'Signature' : 'Photograph';
                 return (

@@ -99,108 +99,59 @@ interface HealthDirectoryItem {
 const HEALTH_DIRECTORY: HealthDirectoryItem[] = [
   {
     id: 'dashboard',
-    label: 'Health Dashboard',
+    label: 'Overview',
     group: 'Core',
-    description: 'Overview, daily metrics, reminders & calendar preview',
+    description: 'Simple daily energy, sleep, water & exercise summary',
     icon: HeartPulse,
   },
   {
     id: 'run_walk',
-    label: 'Running & Walking Tracker',
+    label: 'Run & Walk',
     group: 'Movement & Mind',
-    description: 'Outdoor runs, brisk walks & manual pace logs',
+    description: 'Outdoor runs & walks with live GPS distance & pace',
     icon: Footprints,
   },
   {
-    id: 'gps',
-    label: 'GPS Activity Tracking',
-    group: 'Movement & Mind',
-    description: 'Foreground GPS route trace & live accuracy check',
-    icon: Compass,
-  },
-  {
     id: 'yoga',
-    label: 'Yoga Studio',
+    label: 'Exercise & Yoga',
     group: 'Movement & Mind',
-    description: '10 beginner-safe poses across 7 categories (HI/EN)',
-    icon: Activity,
-  },
-  {
-    id: 'activity',
-    label: 'Physical Activity Center',
-    group: 'Movement & Mind',
-    description: '11 guided warm-ups, mobility, balance & strength routines',
+    description: 'Morning stretch, desk breaks & mobility poses',
     icon: Activity,
   },
   {
     id: 'breathing',
-    label: 'Breathing & Relaxation',
+    label: 'Breathing',
     group: 'Movement & Mind',
-    description: '1–10 min guided nasal pacing & mindfulness resets',
+    description: 'Quick 1–10 min breathing reset for stress & fatigue',
     icon: Wind,
   },
   {
-    id: 'sleep',
-    label: 'Sleep Intelligence',
-    group: 'Daily Care',
-    description: 'Schedule logs, 7d consistency, calendar & morning checklist',
-    icon: Moon,
-  },
-  {
-    id: 'hydration',
-    label: 'Hydration Tracker',
-    group: 'Daily Care',
-    description: 'Water intake logs, customizable goal & 7d/30d charts',
-    icon: Droplets,
-  },
-  {
-    id: 'nutrition',
-    label: 'Nutrition Journal',
-    group: 'Daily Care',
-    description: 'Balanced meal diary & student nutrition principles',
-    icon: Apple,
-  },
-  {
     id: 'posture',
-    label: 'Posture & Study Wellness',
+    label: 'Eye & Posture',
     group: 'Daily Care',
-    description: '20-20-20 eye care, break timer & desk mobility guides',
+    description: '20-20-20 eye care, break timer & study posture guide',
     icon: Eye,
   },
   {
     id: 'recovery',
-    label: 'Recovery & Rest Center',
+    label: 'Rest & Fatigue',
     group: 'Daily Care',
-    description: 'Rest days, optional fatigue check-in & wellness notes',
+    description: 'Rest days & quick fatigue check-in notes',
     icon: HeartPulse,
   },
   {
-    id: 'analytics',
-    label: 'Health Analytics',
-    group: 'Insights & Controls',
-    description: 'Daily, weekly, monthly & custom line/bar trend reports',
-    icon: BarChart3,
+    id: 'sleep',
+    label: 'Sleep',
+    group: 'Daily Care',
+    description: 'Simple bedtime & wake schedule log',
+    icon: Moon,
   },
   {
-    id: 'calendar',
-    label: 'Health Calendar',
-    group: 'Insights & Controls',
-    description: 'Monthly overview with date-level record edit & delete',
-    icon: CalendarDays,
-  },
-  {
-    id: 'achievements',
-    label: 'Achievements',
-    group: 'Insights & Controls',
-    description: 'Positive student wellness milestones without rankings',
-    icon: Award,
-  },
-  {
-    id: 'settings',
-    label: 'Health Settings & Privacy',
-    group: 'Insights & Controls',
-    description: 'Notifications, quiet hours, voice commands & data export',
-    icon: Bell,
+    id: 'hydration',
+    label: 'Water',
+    group: 'Daily Care',
+    description: 'Daily water intake tracker',
+    icon: Droplets,
   },
 ];
 
@@ -368,7 +319,7 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
             </div>
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
-                Health &amp; Wellness
+                Rest &amp; Exercise
               </h1>
               <p className="text-xs text-cyan-400 font-medium mt-0.5">
                 {activeItem.label}
@@ -460,11 +411,11 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
               </p>
             </div>
             <span className="text-xs font-mono tabular-nums text-[#00D68F] shrink-0">
-              {visibleDirectory.length} of {ALL_HEALTH_MODULE_IDS.length} active
+              {visibleDirectory.length} of {HEALTH_DIRECTORY.length} active
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {HEALTH_MODULE_PRESETS.map((preset) => {
               const isMatch =
                 preset.modules.length === visibleDirectory.length &&

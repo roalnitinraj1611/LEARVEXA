@@ -746,15 +746,10 @@ export const VitalCommandCenterView: React.FC<VitalCommandCenterViewProps> = ({
   return (
     <div className="space-y-6 pb-8">
       {/* Section Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-slate-200 dark:border-slate-800/80 pb-5">
-        <div>
-          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Health Dashboard
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Daily movement, recovery, hydration, sleep &amp; study-health balance.
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between border-b border-slate-200 dark:border-slate-800/80 pb-4">
+        <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          Overview
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button

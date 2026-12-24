@@ -460,22 +460,16 @@ export const StudyPlanMasterView: React.FC<StudyPlanMasterViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header Row */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-white/[0.08] pb-5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-white/[0.08] pb-4">
         <div className="space-y-1 min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
-            Study Plan Master
+            Study Plan
           </h1>
-          {activePlan ? (
+          {activePlan && (
             <p className="text-xs sm:text-sm text-[#929B9B] truncate">
               {activePlan.title} <span aria-hidden="true">·</span>{' '}
-              {activePlan.totalDays} Days <span aria-hidden="true">·</span>{' '}
-              {activePlan.dailyStudyHours}h/day{' '}
-              <span aria-hidden="true">·</span> {activePlan.examGoal}
-            </p>
-          ) : (
-            <p className="text-xs sm:text-sm text-[#929B9B]">
-              15, 30, 50, 60, 90 &amp; custom-day study roadmaps with structured
-              templates, checklists, rescheduling &amp; PDF export.
+              {activePlan.totalDays}d <span aria-hidden="true">·</span>{' '}
+              {activePlan.dailyStudyHours}h/day
             </p>
           )}
         </div>

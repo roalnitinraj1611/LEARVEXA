@@ -162,24 +162,15 @@ export const NotificationBellControl: React.FC<NotificationCenterProps> = ({
               <span className="ml-2 text-amber-400">(Paused)</span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {permissionState === 'default' && (
-              <button
-                type="button"
-                onClick={() => void onRequestPermission()}
-                className="min-h-[34px] px-3 rounded-lg bg-[#00D68F] text-[#050607] text-[11px] font-semibold"
-              >
-                Allow Alerts
-              </button>
-            )}
+          {permissionState === 'default' && (
             <button
               type="button"
-              onClick={onTestAlert}
-              className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.1] text-[#F5F7F7] hover:border-[#00D68F]/50 text-[11px] font-medium"
+              onClick={() => void onRequestPermission()}
+              className="min-h-[34px] px-3 rounded-lg bg-[#00D68F] text-[#050607] text-[11px] font-semibold"
             >
-              Test Alert
+              Allow Alerts
             </button>
-          </div>
+          )}
         </div>
 
         {/* List */}
