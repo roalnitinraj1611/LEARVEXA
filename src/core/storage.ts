@@ -29,7 +29,8 @@ const IDB_NAME = 'focus_study_local_pdfs';
 const IDB_STORE = 'pdf_blobs';
 const JOB_DOC_STORE = 'job_doc_blobs';
 const RINGTONE_STORE = 'alarm_ringtones';
-const IDB_VERSION = 3;
+const FOCUS_BG_STORE = 'focus_backgrounds';
+const IDB_VERSION = 4;
 
 export const DEFAULT_VITAL_WIDGETS: VitalDashboardWidget[] = [
   { id: 'daily_overview', label: 'Daily Wellness Overview', visible: true },
@@ -518,6 +519,9 @@ function openPdfIdb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(RINGTONE_STORE)) {
         db.createObjectStore(RINGTONE_STORE);
       }
+      if (!db.objectStoreNames.contains(FOCUS_BG_STORE)) {
+        db.createObjectStore(FOCUS_BG_STORE);
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -609,15 +613,74 @@ export interface StoredCustomRingtone {
   name: string;
   mimeType: string;
   data: ArrayBuffer;
+  sizeBytes?: number;
+  addedAt?: string;
+}
+
+export interface CustomRingtoneMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  addedAt?: string;
 }
 
 export async function saveCustomRingtoneBlob(
   ringtone: StoredCustomRingtone
 ): Promise<void> {
   const db = await openPdfIdb();
+  const payload: StoredCustomRingtone = {
+    ...ringtone,
+    sizeBytes: ringtone.sizeBytes ?? ringtone.data.byteLength,
+    addedAt: ringtone.addedAt ?? new Date().toISOString(),
+  };
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RINGTONE_STORE, 'readwrite');
-    tx.objectStore(RINGTONE_STORE).put(ringtone, ringtone.id);
+    tx.objectStore(RINGTONE_STORE).put(payload, payload.id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function listCustomRingtonesMeta(): Promise<CustomRingtoneMeta[]> {
+  const db = await openPdfIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(RINGTONE_STORE, 'readonly');
+    const req = tx.objectStore(RINGTONE_STORE).getAll();
+    req.onsuccess = () => {
+      const items = (req.result as StoredCustomRingtone[]) || [];
+      const meta = items.map((it) => ({
+        id: it.id,
+        name: it.name,
+        mimeType: it.mimeType || 'audio/mpeg',
+        sizeBytes: it.sizeBytes ?? (it.data ? it.data.byteLength : 0),
+        addedAt: it.addedAt,
+      }));
+      meta.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+      resolve(meta);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function renameCustomRingtoneBlob(
+  ringtoneId: string,
+  newName: string
+): Promise<void> {
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+  const db = await openPdfIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(RINGTONE_STORE, 'readwrite');
+    const store = tx.objectStore(RINGTONE_STORE);
+    const getReq = store.get(ringtoneId);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredCustomRingtone | undefined;
+      if (existing) {
+        store.put({ ...existing, name: trimmed }, ringtoneId);
+      }
+    };
+    getReq.onerror = () => reject(getReq.error);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -640,6 +703,47 @@ export async function deleteCustomRingtoneBlob(ringtoneId: string): Promise<void
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RINGTONE_STORE, 'readwrite');
     tx.objectStore(RINGTONE_STORE).delete(ringtoneId);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export interface StoredFocusBackground {
+  name: string;
+  mimeType: string;
+  data: ArrayBuffer;
+  updatedAt: string;
+}
+
+const FOCUS_BG_KEY = 'active_custom_bg';
+
+export async function saveFocusBackgroundBlob(
+  bg: StoredFocusBackground
+): Promise<void> {
+  const db = await openPdfIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(FOCUS_BG_STORE, 'readwrite');
+    tx.objectStore(FOCUS_BG_STORE).put(bg, FOCUS_BG_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getFocusBackgroundBlob(): Promise<StoredFocusBackground | null> {
+  const db = await openPdfIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(FOCUS_BG_STORE, 'readonly');
+    const req = tx.objectStore(FOCUS_BG_STORE).get(FOCUS_BG_KEY);
+    req.onsuccess = () => resolve((req.result as StoredFocusBackground) || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function deleteFocusBackgroundBlob(): Promise<void> {
+  const db = await openPdfIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(FOCUS_BG_STORE, 'readwrite');
+    tx.objectStore(FOCUS_BG_STORE).delete(FOCUS_BG_KEY);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

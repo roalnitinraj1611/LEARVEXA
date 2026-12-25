@@ -213,6 +213,8 @@ export const NotificationsAndVoiceView: React.FC<NotificationsAndVoiceViewProps>
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification('LEARVEXA Health', {
         body: 'Posture & Hydration Check: Stand up, rest eyes for 20s, and take a sip of water.',
+        icon: '/pwa-192x192.png',
+        badge: '/icon.svg',
       });
       setNotifFeedback('Check-in reminder sent.');
     } else {

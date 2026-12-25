@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 
 function sanitizeDocxNode(node: Node, key: string): React.ReactNode {
@@ -245,6 +245,15 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
 
   // Image A4 & Multi-Image PDF shared image list
   const [imageFiles, setImageFiles] = useState<Array<{ id: string; file: File; url: string }>>([]);
+  const imageUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = imageUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
   const [a4Config, setA4Config] = useState<A4SheetConfig>({
     orientation: 'portrait',
     arrangement: 'vertical',
@@ -324,11 +333,15 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
     } else {
       setErrorMsg('');
     }
-    const items = valid.map((file) => ({
-      id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      file,
-      url: URL.createObjectURL(file),
-    }));
+    const items = valid.map((file) => {
+      const url = URL.createObjectURL(file);
+      imageUrlsRef.current.add(url);
+      return {
+        id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        url,
+      };
+    });
     setImageFiles((prev) => [...prev, ...items]);
     setMultiPdfBytes(null);
   };
@@ -558,6 +571,10 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    imageFiles.forEach((x) => {
+                      URL.revokeObjectURL(x.url);
+                      imageUrlsRef.current.delete(x.url);
+                    });
                     setImageFiles([]);
                     setMultiPdfBytes(null);
                   }}
@@ -607,9 +624,11 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            setImageFiles((prev) => prev.filter((x) => x.id !== item.id))
-                          }
+                          onClick={() => {
+                            URL.revokeObjectURL(item.url);
+                            imageUrlsRef.current.delete(item.url);
+                            setImageFiles((prev) => prev.filter((x) => x.id !== item.id));
+                          }}
                           className="p-1.5 text-[#929B9B] hover:text-red-400"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -743,12 +762,23 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                       type="button"
                       disabled={busy || imageFiles.length === 0}
                       onClick={async () => {
-                        const bytes = await exportA4SheetOutput(
-                          imageFiles.map((f) => f.file),
-                          a4Config,
-                          'jpg'
-                        );
-                        triggerDownloadBytes(bytes, 'A4_Photo_Sheet.jpg', 'image/jpeg');
+                        setBusy(true);
+                        setErrorMsg('');
+                        try {
+                          const bytes = await exportA4SheetOutput(
+                            imageFiles.map((f) => f.file),
+                            a4Config,
+                            'jpg'
+                          );
+                          triggerDownloadBytes(bytes, 'A4_Photo_Sheet.jpg', 'image/jpeg');
+                          setStatusMsg('Exported print-ready A4 JPG.');
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : 'Failed to export A4 JPG.'
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       className="min-h-[42px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-[#F5F7F7] disabled:opacity-40"
                     >
@@ -758,12 +788,23 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                       type="button"
                       disabled={busy || imageFiles.length === 0}
                       onClick={async () => {
-                        const bytes = await exportA4SheetOutput(
-                          imageFiles.map((f) => f.file),
-                          a4Config,
-                          'png'
-                        );
-                        triggerDownloadBytes(bytes, 'A4_Photo_Sheet.png', 'image/png');
+                        setBusy(true);
+                        setErrorMsg('');
+                        try {
+                          const bytes = await exportA4SheetOutput(
+                            imageFiles.map((f) => f.file),
+                            a4Config,
+                            'png'
+                          );
+                          triggerDownloadBytes(bytes, 'A4_Photo_Sheet.png', 'image/png');
+                          setStatusMsg('Exported print-ready A4 PNG.');
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : 'Failed to export A4 PNG.'
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       className="min-h-[42px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-[#F5F7F7] disabled:opacity-40"
                     >

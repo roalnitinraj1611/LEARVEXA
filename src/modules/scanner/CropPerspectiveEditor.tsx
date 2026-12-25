@@ -189,9 +189,9 @@ export const CropPerspectiveEditor: React.FC<CropPerspectiveEditorProps> = ({
     .join(' ');
 
   return (
-    <div className="fixed inset-0 z-[85] bg-[#050607] flex flex-col">
+    <div className="fixed inset-0 h-[100dvh] z-[85] bg-[#050607] flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2.5 bg-[#0D1012] border-b border-white/[0.08] shrink-0">
+      <div className="flex items-center justify-between px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-[#0D1012] border-b border-white/[0.08] shrink-0">
         <button
           type="button"
           onClick={onCancel}

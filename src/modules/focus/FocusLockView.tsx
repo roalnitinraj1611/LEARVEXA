@@ -15,11 +15,19 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
+  Crown,
+  Headphones,
+  Image as ImageIcon,
+  Square,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   ActiveFocusState,
+  AmbientSoundId,
   AppDatabaseState,
   DayOfWeek,
+  FocusCompletionToneId,
   FocusModeType,
   FocusSession,
   NavSection,
@@ -33,6 +41,18 @@ import {
   getNextArmedAutoLock,
   parseTimeToMinutes,
 } from '../../core/focusLockEngine';
+import {
+  FOCUS_AMBIENT_SOUNDS,
+  FOCUS_COMPLETION_TONES,
+  focusAmbientEngine,
+  getAmbientSoundInfo,
+  getCompletionToneInfo,
+} from '../../core/focusAmbientEngine';
+import {
+  DEFAULT_FOCUS_BG_PRESET,
+  FOCUS_BG_PRESETS,
+  FOCUS_PRO_ACCESS,
+} from '../../core/focusProBackground';
 import {
   FocusTimePicker,
   addMinutesToHHMM,
@@ -59,8 +79,11 @@ interface FocusLockViewProps {
   onAddSubject?: (subject: Subject) => void;
   onUpdateCompletionAlertPrefs: (patch: {
     focusCompletionSound?: boolean;
+    focusCompletionToneId?: FocusCompletionToneId;
     focusCompletionNotification?: boolean;
     focusCompletionVibration?: boolean;
+    focusAmbientSound?: AmbientSoundId;
+    focusAmbientVolume?: number;
   }) => void;
   onNavigate: (section: NavSection) => void;
 }
@@ -75,6 +98,44 @@ const QUICK_END_OFFSETS = [
   { label: '+3h', minutes: 180 },
 ];
 const WEEK_DAYS: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const VIP_FOCUS_PROTOCOLS: Array<{
+  id: string;
+  title: string;
+  minutes: number;
+  mode: FocusModeType;
+  ambient: AmbientSoundId;
+  tone: FocusCompletionToneId;
+  desc: string;
+}> = [
+  {
+    id: 'exam_sprint',
+    title: 'Deep Exam Sprint',
+    minutes: 90,
+    mode: 'Strict',
+    ambient: 'vip_brown_shield',
+    tone: 'vip_zen_gong',
+    desc: '90m Strict · Brown Shield · Zen Gong',
+  },
+  {
+    id: 'recall_revision',
+    title: 'Recall & Revision',
+    minutes: 50,
+    mode: 'Strict',
+    ambient: 'vip_binaural_theta',
+    tone: 'vip_crystal_bowl',
+    desc: '50m Strict · Theta 6 Hz · Crystal Bowl',
+  },
+  {
+    id: 'speed_practice',
+    title: 'Speed Practice',
+    minutes: 25,
+    mode: 'Strict',
+    ambient: 'vip_binaural_alpha',
+    tone: 'vip_royal_bell',
+    desc: '25m Strict · Alpha 10 Hz · Royal Bell',
+  },
+];
 
 export const FocusLockView: React.FC<FocusLockViewProps> = ({
   db,
@@ -150,6 +211,58 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     return Notification.permission;
   });
   const [showSessionSettings, setShowSessionSettings] = useState(false);
+  const [showVipStudio, setShowVipStudio] = useState(false);
+  const [previewingAmbientId, setPreviewingAmbientId] = useState<AmbientSoundId | null>(null);
+  const [activeProtocolId, setActiveProtocolId] = useState<string | null>(null);
+  const ambientPreviewTimerRef = React.useRef<number | null>(null);
+
+  const selectedAmbientId: AmbientSoundId =
+    db.preferences.focusAmbientSound ?? 'none';
+  const ambientVolume = db.preferences.focusAmbientVolume ?? 45;
+  const selectedCompletionToneId: FocusCompletionToneId =
+    db.preferences.focusCompletionToneId ?? 'classic_chime';
+
+  React.useEffect(() => {
+    return () => {
+      if (ambientPreviewTimerRef.current !== null) {
+        window.clearTimeout(ambientPreviewTimerRef.current);
+      }
+      if (!activeSession) {
+        focusAmbientEngine.stop();
+      }
+    };
+  }, [activeSession]);
+
+  const handlePreviewAmbient = (id: AmbientSoundId) => {
+    if (ambientPreviewTimerRef.current !== null) {
+      window.clearTimeout(ambientPreviewTimerRef.current);
+      ambientPreviewTimerRef.current = null;
+    }
+    if (id === 'none' || previewingAmbientId === id) {
+      focusAmbientEngine.stop();
+      setPreviewingAmbientId(null);
+      return;
+    }
+    setPreviewingAmbientId(id);
+    focusAmbientEngine.preview(id, ambientVolume, 4500);
+    ambientPreviewTimerRef.current = window.setTimeout(() => {
+      setPreviewingAmbientId((curr) => (curr === id ? null : curr));
+    }, 4600);
+  };
+
+  const handleApplyVipProtocol = (protocol: (typeof VIP_FOCUS_PROTOCOLS)[number]) => {
+    setUseCustomWindow(false);
+    setDurationMinutes(protocol.minutes);
+    setDurationHoursInput(String(Math.floor(protocol.minutes / 60)));
+    setDurationMinsInput(String(protocol.minutes % 60));
+    setMode(protocol.mode);
+    setActiveProtocolId(protocol.id);
+    onUpdateCompletionAlertPrefs({
+      focusAmbientSound: protocol.ambient,
+      focusCompletionToneId: protocol.tone,
+      focusCompletionSound: true,
+    });
+  };
 
   const handleRequestNotifPermission = async () => {
     if (typeof window === 'undefined' || typeof Notification === 'undefined') {
@@ -309,6 +422,12 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   };
 
   const handleStart = () => {
+    if (ambientPreviewTimerRef.current !== null) {
+      window.clearTimeout(ambientPreviewTimerRef.current);
+      ambientPreviewTimerRef.current = null;
+    }
+    setPreviewingAmbientId(null);
+    focusAmbientEngine.stop();
     if (!useCustomWindow && durationMinutes < 1) {
       normalizeDurationInputs();
       return;
@@ -846,16 +965,19 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     id: 'Strict',
                     title: 'Strict App Lock',
                     desc: 'Full lock until 00:00. Auto-pauses if you switch apps & auto-resumes on return.',
+                    tier: 'VIP',
                   },
                   {
                     id: 'DedicatedKiosk',
                     title: 'Kiosk Deep Lock',
                     desc: 'Fullscreen + strict lock + auto-pause/resume & away-time tracker.',
+                    tier: 'VIP',
                   },
                   {
                     id: 'Normal',
                     title: 'Flexible Normal',
                     desc: 'Allows minimizing, manual pause, and early completion.',
+                    tier: null,
                   },
                 ] as const
               ).map((m) => (
@@ -869,13 +991,55 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                       : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.16]'
                   }`}
                 >
-                  <div className="text-sm font-medium text-[#F5F7F7] flex items-center gap-1.5">
-                    {m.id !== 'Normal' && <Lock className="w-3.5 h-3.5 text-[#00D68F]" />}
-                    <span>{m.title}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-medium text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
+                      {m.id !== 'Normal' && (
+                        <Lock className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                      )}
+                      <span className="truncate">{m.title}</span>
+                    </div>
+                    {m.tier && FOCUS_PRO_ACCESS.isProUnlocked && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30 shrink-0">
+                        <Crown className="w-2.5 h-2.5" />
+                        {m.tier}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 text-xs text-[#929B9B] leading-snug">{m.desc}</div>
                 </button>
               ))}
+            </div>
+
+            {/* Compact Pro Background Quick-Link (opens Settings) */}
+            <div className="mt-2.5 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0D1012] border border-white/[0.06]">
+              <div className="flex items-center gap-2 min-w-0">
+                <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-[11px] text-[#929B9B] truncate">
+                  Screen:{' '}
+                  <strong className="text-[#F5F7F7] font-medium">
+                    {db.preferences.focusBgPreset === 'custom'
+                      ? db.preferences.focusBgCustomName || 'Custom Upload'
+                      : FOCUS_BG_PRESETS.find(
+                          (p) =>
+                            p.id ===
+                            (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET)
+                        )?.name ?? 'Sage Rain Window'}
+                  </strong>
+                </span>
+                {FOCUS_PRO_ACCESS.isProUnlocked && (
+                  <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30 shrink-0">
+                    <Crown className="w-2.5 h-2.5" />
+                    {FOCUS_PRO_ACCESS.tier}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="text-[11px] font-semibold text-[#00D68F] hover:underline whitespace-nowrap shrink-0"
+              >
+                Change
+              </button>
             </div>
           </div>
 
@@ -944,7 +1108,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                 type="button"
                 onClick={() =>
                   focusCompletionRingEngine.preview(
-                    db.preferences.focusCompletionVibration !== false
+                    db.preferences.focusCompletionVibration !== false,
+                    selectedCompletionToneId
                   )
                 }
                 className="min-h-[34px] px-3 rounded-xl text-xs font-semibold border bg-[#121719] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40 inline-flex items-center gap-1.5"
@@ -1032,6 +1197,234 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
             )}
           </div>
 
+          {/* Collapsible VIP Focus Studio: Protocols, Ambient Soundscapes & Completion Tones */}
+          <div className="rounded-xl bg-[#0D1012] border border-amber-400/30 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowVipStudio((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              aria-expanded={showVipStudio}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                    <span>VIP Focus Studio</span>
+                    <span className="text-[10px] font-semibold text-amber-400">
+                      Soundscapes &amp; Presets
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#929B9B] truncate">
+                    {getAmbientSoundInfo(selectedAmbientId).name} ·{' '}
+                    {getCompletionToneInfo(selectedCompletionToneId).name}
+                  </p>
+                </div>
+              </div>
+              {showVipStudio ? (
+                <ChevronUp className="w-4 h-4 text-amber-400 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+              )}
+            </button>
+
+            {showVipStudio && (
+              <div className="p-3.5 pt-3 border-t border-white/[0.06] space-y-4">
+                {/* 1. One-Tap VIP Study Protocols */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-[#929B9B]">
+                    One-Tap VIP Study Protocols
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {VIP_FOCUS_PROTOCOLS.map((proto) => {
+                      const isActive = activeProtocolId === proto.id;
+                      return (
+                        <button
+                          key={proto.id}
+                          type="button"
+                          onClick={() => handleApplyVipProtocol(proto)}
+                          className={`rounded-xl p-2.5 text-left border transition-colors ${
+                            isActive
+                              ? 'bg-amber-400/10 border-amber-400'
+                              : 'bg-[#121719] border-white/[0.08] hover:border-amber-400/45'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                            <span className="truncate">{proto.title}</span>
+                          </div>
+                          <p className="text-[10px] text-[#929B9B] mt-1 truncate">
+                            {proto.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Offline Ambient Soundscapes */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold text-[#929B9B] flex items-center gap-1.5">
+                      <Headphones className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Focus Soundscape (plays inside lock screen)</span>
+                    </div>
+                    {selectedAmbientId !== 'none' && (
+                      <div className="flex items-center gap-2">
+                        {ambientVolume === 0 ? (
+                          <VolumeX className="w-3.5 h-3.5 text-[#929B9B]" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5 text-[#00D68F]" />
+                        )}
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={ambientVolume}
+                          aria-label="Ambient sound volume"
+                          onChange={(e) => {
+                            const vol = Number(e.target.value);
+                            onUpdateCompletionAlertPrefs({ focusAmbientVolume: vol });
+                            if (previewingAmbientId) {
+                              focusAmbientEngine.setVolume(vol);
+                            }
+                          }}
+                          className="w-24 accent-[#00D68F]"
+                        />
+                        <span className="text-[11px] font-mono tabular-nums text-[#F5F7F7] w-8 text-right">
+                          {ambientVolume}%
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {FOCUS_AMBIENT_SOUNDS.map((sound) => {
+                      const selected = selectedAmbientId === sound.id;
+                      const isPreviewing = previewingAmbientId === sound.id;
+                      return (
+                        <div
+                          key={sound.id}
+                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 transition-colors ${
+                            selected
+                              ? sound.isVip
+                                ? 'bg-amber-400/10 border-amber-400'
+                                : 'bg-[#00D68F]/10 border-[#00D68F]'
+                              : sound.isVip
+                              ? 'bg-[#121719] border-amber-400/25 hover:border-amber-400/45'
+                              : 'bg-[#121719] border-white/[0.08]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveProtocolId(null);
+                              onUpdateCompletionAlertPrefs({
+                                focusAmbientSound: sound.id,
+                              });
+                            }}
+                            className="text-left min-w-0 flex-1"
+                          >
+                            <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
+                              {sound.isVip && (
+                                <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                              )}
+                              <span className="truncate">{sound.name}</span>
+                            </div>
+                            <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
+                              {sound.subtitle}
+                            </div>
+                          </button>
+
+                          {sound.id !== 'none' && (
+                            <button
+                              type="button"
+                              onClick={() => handlePreviewAmbient(sound.id)}
+                              aria-label={`Preview ${sound.name}`}
+                              className={`min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
+                                sound.isVip ? 'text-amber-400' : 'text-[#00D68F]'
+                              }`}
+                            >
+                              {isPreviewing ? (
+                                <Square className="w-3 h-3" />
+                              ) : (
+                                <Play className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Completion Ring Tone Selector */}
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <div className="text-[11px] font-semibold text-[#929B9B] flex items-center gap-1.5">
+                    <BellRing className="w-3.5 h-3.5 text-[#00D68F]" />
+                    <span>Session Completion Tone</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {FOCUS_COMPLETION_TONES.map((tone) => {
+                      const selected = selectedCompletionToneId === tone.id;
+                      return (
+                        <div
+                          key={tone.id}
+                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 transition-colors ${
+                            selected
+                              ? tone.isVip
+                                ? 'bg-amber-400/10 border-amber-400'
+                                : 'bg-[#00D68F]/10 border-[#00D68F]'
+                              : tone.isVip
+                              ? 'bg-[#121719] border-amber-400/25 hover:border-amber-400/45'
+                              : 'bg-[#121719] border-white/[0.08]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveProtocolId(null);
+                              onUpdateCompletionAlertPrefs({
+                                focusCompletionToneId: tone.id,
+                                focusCompletionSound: true,
+                              });
+                            }}
+                            className="text-left min-w-0 flex-1"
+                          >
+                            <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1 min-w-0">
+                              {tone.isVip && (
+                                <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                              )}
+                              <span className="truncate">{tone.name}</span>
+                            </div>
+                            <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
+                              {tone.subtitle}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              focusCompletionRingEngine.preview(
+                                db.preferences.focusCompletionVibration !== false,
+                                tone.id
+                              )
+                            }
+                            aria-label={`Preview ${tone.name}`}
+                            className={`min-h-[32px] min-w-[32px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
+                              tone.isVip ? 'text-amber-400' : 'text-[#00D68F]'
+                            }`}
+                          >
+                            <Play className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             disabled={!!activeSession || (!useCustomWindow && durationMinutes < 1)}
@@ -1066,8 +1459,14 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               <div className="flex items-center gap-2">
                 <CalendarClock className="w-5 h-5 text-[#00D68F]" />
                 <div>
-                  <h2 className="text-base font-semibold text-[#F5F7F7]">
-                    Automatic Lock Schedules
+                  <h2 className="text-base font-semibold text-[#F5F7F7] flex items-center gap-2 flex-wrap">
+                    <span>Automatic Lock Schedules</span>
+                    {FOCUS_PRO_ACCESS.isProUnlocked && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                        <Crown className="w-2.5 h-2.5" />
+                        VIP
+                      </span>
+                    )}
                   </h2>
                   <p className="text-[11px] text-[#929B9B]">
                     App opens Focus Lock automatically when time hits

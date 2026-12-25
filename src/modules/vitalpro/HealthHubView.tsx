@@ -38,6 +38,7 @@ import {
   WellnessJournalEntry,
   YogaLog,
 } from '../../core/types';
+import { getTodayDateStr } from '../../core/storage';
 import { VitalCommandCenterView } from './VitalCommandCenterView';
 import { RunningEngineView } from './RunningEngineView';
 import { YogaAndMovementStudioView } from './YogaAndMovementStudioView';
@@ -247,7 +248,7 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `learvexa-health-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `learvexa-health-${getTodayDateStr()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -300,7 +301,7 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `learvexa-health-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `learvexa-health-${getTodayDateStr()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

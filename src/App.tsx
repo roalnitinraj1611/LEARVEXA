@@ -23,6 +23,9 @@ import {
   Heart,
   Zap,
   BellRing,
+  Sunrise,
+  Droplets,
+  Target,
 } from 'lucide-react';
 import {
   ActiveFocusState,
@@ -66,8 +69,10 @@ import {
   startEmergencyBreakState,
   togglePauseFocusState,
 } from './core/focusLockEngine';
+import { focusAmbientEngine } from './core/focusAmbientEngine';
 import { dispatchBrowserNotification } from './core/notificationEngine';
 import {
+  hasNativeLockScreenAlarmEngine,
   initNativeNotifications,
   isNativeCapacitor,
   sendImmediateNativeNotification,
@@ -258,6 +263,11 @@ export default function App() {
     expiresAtMs: number;
   } | null>(null);
   const [wakeUpCheckNowMs, setWakeUpCheckNowMs] = useState<number>(() => Date.now());
+  const [morningBrief, setMorningBrief] = useState<{
+    alarmLabel: string;
+    dismissedAtMs: number;
+    waterLogged: boolean;
+  } | null>(null);
   const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
   const [biometricLocked, setBiometricLocked] = useState<boolean>(
     () => isNativeCapacitor() && Boolean(db.preferences.biometricLockEnabled)
@@ -767,6 +777,8 @@ export default function App() {
       try {
         new Notification(`LEARVEXA Smart Alarm · ${alarm.label}`, {
           body: `Scheduled for ${alarm.time}. Open LEARVEXA to complete or snooze.`,
+          icon: '/pwa-192x192.png',
+          badge: '/icon.svg',
         });
       } catch {
         // Ignore notification errors inside restricted frames
@@ -893,12 +905,18 @@ export default function App() {
         return;
       }
 
+      // When the native Android lock-screen alarm engine (LearvexaAlarm) is active with
+      // notifications enabled, it already rings scheduled & snoozed alarms outside the
+      // WebView with the system alarm sound — skip the duplicate in-app ring.
+      const nativeHandlesScheduledAlarms =
+        hasNativeLockScreenAlarmEngine() && db.preferences.notificationsEnabled;
+
       // 1. Check due snoozed alarms first
       const dueSnooze = snoozedAlarms.find((s) => s.wakeAtMs <= nowMs);
       if (dueSnooze) {
         const matched = db.alarms.find((a) => a.id === dueSnooze.alarmId);
         setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== dueSnooze.alarmId));
-        if (matched) {
+        if (matched && !nativeHandlesScheduledAlarms) {
           setRingingAlarm(matched);
           setActiveSection('alarm');
           dispatchWakeNotification(matched);
@@ -922,9 +940,11 @@ export default function App() {
 
       if (due) {
         triggeredAlarmKeysRef.current.add(`${todayDate}_${hhmm}_${due.id}`);
-        setRingingAlarm(due);
-        setActiveSection('alarm');
-        dispatchWakeNotification(due);
+        if (!nativeHandlesScheduledAlarms) {
+          setRingingAlarm(due);
+          setActiveSection('alarm');
+          dispatchWakeNotification(due);
+        }
       }
     };
     checkAlarms();
@@ -939,7 +959,14 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onAlarmVisibility);
     };
-  }, [db.alarms, ringingAlarm, snoozedAlarms, activeNapEndsAtMs, wakeUpCheckPending]);
+  }, [
+    db.alarms,
+    db.preferences.notificationsEnabled,
+    ringingAlarm,
+    snoozedAlarms,
+    activeNapEndsAtMs,
+    wakeUpCheckPending,
+  ]);
 
   useEffect(() => {
     if (!wakeUpCheckPending) return;
@@ -1024,6 +1051,7 @@ export default function App() {
     }
     setLastCompletedFocusReport(newSession);
     setFocusAwayNotice('');
+    focusAmbientEngine.stop();
     setActiveFocus(null);
     setFocusFullscreenOpen(false);
     setActiveSection('focus');
@@ -1038,6 +1066,7 @@ export default function App() {
         focusCompletionRingEngine.start({
           withSound: soundOn,
           withVibration: vibrateOn,
+          toneId: db.preferences.focusCompletionToneId ?? 'classic_chime',
           maxDurationMs: 45000,
           onAutoStop: () => {
             setFocusCompletionAlert((prev) =>
@@ -1106,6 +1135,7 @@ export default function App() {
     if (document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
     }
+    focusAmbientEngine.stop();
     setActiveFocus(null);
     setFocusFullscreenOpen(false);
   };
@@ -1821,6 +1851,17 @@ export default function App() {
                     expiresAtMs:
                       Date.now() +
                       (sourceAlarm.wakeUpCheckMinutes as number) * 60_000,
+                  });
+                }
+                if (
+                  !isNapTimer &&
+                  historyEntry.outcome === 'completed' &&
+                  !((sourceAlarm?.focusOnDismissMinutes ?? 0) > 0)
+                ) {
+                  setMorningBrief({
+                    alarmLabel: sourceAlarm?.label || historyEntry.alarmLabel || 'Morning Alarm',
+                    dismissedAtMs: Date.now(),
+                    waterLogged: false,
                   });
                 }
                 void stopNativeActiveAlarm();
@@ -2866,16 +2907,36 @@ export default function App() {
         <BiometricLockScreen onUnlocked={() => setBiometricLocked(false)} />
       )}
       {focusCompletionAlert && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#121719] border border-[#00D68F]/45 shadow-2xl p-6 text-center space-y-5">
-            <div className="mx-auto w-16 h-16 rounded-2xl bg-[#00D68F]/15 border border-[#00D68F]/40 flex items-center justify-center">
-              <BellRing
-                className={`w-8 h-8 text-[#00D68F] ${
-                  focusCompletionAlert.ringing ? 'animate-bounce' : ''
-                }`}
-              />
+        <div className="alarm-backdrop-enter fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="alarm-card-enter w-full max-w-md rounded-3xl bg-[#121719] border border-[#00D68F]/40 shadow-2xl p-6 sm:p-7 text-center space-y-5 overflow-hidden relative">
+            <div
+              aria-hidden="true"
+              className="focus-complete-halo pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 h-44 w-44 rounded-full blur-2xl"
+            />
+            <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
+              {focusCompletionAlert.ringing && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="focus-complete-pulse pointer-events-none absolute inset-1 rounded-full border-2 border-[#00D68F]/55"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="focus-complete-pulse-delayed pointer-events-none absolute inset-1 rounded-full border-2 border-cyan-400/50"
+                  />
+                </>
+              )}
+              <div className="focus-complete-ring relative w-[78px] h-[78px] rounded-full p-[3px] shadow-[0_0_24px_-4px_rgba(0,214,143,0.45)]">
+                <div className="w-full h-full rounded-full bg-[#121719] flex items-center justify-center">
+                  <BellRing
+                    className={`w-8 h-8 text-[#00D68F] ${
+                      focusCompletionAlert.ringing ? 'alarm-bell-ring' : ''
+                    }`}
+                  />
+                </div>
+              </div>
             </div>
-            <div className="space-y-1.5">
+            <div className="relative space-y-1.5">
               <p className="text-xs font-semibold tracking-wide text-[#00D68F]">
                 {focusCompletionAlert.ringing
                   ? 'Focus Session Complete · Ringing'
@@ -2891,11 +2952,13 @@ export default function App() {
                 {focusCompletionAlert.actualMinutes}m completed · {focusCompletionAlert.mode} mode
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
                 onClick={handleDismissFocusCompletionAlert}
-                className="flex-1 min-h-[46px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] transition-colors"
+                className={`flex-1 min-h-[46px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] transition-colors ${
+                  focusCompletionAlert.ringing ? 'alarm-cta-pulse' : ''
+                }`}
               >
                 {focusCompletionAlert.ringing ? 'Stop Ring & Done' : 'Done'}
               </button>
@@ -2938,6 +3001,139 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {morningBrief && !ringingAlarm && !isStrictFocusActive && (() => {
+        const today = getTodayDateStr();
+        const todayDay = getCurrentDayOfWeek();
+        const nowObj = new Date();
+        const nowHHMM = `${String(nowObj.getHours()).padStart(2, '0')}:${String(
+          nowObj.getMinutes()
+        ).padStart(2, '0')}`;
+        const todayTarget = db.dailyTargets.find((t) => t.date === today);
+        const activePlan =
+          db.studyPlans.find((p) => p.id === db.activeStudyPlanId) || null;
+        const pendingPlanTasks = activePlan
+          ? (activePlan.days.find((d) => d.date === today)?.tasks || []).filter(
+              (t) => t.status === 'pending'
+            ).length
+          : 0;
+        const nextSlot = [...db.timetable]
+          .filter(
+            (slot) =>
+              (slot.dayOfWeek === todayDay || slot.dayOfWeek === 'Daily') &&
+              slot.status === 'pending' &&
+              slot.endTime > nowHHMM
+          )
+          .sort((a, b) => a.startTime.localeCompare(b.startTime))[0];
+
+        const handleLogMorningWater = () => {
+          if (morningBrief.waterLogged) return;
+          const timeHHMM = `${String(new Date().getHours()).padStart(2, '0')}:${String(
+            new Date().getMinutes()
+          ).padStart(2, '0')}`;
+          const logId = `hyd_${Date.now()}`;
+          setDb((prev) => ({
+            ...prev,
+            vitalPro: {
+              ...prev.vitalPro,
+              hydrationLogs: [
+                {
+                  id: logId,
+                  date: today,
+                  amountMl: 250,
+                  timeHHMM,
+                  beverage: 'Water',
+                  createdAt: new Date().toISOString(),
+                },
+                ...prev.vitalPro.hydrationLogs,
+              ],
+            },
+          }));
+          setMorningBrief((prev) => (prev ? { ...prev, waterLogged: true } : prev));
+        };
+
+        return (
+          <div
+            className={`fixed left-4 right-4 md:left-auto md:right-6 md:w-full md:max-w-sm z-[115] rounded-2xl bg-[#121719] border border-[#00D68F]/40 shadow-2xl p-4 space-y-3 ${
+              wakeUpCheckPending ? 'bottom-40 md:bottom-24' : 'bottom-20 md:bottom-6'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+                  <Sunrise className="w-4 h-4 text-[#00D68F]" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#00D68F]">Morning Brief</p>
+                  <p className="text-xs text-[#F5F7F7] font-medium truncate">
+                    Good start · {morningBrief.alarmLabel}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Morning Brief"
+                onClick={() => setMorningBrief(null)}
+                className="p-1 rounded-lg text-[#929B9B] hover:text-[#F5F7F7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] px-3 py-2.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#929B9B]">Today&apos;s target</span>
+                <span className="font-mono tabular-nums text-[#F5F7F7] font-medium">
+                  {todayTarget
+                    ? `${todayTarget.completedMinutes}/${todayTarget.targetMinutes}m`
+                    : `${db.preferences.focusDefaultDurationMinutes ?? 45}m focus`}
+                </span>
+              </div>
+              {pendingPlanTasks > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#929B9B]">Pending study tasks</span>
+                  <span className="font-mono tabular-nums text-[#F5F7F7] font-medium">
+                    {pendingPlanTasks}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#929B9B]">Next slot</span>
+                <span className="text-[#F5F7F7] font-medium truncate max-w-[190px]">
+                  {nextSlot ? `${nextSlot.startTime} · ${nextSlot.title}` : 'Open schedule'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMorningBrief(null);
+                  setActiveSection('focus');
+                }}
+                className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <Target className="w-3.5 h-3.5" />
+                Start Focus
+              </button>
+              <button
+                type="button"
+                disabled={morningBrief.waterLogged}
+                onClick={handleLogMorningWater}
+                className={`flex-1 min-h-[38px] px-3 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  morningBrief.waterLogged
+                    ? 'bg-[#00D68F]/10 border-[#00D68F]/35 text-[#00D68F]'
+                    : 'bg-[#0D1012] border-white/[0.1] text-[#F5F7F7] hover:bg-white/[0.04]'
+                }`}
+              >
+                <Droplets className="w-3.5 h-3.5" />
+                {morningBrief.waterLogged ? '250ml Logged' : '+250ml Water'}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {showFirstTimeGuide && !isStrictFocusActive && (
         <FirstTimeGuideModal onClose={() => setShowFirstTimeGuide(false)} />

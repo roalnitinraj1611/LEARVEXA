@@ -20,6 +20,7 @@
       "showSpinner": false
     },
     "LocalNotifications": {
+      "smallIcon": "ic_stat_learvexa",
       "iconColor": "#00D68F"
     }
   }

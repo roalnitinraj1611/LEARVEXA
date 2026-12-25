@@ -11,13 +11,17 @@ import {
   Brain,
   Calculator,
   Camera,
+  Check,
   CheckCircle2,
   Clock,
+  Crown,
   Download,
+  Flame,
   Info,
   Keyboard,
   Moon,
   Music,
+  Pencil,
   Play,
   Plus,
   QrCode,
@@ -31,6 +35,7 @@ import {
   Vibrate,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   AlarmAlertMode,
@@ -72,10 +77,14 @@ import {
   requestNativeNotificationPermission,
 } from '../../core/nativeNotifications';
 import {
+  CustomRingtoneMeta,
   deleteCustomRingtoneBlob,
   getTodayDateStr,
+  listCustomRingtonesMeta,
+  renameCustomRingtoneBlob,
   saveCustomRingtoneBlob,
 } from '../../core/storage';
+import { FOCUS_PRO_ACCESS } from '../../core/focusProBackground';
 
 interface SnoozedAlarmItem {
   alarmId: string;
@@ -108,6 +117,7 @@ const VIBRATION_MODES: AlarmVibrationMode[] = ['strong', 'continuous', 'pulse'];
 
 const CATEGORY_TABS: Array<{ id: 'all' | AlarmRingtoneCategory; label: string }> = [
   { id: 'all', label: 'All Tones' },
+  { id: 'vip', label: 'VIP' },
   { id: 'traditional', label: 'Traditional' },
   { id: 'digital', label: 'Digital' },
   { id: 'bell', label: 'Bell' },
@@ -115,6 +125,14 @@ const CATEGORY_TABS: Array<{ id: 'all' | AlarmRingtoneCategory; label: string }>
   { id: 'nature', label: 'Nature' },
   { id: 'custom', label: 'Custom' },
 ];
+
+function formatAudioFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 interface MathQuestion {
   prompt: string;
@@ -184,8 +202,27 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const [editingAlarm, setEditingAlarm] = useState<AlarmConfiguration | null>(null);
   const [ringtoneCategory, setRingtoneCategory] = useState<'all' | AlarmRingtoneCategory>('all');
   const [previewingSoundId, setPreviewingSoundId] = useState<AlarmSoundId | null>(null);
+  const [previewingCustomId, setPreviewingCustomId] = useState<string | null>(null);
+  const [customLibrary, setCustomLibrary] = useState<CustomRingtoneMeta[]>([]);
+  const [renamingCustomId, setRenamingCustomId] = useState<string | null>(null);
+  const [renameCustomDraft, setRenameCustomDraft] = useState('');
+  const [confirmDeleteCustomId, setConfirmDeleteCustomId] = useState<string | null>(null);
   const [customUploadStatus, setCustomUploadStatus] = useState('');
+  const [applyAllToneStatus, setApplyAllToneStatus] = useState('');
   const [editorError, setEditorError] = useState('');
+
+  const refreshCustomLibrary = async () => {
+    try {
+      const list = await listCustomRingtonesMeta();
+      setCustomLibrary(list);
+    } catch {
+      // Ignore IndexedDB unavailability
+    }
+  };
+
+  useEffect(() => {
+    void refreshCustomLibrary();
+  }, []);
   const [dismissSuccessBanner, setDismissSuccessBanner] = useState('');
   const [notifPermission, setNotifPermission] = useState<string>(() => {
     if (isNativeCapacitor()) return 'default';
@@ -446,12 +483,24 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       customRingtoneId?: string;
     }
   ) => {
-    if (previewingSoundId === soundId) {
+    const targetCustomId = opts?.customRingtoneId ?? editingAlarm?.customRingtoneId;
+    const isSameCustom =
+      soundId === 'custom_audio' &&
+      Boolean(targetCustomId) &&
+      previewingCustomId === targetCustomId;
+
+    if (
+      (soundId !== 'custom_audio' && previewingSoundId === soundId) ||
+      isSameCustom
+    ) {
       alarmAudioEngine.stopAll();
       setPreviewingSoundId(null);
+      setPreviewingCustomId(null);
       return;
     }
+
     setPreviewingSoundId(soundId);
+    setPreviewingCustomId(soundId === 'custom_audio' ? targetCustomId || null : null);
     await alarmAudioEngine.preview({
       soundId,
       volumePercent: opts?.volumePercent ?? editingAlarm?.volumePercent ?? 90,
@@ -459,11 +508,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       vibration: opts?.vibration ?? editingAlarm?.vibration ?? true,
       vibrationMode: opts?.vibrationMode ?? editingAlarm?.vibrationMode ?? 'strong',
       alertMode: 'sound_vibration',
-      customRingtoneId: opts?.customRingtoneId ?? editingAlarm?.customRingtoneId,
+      customRingtoneId: targetCustomId,
     });
     window.setTimeout(() => {
       setPreviewingSoundId((curr) => (curr === soundId ? null : curr));
-    }, 1800);
+      if (soundId === 'custom_audio' && targetCustomId) {
+        setPreviewingCustomId((curr) => (curr === targetCustomId ? null : curr));
+      }
+    }, 2200);
   };
 
   const handleTestVibrationOnly = (mode: AlarmVibrationMode) => {
@@ -475,36 +527,130 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     if (!file || !editingAlarm) return;
     if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac)$/i.test(file.name)) {
       setCustomUploadStatus('Please select a valid audio file (.mp3, .wav, .ogg, .m4a).');
+      e.target.value = '';
       return;
     }
     if (file.size > 15 * 1024 * 1024) {
       setCustomUploadStatus('Audio file exceeds 15 MB local limit.');
+      e.target.value = '';
       return;
     }
 
     try {
       const data = await file.arrayBuffer();
       const ringtoneId = `rt_${Date.now()}`;
-      if (editingAlarm.customRingtoneId) {
-        await deleteCustomRingtoneBlob(editingAlarm.customRingtoneId).catch(() => {});
-      }
+      const cleanName = file.name.replace(/\.[^.]+$/, '') || file.name;
       await saveCustomRingtoneBlob({
         id: ringtoneId,
-        name: file.name,
+        name: cleanName,
         mimeType: file.type || 'audio/mpeg',
         data,
+        sizeBytes: file.size,
+        addedAt: new Date().toISOString(),
       });
+      await refreshCustomLibrary();
       setEditingAlarm({
         ...editingAlarm,
         soundId: 'custom_audio',
+        alertMode: 'sound_vibration',
         customRingtoneId: ringtoneId,
-        customRingtoneName: file.name,
+        customRingtoneName: cleanName,
       });
-      setCustomUploadStatus(`Saved locally: ${file.name}`);
+      setCustomUploadStatus(`Added to Custom Library: ${cleanName}`);
     } catch {
       setCustomUploadStatus('Could not store audio file locally.');
     }
     e.target.value = '';
+  };
+
+  const handleRenameCustomSound = async (ringtoneId: string) => {
+    const trimmed = renameCustomDraft.trim();
+    if (!trimmed) {
+      setRenamingCustomId(null);
+      return;
+    }
+    try {
+      await renameCustomRingtoneBlob(ringtoneId, trimmed);
+      await refreshCustomLibrary();
+      if (editingAlarm && editingAlarm.customRingtoneId === ringtoneId) {
+        setEditingAlarm({ ...editingAlarm, customRingtoneName: trimmed });
+      }
+      db.alarms
+        .filter((a) => a.customRingtoneId === ringtoneId)
+        .forEach((a) => onSaveAlarm({ ...a, customRingtoneName: trimmed }));
+      setCustomUploadStatus(`Renamed sound to "${trimmed}".`);
+    } catch {
+      setCustomUploadStatus('Could not rename custom audio.');
+    }
+    setRenamingCustomId(null);
+    setRenameCustomDraft('');
+  };
+
+  const handleDeleteCustomSound = async (ringtoneId: string) => {
+    try {
+      if (previewingCustomId === ringtoneId) {
+        alarmAudioEngine.stopAll();
+        setPreviewingCustomId(null);
+        setPreviewingSoundId(null);
+      }
+      await deleteCustomRingtoneBlob(ringtoneId);
+      await refreshCustomLibrary();
+      if (editingAlarm && editingAlarm.customRingtoneId === ringtoneId) {
+        setEditingAlarm({
+          ...editingAlarm,
+          soundId:
+            editingAlarm.soundId === 'custom_audio'
+              ? 'vip_golden_horizon'
+              : editingAlarm.soundId,
+          customRingtoneId: undefined,
+          customRingtoneName: undefined,
+        });
+      }
+      db.alarms
+        .filter((a) => a.customRingtoneId === ringtoneId)
+        .forEach((a) =>
+          onSaveAlarm({
+            ...a,
+            soundId:
+              a.soundId === 'custom_audio' ? 'vip_golden_horizon' : a.soundId,
+            customRingtoneId: undefined,
+            customRingtoneName: undefined,
+          })
+        );
+      setCustomUploadStatus('Removed custom sound from local library.');
+    } catch {
+      setCustomUploadStatus('Could not remove custom audio.');
+    }
+    setConfirmDeleteCustomId(null);
+  };
+
+  const handleApplyToneToAllAlarms = () => {
+    if (!editingAlarm || db.alarms.length === 0) return;
+    const toneName = getRingtoneInfo(
+      editingAlarm.soundId,
+      editingAlarm.customRingtoneName
+    ).name;
+    db.alarms.forEach((a) => {
+      onSaveAlarm({
+        ...a,
+        soundId: editingAlarm.soundId,
+        alertMode: editingAlarm.alertMode ?? 'sound_vibration',
+        customRingtoneId:
+          editingAlarm.soundId === 'custom_audio'
+            ? editingAlarm.customRingtoneId
+            : a.customRingtoneId,
+        customRingtoneName:
+          editingAlarm.soundId === 'custom_audio'
+            ? editingAlarm.customRingtoneName
+            : a.customRingtoneName,
+      });
+    });
+    setApplyAllToneStatus(
+      editingAlarm.alertMode === 'vibration_only'
+        ? `Set Vibration Only on ${db.alarms.length} alarms.`
+        : `Applied "${toneName}" to ${db.alarms.length} alarms.`
+    );
+    window.setTimeout(() => setApplyAllToneStatus(''), 3500);
   };
 
   // ============================================================================
@@ -1156,6 +1302,124 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     () => getNextAlarmOccurrence(db.alarms, now),
     [db.alarms, now]
   );
+
+  const wakeStreakStats = useMemo(() => {
+    const toLocalDateKey = (date: Date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+        date.getDate()
+      ).padStart(2, '0')}`;
+
+    const realRecords = db.alarmHistory.filter(
+      (h) => !h.isSampleData && h.alarmId !== 'nap_timer'
+    );
+
+    const byDate = new Map<
+      string,
+      { completed: number; missed: number; snoozed: number; emergency: number }
+    >();
+
+    for (const h of realRecords) {
+      let key = h.triggeredDate;
+      if (!key) {
+        const parsed = new Date(h.triggeredAt);
+        if (Number.isNaN(parsed.getTime())) continue;
+        key = toLocalDateKey(parsed);
+      }
+      const bucket = byDate.get(key) || {
+        completed: 0,
+        missed: 0,
+        snoozed: 0,
+        emergency: 0,
+      };
+      if (h.outcome === 'completed') bucket.completed += 1;
+      else if (h.outcome === 'missed') bucket.missed += 1;
+      else if (h.outcome === 'snoozed') bucket.snoozed += 1;
+      else bucket.emergency += 1;
+      byDate.set(key, bucket);
+    }
+
+    const getDayStatus = (
+      key: string
+    ): 'completed' | 'snoozed' | 'missed' | 'none' => {
+      const b = byDate.get(key);
+      if (!b) return 'none';
+      if (b.missed > 0 && b.completed === 0) return 'missed';
+      if (b.completed > 0 && b.missed === 0) return 'completed';
+      if (b.completed > 0 && b.missed > 0) return 'snoozed';
+      return 'snoozed';
+    };
+
+    const isCleanWakeDay = (key: string): boolean => {
+      const b = byDate.get(key);
+      return Boolean(b && b.completed > 0 && b.missed === 0);
+    };
+
+    const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const last7Days: Array<{
+      key: string;
+      label: string;
+      status: 'completed' | 'snoozed' | 'missed' | 'none';
+      isToday: boolean;
+    }> = [];
+
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = toLocalDateKey(d);
+      last7Days.push({
+        key,
+        label: weekdayLabels[d.getDay()],
+        status: getDayStatus(key),
+        isToday: offset === 0,
+      });
+    }
+
+    const active7 = last7Days.filter((d) => d.status !== 'none');
+    const clean7 = last7Days.filter((d) => d.status === 'completed');
+    const onTimeRatePct =
+      active7.length > 0 ? Math.round((clean7.length / active7.length) * 100) : null;
+
+    // Current consecutive clean wake-up streak (ending today, or yesterday if today has no log yet)
+    const todayKey = toLocalDateKey(now);
+    const startOffset = byDate.has(todayKey) ? 0 : 1;
+    let currentStreak = 0;
+    for (let offset = startOffset; offset < 365; offset++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = toLocalDateKey(d);
+      if (isCleanWakeDay(key)) {
+        currentStreak += 1;
+      } else {
+        break;
+      }
+    }
+
+    // Best streak across all real logged dates
+    const cleanDatesSorted = Array.from(byDate.keys())
+      .filter((k) => isCleanWakeDay(k))
+      .sort();
+    let bestStreak = 0;
+    let running = 0;
+    let prevMs: number | null = null;
+    for (const key of cleanDatesSorted) {
+      const [yy, mm, dd] = key.split('-').map(Number);
+      const ms = new Date(yy, (mm || 1) - 1, dd || 1).getTime();
+      if (prevMs !== null && Math.round((ms - prevMs) / 86_400_000) === 1) {
+        running += 1;
+      } else {
+        running = 1;
+      }
+      if (running > bestStreak) bestStreak = running;
+      prevMs = ms;
+    }
+
+    return {
+      hasAnyHistory: byDate.size > 0,
+      currentStreak,
+      bestStreak,
+      onTimeRatePct,
+      last7Days,
+      totalCompletedDays: cleanDatesSorted.length,
+    };
+  }, [db.alarmHistory, now]);
 
   const filteredCatalog = useMemo(() => {
     if (ringtoneCategory === 'all') return ALARM_RINGTONE_CATALOG;
@@ -1874,6 +2138,77 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         )}
       </div>
 
+      {/* Wake-Up Consistency Streak & 7-Day Bar (real non-sample alarm history only) */}
+      <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+            <Flame className="w-5 h-5 text-[#00D68F]" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2">
+              <span className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+                {wakeStreakStats.currentStreak}d
+              </span>
+              <span className="text-xs font-medium text-[#929B9B]">Wake-Up Streak</span>
+            </div>
+            <p className="text-xs text-[#929B9B] mt-0.5 truncate">
+              {wakeStreakStats.hasAnyHistory ? (
+                <>
+                  Best <span className="font-mono tabular-nums text-[#F5F7F7]">{wakeStreakStats.bestStreak}d</span>
+                  {wakeStreakStats.onTimeRatePct !== null && (
+                    <>
+                      {' · '}7d on-time{' '}
+                      <span className="font-mono tabular-nums text-[#00D68F]">
+                        {wakeStreakStats.onTimeRatePct}%
+                      </span>
+                    </>
+                  )}
+                </>
+              ) : (
+                'Complete an alarm to start tracking your consistency.'
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0" aria-label="Last 7 days wake-up consistency">
+          {wakeStreakStats.last7Days.map((day) => {
+            const barClass =
+              day.status === 'completed'
+                ? 'bg-[#00D68F] border-[#00D68F]'
+                : day.status === 'snoozed'
+                ? 'bg-amber-400/80 border-amber-400'
+                : day.status === 'missed'
+                ? 'bg-red-500/80 border-red-500'
+                : 'bg-[#0D1012] border-white/[0.08]';
+            const titleText =
+              day.status === 'completed'
+                ? `${day.key}: Woke up on time`
+                : day.status === 'snoozed'
+                ? `${day.key}: Snoozed / interrupted`
+                : day.status === 'missed'
+                ? `${day.key}: Missed alarm`
+                : `${day.key}: No alarm logged`;
+            return (
+              <div key={day.key} className="flex flex-col items-center gap-1" title={titleText}>
+                <span
+                  className={`w-6 h-2.5 sm:w-7 rounded-full border transition-colors ${barClass} ${
+                    day.isToday ? 'ring-1 ring-[#00D68F]/40 ring-offset-1 ring-offset-[#121719]' : ''
+                  }`}
+                />
+                <span
+                  className={`text-[10px] font-medium ${
+                    day.isToday ? 'text-[#F5F7F7]' : 'text-[#929B9B]'
+                  }`}
+                >
+                  {day.label.slice(0, 2)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Alarm Editor & QR Setup Wizard & Vibration/Ringtone Studio */}
       {editingAlarm && (
         <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/40 p-5 sm:p-6 space-y-6">
@@ -2076,8 +2411,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#F5F7F7]">
-                        {opt.title}
+                      <span className="text-sm font-semibold text-[#F5F7F7] flex items-center gap-1.5 flex-wrap">
+                        <span>{opt.title}</span>
+                        {opt.id === 'qr' && FOCUS_PRO_ACCESS.isProUnlocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                            <Crown className="w-2.5 h-2.5" />
+                            VIP
+                          </span>
+                        )}
                       </span>
                       {active && (
                         <CheckCircle2 className="w-4 h-4 text-[#00D68F] shrink-0" />
@@ -2359,7 +2700,13 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     }
                     className="accent-[#00D68F]"
                   />
-                  Memory Sequence
+                  <span>Memory Sequence</span>
+                  {FOCUS_PRO_ACCESS.isProUnlocked && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                      <Crown className="w-2.5 h-2.5" />
+                      VIP
+                    </span>
+                  )}
                 </label>
                 <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
                   <input
@@ -2379,7 +2726,13 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     }
                     className="accent-[#00D68F]"
                   />
-                  Typing Phrase
+                  <span>Typing Phrase</span>
+                  {FOCUS_PRO_ACCESS.isProUnlocked && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                      <Crown className="w-2.5 h-2.5" />
+                      VIP
+                    </span>
+                  )}
                 </label>
                 <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
                   <input
@@ -2400,7 +2753,13 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     }
                     className="accent-[#00D68F]"
                   />
-                  Shake Phone
+                  <span>Shake Phone</span>
+                  {FOCUS_PRO_ACCESS.isProUnlocked && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                      <Crown className="w-2.5 h-2.5" />
+                      VIP
+                    </span>
+                  )}
                 </label>
               </div>
               <div className="space-y-3">
@@ -2456,146 +2815,345 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             </div>
           </div>
 
-          {/* 2. Ringtone Studio + Strong Vibration System */}
+          {/* 2. VIP Ringtone Selector & Custom Alert Sound Manager */}
           <div className="space-y-4 pt-3 border-t border-white/[0.06]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-[#F5F7F7] flex items-center gap-2">
-                  <Music className="w-4 h-4 text-[#00D68F]" />
-                  Ringtone &amp; Loud Audio Studio
+                  <Crown className="w-4 h-4 text-amber-400" />
+                  VIP Ringtone &amp; Sound Studio
                 </h3>
-                <p className="text-xs text-[#929B9B]">
+                <p className="text-xs text-[#929B9B] truncate">
                   Selected:{' '}
-                  {editingAlarm.alertMode === 'vibration_only'
-                    ? 'Vibration Only (Sound Muted)'
-                    : getRingtoneInfo(
+                  {editingAlarm.alertMode === 'vibration_only' ? (
+                    'Vibration Only (Sound Muted)'
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[#F5F7F7] font-medium">
+                      {getRingtoneInfo(
                         editingAlarm.soundId,
                         editingAlarm.customRingtoneName
-                      ).name}
+                      ).isVip && <Crown className="w-3 h-3 text-amber-400" />}
+                      {
+                        getRingtoneInfo(
+                          editingAlarm.soundId,
+                          editingAlarm.customRingtoneName
+                        ).name
+                      }
+                    </span>
+                  )}
                 </p>
               </div>
 
-              <label className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto">
-                <Upload className="w-3.5 h-3.5 text-[#00D68F]" />
-                Upload Custom Ringtone
-                <input
-                  type="file"
-                  accept="audio/*,.mp3,.wav,.ogg,.m4a"
-                  onChange={handleUploadCustomRingtone}
-                  className="hidden"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {db.alarms.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleApplyToneToAllAlarms}
+                    className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 whitespace-nowrap"
+                  >
+                    Apply to All ({db.alarms.length})
+                  </button>
+                )}
+                <label className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-amber-400/40 text-xs font-semibold text-amber-400 hover:bg-amber-400/10 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" />
+                  Add Custom Sound
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac"
+                    onChange={handleUploadCustomRingtone}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
-            {customUploadStatus && (
-              <p className="text-xs text-[#00D68F]">{customUploadStatus}</p>
+            {(customUploadStatus || applyAllToneStatus) && (
+              <p className="text-xs text-[#00D68F]">
+                {applyAllToneStatus || customUploadStatus}
+              </p>
             )}
 
             {/* Category Tabs */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {CATEGORY_TABS.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setRingtoneCategory(cat.id)}
-                  className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
-                    ringtoneCategory === cat.id
-                      ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                      : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Ringtone Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
-              {(ringtoneCategory === 'all' || ringtoneCategory === 'custom') &&
-                editingAlarm.customRingtoneId && (
-                  <div
-                    className={`rounded-xl p-3 border flex items-center justify-between gap-2 ${
-                      editingAlarm.soundId === 'custom_audio'
-                        ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                        : 'bg-[#0D1012] border-white/[0.08]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingAlarm({ ...editingAlarm, soundId: 'custom_audio' })
-                      }
-                      className="text-left min-w-0 flex-1"
-                    >
-                      <div className="text-xs font-semibold text-[#F5F7F7] truncate">
-                        {editingAlarm.customRingtoneName || 'Custom Audio'}
-                      </div>
-                      <div className="text-[11px] text-[#00D68F] mt-0.5">
-                        Custom File · Local
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePreviewTone('custom_audio')}
-                      className="min-h-[40px] min-w-[40px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#00D68F]"
-                      aria-label="Preview custom ringtone"
-                    >
-                      {previewingSoundId === 'custom_audio' ? (
-                        <Square className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                )}
-
-              {ringtoneCategory === 'custom' && !editingAlarm.customRingtoneId && (
-                <div className="sm:col-span-2 lg:col-span-3 rounded-xl bg-[#0D1012] border border-white/[0.08] p-4 text-xs text-[#929B9B]">
-                  No custom audio file attached to this alarm yet. Use &ldquo;Upload Custom Ringtone&rdquo; above to pick a local MP3, WAV, OGG, or M4A file.
-                </div>
-              )}
-
-              {filteredCatalog.map((tone) => {
-                const selected = editingAlarm.soundId === tone.id;
-                const isPreviewing = previewingSoundId === tone.id;
+              {CATEGORY_TABS.map((cat) => {
+                const isVipTab = cat.id === 'vip';
+                const isActive = ringtoneCategory === cat.id;
                 return (
-                  <div
-                    key={tone.id}
-                    className={`rounded-xl p-3 border flex items-center justify-between gap-2 transition-colors ${
-                      selected
-                        ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                        : 'bg-[#0D1012] border-white/[0.08]'
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setRingtoneCategory(cat.id)}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors inline-flex items-center gap-1.5 ${
+                      isActive
+                        ? isVipTab
+                          ? 'bg-amber-400/15 border-amber-400 text-amber-400'
+                          : 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                        : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingAlarm({ ...editingAlarm, soundId: tone.id })
-                      }
-                      className="text-left min-w-0 flex-1"
-                    >
-                      <div className="text-xs font-semibold text-[#F5F7F7] truncate">
-                        {tone.name}
-                      </div>
-                      <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
-                        {tone.categoryLabel} · {tone.loudnessLabel}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePreviewTone(tone.id)}
-                      className="min-h-[40px] min-w-[40px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
-                      aria-label={`Preview ${tone.name}`}
-                    >
-                      {isPreviewing ? (
-                        <Square className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
+                    {isVipTab && <Crown className="w-3.5 h-3.5" />}
+                    {cat.label}
+                    {cat.id === 'custom' && customLibrary.length > 0 && (
+                      <span className="font-mono text-[10px] opacity-80">
+                        ({customLibrary.length})
+                      </span>
+                    )}
+                  </button>
                 );
               })}
             </div>
+
+            {/* VIP Header Callout when viewing VIP tab */}
+            {ringtoneCategory === 'vip' && (
+              <div className="rounded-xl bg-amber-400/10 border border-amber-400/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-amber-400">
+                    VIP Signature Collection
+                  </p>
+                  <p className="text-[11px] text-[#929B9B]">
+                    Multi-layered studio tones crafted offline for clear, composed mornings.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-amber-400 shrink-0">
+                  5 tones
+                </span>
+              </div>
+            )}
+
+            {/* Built-in & VIP Ringtone Cards */}
+            {ringtoneCategory !== 'custom' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                {filteredCatalog.map((tone) => {
+                  const selected = editingAlarm.soundId === tone.id;
+                  const isPreviewing = previewingSoundId === tone.id;
+                  return (
+                    <div
+                      key={tone.id}
+                      className={`rounded-xl p-3 border flex items-center justify-between gap-2 transition-colors ${
+                        selected
+                          ? tone.isVip
+                            ? 'bg-amber-400/10 border-amber-400'
+                            : 'bg-[#00D68F]/10 border-[#00D68F]'
+                          : tone.isVip
+                          ? 'bg-[#0D1012] border-amber-400/25 hover:border-amber-400/50'
+                          : 'bg-[#0D1012] border-white/[0.08]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingAlarm({
+                            ...editingAlarm,
+                            soundId: tone.id,
+                            alertMode: 'sound_vibration',
+                          })
+                        }
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
+                          {tone.isVip && (
+                            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                          )}
+                          <span className="truncate">{tone.name}</span>
+                        </div>
+                        <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                          {tone.categoryLabel} · {tone.loudnessLabel}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePreviewTone(tone.id)}
+                        className={`min-h-[38px] min-w-[38px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center shrink-0 ${
+                          tone.isVip ? 'text-amber-400' : 'text-[#00D68F]'
+                        }`}
+                        aria-label={`Preview ${tone.name}`}
+                      >
+                        {isPreviewing ? (
+                          <Square className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Custom Alert Sound Library Manager */}
+            {(ringtoneCategory === 'custom' || customLibrary.length > 0) && (
+              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Music className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                    <span className="text-xs font-semibold text-[#F5F7F7]">
+                      Custom Alert Sound Library
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono tabular-nums text-[#929B9B]">
+                    {customLibrary.length}{' '}
+                    {customLibrary.length === 1 ? 'file' : 'files'} ·{' '}
+                    {formatAudioFileSize(
+                      customLibrary.reduce((sum, item) => sum + item.sizeBytes, 0)
+                    )}{' '}
+                    local
+                  </span>
+                </div>
+
+                {customLibrary.length === 0 ? (
+                  <p className="text-xs text-[#929B9B]">
+                    No custom alert sounds saved yet. Upload MP3, WAV, OGG, M4A, or AAC files (up to 15 MB each) to build your private offline alarm library.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {customLibrary.map((item) => {
+                      const isSelected =
+                        editingAlarm.soundId === 'custom_audio' &&
+                        editingAlarm.customRingtoneId === item.id;
+                      const isPreviewing = previewingCustomId === item.id;
+                      const isRenaming = renamingCustomId === item.id;
+                      const isConfirmingDelete = confirmDeleteCustomId === item.id;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-[#00D68F]/10 border-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.06]'
+                          }`}
+                        >
+                          {isRenaming ? (
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={renameCustomDraft}
+                                onChange={(e) => setRenameCustomDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    void handleRenameCustomSound(item.id);
+                                  } else if (e.key === 'Escape') {
+                                    setRenamingCustomId(null);
+                                  }
+                                }}
+                                autoFocus
+                                maxLength={60}
+                                aria-label="Rename custom sound"
+                                className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-[#00D68F]/50 text-xs text-[#F5F7F7] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleRenameCustomSound(item.id)}
+                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#00D68F] text-[#050607] flex items-center justify-center shrink-0"
+                                aria-label="Save new name"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingCustomId(null)}
+                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] flex items-center justify-center shrink-0"
+                                aria-label="Cancel rename"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingAlarm({
+                                    ...editingAlarm,
+                                    soundId: 'custom_audio',
+                                    alertMode: 'sound_vibration',
+                                    customRingtoneId: item.id,
+                                    customRingtoneName: item.name,
+                                  })
+                                }
+                                className="text-left min-w-0 flex-1"
+                              >
+                                <div className="text-xs font-semibold text-[#F5F7F7] truncate">
+                                  {item.name}
+                                </div>
+                                <div className="text-[11px] font-mono tabular-nums text-[#929B9B] mt-0.5">
+                                  {formatAudioFileSize(item.sizeBytes)} ·{' '}
+                                  <span className={isSelected ? 'text-[#00D68F]' : ''}>
+                                    {isSelected ? 'Active on alarm' : 'Tap to select'}
+                                  </span>
+                                </div>
+                              </button>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isConfirmingDelete ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteCustomSound(item.id)}
+                                      className="min-h-[34px] px-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-[11px] font-semibold text-red-400"
+                                    >
+                                      Delete
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteCustomId(null)}
+                                      className="min-h-[34px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#929B9B]"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleTogglePreviewTone('custom_audio', {
+                                          customRingtoneId: item.id,
+                                        })
+                                      }
+                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F]"
+                                      aria-label={`Preview ${item.name}`}
+                                    >
+                                      {isPreviewing ? (
+                                        <Square className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Play className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRenamingCustomId(item.id);
+                                        setRenameCustomDraft(item.name);
+                                        setConfirmDeleteCustomId(null);
+                                      }}
+                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
+                                      aria-label={`Rename ${item.name}`}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setConfirmDeleteCustomId(item.id);
+                                        setRenamingCustomId(null);
+                                      }}
+                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-red-400"
+                                      aria-label={`Delete ${item.name}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Volume + Strong Vibration Controls */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-[#0D1012] border border-white/[0.06] p-4">
@@ -2840,7 +3398,15 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#F5F7F7]">Wake-Up Check</span>
+                    <span className="text-[#F5F7F7] flex items-center gap-1.5">
+                      <span>Wake-Up Check</span>
+                      {FOCUS_PRO_ACCESS.isProUnlocked && (
+                        <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                          <Crown className="w-2.5 h-2.5" />
+                          Pro
+                        </span>
+                      )}
+                    </span>
                     <div className="flex gap-1.5">
                       {([0, 2, 5] as const).map((m) => (
                         <button
@@ -2862,7 +3428,15 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#F5F7F7]">Focus After Dismiss</span>
+                    <span className="text-[#F5F7F7] flex items-center gap-1.5">
+                      <span>Focus After Dismiss</span>
+                      {FOCUS_PRO_ACCESS.isProUnlocked && (
+                        <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                          <Crown className="w-2.5 h-2.5" />
+                          Pro
+                        </span>
+                      )}
+                    </span>
                     <div className="flex gap-1.5">
                       {([0, 25, 45, 60] as const).map((m) => (
                         <button
@@ -2972,6 +3546,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00D68F]">
                           <QrCode className="w-3.5 h-3.5" />
                           QR
+                        </span>
+                      )}
+                      {toneInfo.isVip && alarm.alertMode !== 'vibration_only' && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400">
+                          <Crown className="w-3 h-3" />
+                          VIP
                         </span>
                       )}
                       {(alarm.focusOnDismissMinutes ?? 0) > 0 && (

@@ -2,6 +2,7 @@ import {
   ActiveFocusState,
   AppDatabaseState,
   DayOfWeek,
+  FocusCompletionToneId,
   FocusModeType,
   ScheduledFocusRule,
 } from './types';
@@ -557,43 +558,69 @@ class FocusCompletionRingEngine {
     }
   }
 
-  private playBellCycle(): void {
+  private playBellCycle(toneId: FocusCompletionToneId = 'classic_chime'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     try {
       const now = ctx.currentTime;
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((freq, idx) => {
-        const startAt = now + idx * 0.16;
-        const osc = ctx.createOscillator();
-        const overtone = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const overtoneGain = ctx.createGain();
 
-        osc.type = 'triangle';
+      const strike = (
+        freq: number,
+        startOffset: number,
+        duration: number,
+        type: OscillatorType,
+        level: number,
+        overtoneRatio?: number,
+        overtoneLevel = 0.06
+      ) => {
+        const startAt = now + startOffset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
         osc.frequency.setValueAtTime(freq, startAt);
 
-        overtone.type = 'sine';
-        overtone.frequency.setValueAtTime(freq * 2, startAt);
-
         gain.gain.setValueAtTime(0.001, startAt);
-        gain.gain.exponentialRampToValueAtTime(0.24, startAt + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.85);
-
-        overtoneGain.gain.setValueAtTime(0.001, startAt);
-        overtoneGain.gain.exponentialRampToValueAtTime(0.06, startAt + 0.02);
-        overtoneGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.55);
+        gain.gain.exponentialRampToValueAtTime(level, startAt + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
 
         osc.connect(gain);
-        overtone.connect(overtoneGain);
         gain.connect(ctx.destination);
-        overtoneGain.connect(ctx.destination);
-
         osc.start(startAt);
-        overtone.start(startAt);
-        osc.stop(startAt + 0.9);
-        overtone.stop(startAt + 0.6);
-      });
+        osc.stop(startAt + duration + 0.05);
+
+        if (overtoneRatio) {
+          const overtone = ctx.createOscillator();
+          const overtoneGain = ctx.createGain();
+          overtone.type = 'sine';
+          overtone.frequency.setValueAtTime(freq * overtoneRatio, startAt);
+          overtoneGain.gain.setValueAtTime(0.001, startAt);
+          overtoneGain.gain.exponentialRampToValueAtTime(overtoneLevel, startAt + 0.02);
+          overtoneGain.gain.exponentialRampToValueAtTime(0.001, startAt + duration * 0.72);
+          overtone.connect(overtoneGain);
+          overtoneGain.connect(ctx.destination);
+          overtone.start(startAt);
+          overtone.stop(startAt + duration * 0.76);
+        }
+      };
+
+      if (toneId === 'vip_royal_bell') {
+        strike(587.33, 0, 1.45, 'triangle', 0.28, 2.0, 0.11);
+        strike(880, 0.26, 1.35, 'sine', 0.22, 1.5, 0.08);
+        strike(1174.66, 0.52, 1.3, 'sine', 0.18, 2.0, 0.06);
+      } else if (toneId === 'vip_crystal_bowl') {
+        strike(432, 0, 2.0, 'sine', 0.26, 2.0, 0.09);
+        strike(648, 0.18, 1.75, 'sine', 0.14, 3.0, 0.04);
+        strike(864, 0.42, 1.55, 'triangle', 0.1, undefined, 0);
+      } else if (toneId === 'vip_zen_gong') {
+        strike(196, 0, 2.1, 'sine', 0.34, 1.41, 0.14);
+        strike(294, 0.04, 1.85, 'triangle', 0.2, 2.0, 0.08);
+        strike(392, 0.12, 1.6, 'sine', 0.12, undefined, 0);
+      } else {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+          strike(freq, idx * 0.16, 0.85, 'triangle', 0.24, 2.0, 0.06);
+        });
+      }
     } catch {
       // Ignore playback errors
     }
@@ -609,14 +636,18 @@ class FocusCompletionRingEngine {
     }
   }
 
-  public preview(withVibration = false): void {
-    this.playBellCycle();
+  public preview(
+    withVibration = false,
+    toneId: FocusCompletionToneId = 'classic_chime'
+  ): void {
+    this.playBellCycle(toneId);
     if (withVibration) this.triggerVibration();
   }
 
   public start(options?: {
     withSound?: boolean;
     withVibration?: boolean;
+    toneId?: FocusCompletionToneId;
     maxDurationMs?: number;
     onAutoStop?: () => void;
   }): void {
@@ -625,10 +656,11 @@ class FocusCompletionRingEngine {
     const withVibration = options?.withVibration !== false;
     if (!withSound && !withVibration) return;
 
+    const toneId: FocusCompletionToneId = options?.toneId ?? 'classic_chime';
     this.playing = true;
     const runPulse = () => {
       if (!this.playing) return;
-      if (withSound) this.playBellCycle();
+      if (withSound) this.playBellCycle(toneId);
       if (withVibration) this.triggerVibration();
     };
 

@@ -150,6 +150,7 @@ export interface ActiveFocusState {
 }
 
 export type AlarmRingtoneCategory =
+  | 'vip'
   | 'traditional'
   | 'digital'
   | 'bell'
@@ -158,6 +159,11 @@ export type AlarmRingtoneCategory =
   | 'custom';
 
 export type AlarmSoundId =
+  | 'vip_golden_horizon'
+  | 'vip_royal_carillon'
+  | 'vip_apex_pulse'
+  | 'vip_zen_crystal'
+  | 'vip_velvet_sunrise'
   | 'classic_twin_bell'
   | 'mechanical_ring'
   | 'emerald_pulse'
@@ -828,7 +834,29 @@ export type AmbientSoundId =
   | 'rain'
   | 'white_noise'
   | 'library_hum'
-  | 'deep_focus';
+  | 'deep_focus'
+  | 'vip_binaural_alpha'
+  | 'vip_binaural_theta'
+  | 'vip_night_forest'
+  | 'vip_brown_shield';
+
+export type FocusCompletionToneId =
+  | 'classic_chime'
+  | 'vip_royal_bell'
+  | 'vip_crystal_bowl'
+  | 'vip_zen_gong';
+
+export type FocusBackgroundPresetId =
+  | 'sage_rain_glass'
+  | 'jade_rain_mist'
+  | 'sage_meadow'
+  | 'bamboo_zen'
+  | 'sage_leaves'
+  | 'rain_window'
+  | 'misty_forest'
+  | 'night_sky'
+  | 'minimal_dark'
+  | 'custom';
 
 export type FlashcardConfidence = 'new' | 'learning' | 'mastered';
 
@@ -948,8 +976,14 @@ export interface AppDatabaseState {
     showBrandTagline?: boolean;
     defaultSubjectId?: string;
     focusCompletionSound?: boolean;
+    focusCompletionToneId?: FocusCompletionToneId;
     focusCompletionNotification?: boolean;
     focusCompletionVibration?: boolean;
+    focusBgPreset?: FocusBackgroundPresetId;
+    focusBgCustomName?: string;
+    focusBgCustomMime?: string;
+    focusBgDimPercent?: number;
+    focusShowCurrentClock?: boolean;
     keepScreenOnDuringFocus?: boolean;
     biometricLockEnabled?: boolean;
     dashboardCardOrder?: DashboardCardId[];

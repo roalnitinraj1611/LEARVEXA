@@ -628,23 +628,108 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       });
     };
 
+    const navCapsule = (
+      <div className="rounded-2xl bg-[#121719]/95 backdrop-blur-md border border-white/[0.12] px-2 sm:px-2.5 py-1.5 shadow-2xl flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar max-w-full">
+        <button
+          type="button"
+          onClick={handlePrevPage}
+          disabled={currentPage <= 1}
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-35 shrink-0"
+          aria-label="Previous page"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
+        <div className="flex items-center gap-1 px-1 shrink-0">
+          <input
+            type="number"
+            min={1}
+            max={activeDoc.totalPages}
+            value={currentPage}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (v >= 1 && v <= activeDoc.totalPages) setCurrentPage(v);
+            }}
+            aria-label="Current page number"
+            className="w-11 sm:w-12 min-h-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] text-center text-xs font-mono tabular-nums text-[#F5F7F7]"
+          />
+          <span className="text-xs font-mono tabular-nums text-[#929B9B] whitespace-nowrap">
+            / {activeDoc.totalPages}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleNextPage}
+          disabled={currentPage >= activeDoc.totalPages}
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-35 shrink-0"
+          aria-label="Next page"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+
+        <span className="h-5 w-px bg-white/[0.1] mx-0.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => setScale((s) => Math.max(0.6, +(s - 0.15).toFixed(2)))}
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] shrink-0"
+          aria-label="Zoom out"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <span className="text-[11px] font-mono tabular-nums text-[#929B9B] w-10 text-center shrink-0 hidden sm:inline">
+          {Math.round(scale * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => setScale((s) => Math.min(2.4, +(s + 0.15).toFixed(2)))}
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] shrink-0"
+          aria-label="Zoom in"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+
+        <span className="h-5 w-px bg-white/[0.1] mx-0.5 shrink-0 hidden sm:inline-block" />
+
+        <button
+          type="button"
+          onClick={() => handleShareOrPrintActive('print')}
+          className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] shrink-0"
+          title="Print PDF"
+          aria-label="Print PDF"
+        >
+          <Printer className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleShareOrPrintActive('share')}
+          className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] shrink-0"
+          title="Share PDF"
+          aria-label="Share PDF"
+        >
+          <Share2 className="w-4 h-4" />
+        </button>
+      </div>
+    );
+
     const readerBody = (
       <div
         className={
           zenReadMode
-            ? `fixed inset-0 ${focusLockEmbedded ? 'z-[98]' : 'z-50'} bg-[#050607] text-[#F5F7F7] flex flex-col overflow-hidden`
+            ? `fixed inset-0 h-[100dvh] ${focusLockEmbedded ? 'z-[98]' : 'z-[80]'} bg-[#050607] text-[#F5F7F7] flex flex-col overflow-hidden`
             : 'space-y-3 pb-24'
         }
       >
         {/* Slim Uncluttered Top Bar */}
         <div
-          className={`flex items-center justify-between gap-2 ${
+          className={`flex items-center justify-between gap-1.5 sm:gap-2 ${
             zenReadMode
-              ? 'px-3 sm:px-5 py-2.5 bg-[#0D1012]/95 border-b border-white/[0.08] shrink-0'
+              ? 'px-2.5 sm:px-5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-[#0D1012]/95 border-b border-white/[0.08] shrink-0'
               : 'rounded-2xl bg-[#121719] border border-white/[0.08] px-3 py-2.5'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -655,7 +740,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                 setShowSidebarTools(false);
                 setZenReadMode(false);
               }}
-              className="min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center gap-1 shrink-0"
+              aria-label="Back to Library"
+              className="min-h-[38px] min-w-[38px] px-2 sm:px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center justify-center gap-1 shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Library</span>
@@ -664,7 +750,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               <h2 className="text-xs sm:text-sm font-semibold text-[#F5F7F7] truncate">
                 {activeDoc.title}
               </h2>
-              <p className="text-[11px] font-mono tabular-nums text-[#929B9B]">
+              <p className="text-[11px] font-mono tabular-nums text-[#929B9B] truncate">
                 p.{currentPage}/{activeDoc.totalPages} ·{' '}
                 {Math.round((currentPage / activeDoc.totalPages) * 100)}%
                 {totalAnnotationCount > 0 ? ` · ${totalAnnotationCount} marks` : ''}
@@ -672,13 +758,13 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleToggleBookmark}
               title={isBookmarked ? 'Remove Bookmark' : 'Bookmark Page'}
               aria-label={isBookmarked ? 'Remove Bookmark' : 'Bookmark Page'}
-              className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+              className={`min-h-[38px] min-w-[38px] px-2 sm:px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                 isBookmarked
                   ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                   : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
@@ -694,21 +780,25 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               type="button"
               onClick={handleToggleEditToolbar}
               title={showEditToolbar ? 'Done Editing (Return to Read)' : 'Pen & Highlight Tools'}
-              className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              aria-label={showEditToolbar ? 'Done Editing' : 'Edit PDF'}
+              className={`min-h-[38px] min-w-[38px] px-2 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 showEditToolbar
                   ? 'bg-[#00D68F] border-[#00D68F] text-[#050607]'
                   : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>{showEditToolbar ? 'Done' : 'Edit'}</span>
+              <span className="hidden sm:inline">
+                {showEditToolbar ? 'Done' : 'Edit'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowSidebarTools((v) => !v)}
               title="Search, Bookmarks & Notes"
-              className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 ${
+              aria-label="Study Tools and Notes"
+              className={`min-h-[38px] min-w-[38px] px-2 sm:px-3 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                 showSidebarTools
                   ? 'bg-[#438BFF] border-[#438BFF] text-white'
                   : 'bg-[#0D1012] border-white/[0.08] text-[#438BFF]'
@@ -723,7 +813,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               onClick={() => setZenReadMode((z) => !z)}
               title={zenReadMode ? 'Exit Fullscreen Reader' : 'Fullscreen Clean Read'}
               aria-label={zenReadMode ? 'Exit Fullscreen Reader' : 'Fullscreen Clean Read'}
-              className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+              className={`min-h-[38px] min-w-[38px] px-2 sm:px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                 zenReadMode
                   ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
                   : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
@@ -743,7 +833,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
         {/* Collapsible PDF Annotation & Edit Toolbar (Only visible when Edit is active) */}
         {showEditToolbar && (
-          <div className={zenReadMode ? 'px-3 sm:px-5 shrink-0' : ''}>
+          <div className={zenReadMode ? 'px-2.5 sm:px-5 pt-2 shrink-0' : ''}>
             <PdfAnnotationToolbar
               activeTool={activeTool}
               activeColor={activeColor}
@@ -767,7 +857,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         {readerError && (
           <div
             className={`${
-              zenReadMode ? 'mx-3 sm:mx-5 shrink-0 ' : ''
+              zenReadMode ? 'mx-2.5 sm:mx-5 mt-2 shrink-0 ' : ''
             }rounded-xl bg-red-500/10 border border-red-500/30 p-3 flex items-center justify-between text-xs text-red-400`}
           >
             <span>{readerError}</span>
@@ -781,7 +871,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         <div
           className={
             zenReadMode
-              ? 'flex-1 overflow-auto p-2 sm:p-5 pb-24 flex justify-center items-start'
+              ? 'flex-1 min-h-0 overflow-auto p-2 sm:p-5 flex justify-center items-start'
               : 'rounded-2xl bg-[#0D1012] border border-white/[0.08] p-2 sm:p-5 overflow-x-auto flex justify-center min-h-[68dvh]'
           }
         >
@@ -801,99 +891,25 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           />
         </div>
 
-        {/* Sleek Floating Bottom Reading Navigation & Zoom Capsule */}
-        <div
-          className={`fixed left-1/2 -translate-x-1/2 ${
-            focusLockEmbedded ? 'z-[99]' : 'z-40'
-          } ${
-            zenReadMode || focusLockEmbedded
-              ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] md:bottom-4'
-          } max-w-[calc(100vw-1rem)]`}
-        >
-          <div className="rounded-2xl bg-[#121719]/95 backdrop-blur-md border border-white/[0.12] px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={handlePrevPage}
-              disabled={currentPage <= 1}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-35"
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <div className="flex items-center gap-1 px-1">
-              <input
-                type="number"
-                min={1}
-                max={activeDoc.totalPages}
-                value={currentPage}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (v >= 1 && v <= activeDoc.totalPages) setCurrentPage(v);
-                }}
-                aria-label="Current page number"
-                className="w-12 min-h-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] text-center text-xs font-mono tabular-nums text-[#F5F7F7]"
-              />
-              <span className="text-xs font-mono tabular-nums text-[#929B9B] whitespace-nowrap">
-                / {activeDoc.totalPages}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleNextPage}
-              disabled={currentPage >= activeDoc.totalPages}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-35"
-              aria-label="Next page"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            <span className="h-5 w-px bg-white/[0.1] mx-0.5 shrink-0" />
-
-            <button
-              type="button"
-              onClick={() => setScale((s) => Math.max(0.6, +(s - 0.15).toFixed(2)))}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7]"
-              aria-label="Zoom out"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="text-[11px] font-mono tabular-nums text-[#929B9B] w-10 text-center shrink-0 hidden sm:inline">
-              {Math.round(scale * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setScale((s) => Math.min(2.4, +(s + 0.15).toFixed(2)))}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7]"
-              aria-label="Zoom in"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-
-            <span className="h-5 w-px bg-white/[0.1] mx-0.5 shrink-0 hidden sm:inline-block" />
-
-            <button
-              type="button"
-              onClick={() => handleShareOrPrintActive('print')}
-              className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7]"
-              title="Print PDF"
-              aria-label="Print PDF"
-            >
-              <Printer className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleShareOrPrintActive('share')}
-              className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7]"
-              title="Share PDF"
-              aria-label="Share PDF"
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
+        {/* Bottom Reading Navigation & Zoom Toolbar:
+            In fullscreen mode, pinned IN-FLOW inside the flex column so Android status/gesture bars or z-index never hide it. */}
+        {zenReadMode ? (
+          <div className="shrink-0 px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#0D1012]/95 border-t border-white/[0.08] flex justify-center">
+            {navCapsule}
           </div>
-        </div>
+        ) : (
+          <div
+            className={`fixed left-1/2 -translate-x-1/2 ${
+              focusLockEmbedded ? 'z-[99]' : 'z-40'
+            } ${
+              focusLockEmbedded
+                ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+                : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] md:bottom-4'
+            } max-w-[calc(100vw-1rem)]`}
+          >
+            {navCapsule}
+          </div>
+        )}
 
         {/* Non-blocking Slide-Over Study Tools Drawer (Search, Bookmarks, Saved Highlights, Notes) */}
         {showSidebarTools &&
@@ -901,7 +917,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           createPortal(
             <div
               className={`fixed inset-0 ${
-                focusLockEmbedded ? 'z-[110]' : 'z-[70]'
+                focusLockEmbedded ? 'z-[110]' : 'z-[95]'
               } bg-black/70 backdrop-blur-xs flex items-end sm:items-stretch sm:justify-end`}
               onClick={() => setShowSidebarTools(false)}
             >

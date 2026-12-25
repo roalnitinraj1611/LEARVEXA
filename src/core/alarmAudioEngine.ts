@@ -37,9 +37,55 @@ export interface RingtoneCatalogItem {
   categoryLabel: string;
   loudnessLabel: 'Very Loud' | 'Loud' | 'Balanced';
   description: string;
+  isVip?: boolean;
 }
 
 export const ALARM_RINGTONE_CATALOG: RingtoneCatalogItem[] = [
+  {
+    id: 'vip_golden_horizon',
+    name: 'Golden Horizon',
+    category: 'vip',
+    categoryLabel: 'VIP Collection',
+    loudnessLabel: 'Loud',
+    description: 'Warm layered fifth chords with a bright rising wake shimmer.',
+    isVip: true,
+  },
+  {
+    id: 'vip_royal_carillon',
+    name: 'Royal Carillon',
+    category: 'vip',
+    categoryLabel: 'VIP Collection',
+    loudnessLabel: 'Loud',
+    description: 'Crystalline concert bell arpeggio with rich resonant overtones.',
+    isVip: true,
+  },
+  {
+    id: 'vip_apex_pulse',
+    name: 'Apex Pulse',
+    category: 'vip',
+    categoryLabel: 'VIP Collection',
+    loudnessLabel: 'Very Loud',
+    description: 'Precision dual-register executive pulse engineered for deep sleepers.',
+    isVip: true,
+  },
+  {
+    id: 'vip_zen_crystal',
+    name: 'Zen Crystal',
+    category: 'vip',
+    categoryLabel: 'VIP Collection',
+    loudnessLabel: 'Balanced',
+    description: 'Harmonic singing-bowl bloom with gentle crystalline high partials.',
+    isVip: true,
+  },
+  {
+    id: 'vip_velvet_sunrise',
+    name: 'Velvet Sunrise',
+    category: 'vip',
+    categoryLabel: 'VIP Collection',
+    loudnessLabel: 'Balanced',
+    description: 'Smooth ascending major-7th progression for a calm, focused start.',
+    isVip: true,
+  },
   {
     id: 'classic_twin_bell',
     name: 'Classic Twin Bell',
@@ -244,6 +290,55 @@ class SmartAlarmAudioEngine {
     };
 
     switch (soundId) {
+      case 'vip_golden_horizon': {
+        const chordNotes = [
+          { f: 392.0, t: 0.0, d: 0.9 },
+          { f: 587.33, t: 0.14, d: 0.85 },
+          { f: 783.99, t: 0.28, d: 0.85 },
+          { f: 1174.66, t: 0.44, d: 0.95 },
+        ];
+        chordNotes.forEach(({ f, t, d }) => {
+          triggerTone(f, t, d, 'triangle', 0.42);
+          triggerTone(f * 2, t + 0.02, d * 0.65, 'sine', 0.18);
+        });
+        return 1550;
+      }
+      case 'vip_royal_carillon': {
+        const seq = [659.25, 830.61, 987.77, 1318.51, 987.77, 1318.51];
+        seq.forEach((f, idx) => {
+          const offset = idx * 0.17;
+          triggerTone(f, offset, 0.55, 'sine', 0.52);
+          triggerTone(f * 1.5, offset, 0.34, 'triangle', 0.2);
+          triggerTone(f * 3, offset, 0.18, 'sine', 0.12);
+        });
+        return 1450;
+      }
+      case 'vip_apex_pulse': {
+        const steps = [0, 0.18, 0.36, 0.62, 0.8];
+        steps.forEach((offset, idx) => {
+          const base = idx >= 3 ? 1046.5 : 880;
+          triggerTone(base, offset, 0.13, 'sawtooth', 0.42);
+          triggerTone(base * 0.5, offset, 0.14, 'triangle', 0.52);
+          triggerTone(base * 1.5, offset, 0.08, 'sine', 0.22);
+        });
+        return 1250;
+      }
+      case 'vip_zen_crystal': {
+        triggerTone(432, 0, 1.35, 'sine', 0.52);
+        triggerTone(864, 0.06, 1.05, 'sine', 0.26);
+        triggerTone(1296, 0.22, 0.85, 'triangle', 0.2);
+        triggerTone(648, 0.42, 0.95, 'sine', 0.32);
+        return 1650;
+      }
+      case 'vip_velvet_sunrise': {
+        const maj7 = [261.63, 329.63, 392.0, 493.88, 659.25];
+        maj7.forEach((f, idx) => {
+          const t = idx * 0.19;
+          triggerTone(f, t, 0.78, 'sine', 0.38);
+          triggerTone(f * 2, t + 0.03, 0.52, 'triangle', 0.16);
+        });
+        return 1600;
+      }
       case 'classic_twin_bell': {
         for (let i = 0; i < 14; i++) {
           const t = i * 0.065;

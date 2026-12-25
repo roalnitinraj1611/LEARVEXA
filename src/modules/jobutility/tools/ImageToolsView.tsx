@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Upload,
   RotateCw,
@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   FolderPlus,
+  Layers,
   Plus,
   Trash2,
   SlidersHorizontal,
@@ -107,12 +108,53 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
   // Editable Presets Editor
   const [editingPreset, setEditingPreset] = useState<GovtPhotoPreset | null>(null);
 
+  // Batch Multi-Photo Resize & Compress
+  interface BatchPhotoItem {
+    id: string;
+    name: string;
+    originalBytes: number;
+    status: 'pending' | 'processing' | 'done' | 'error';
+    outputBytes?: number;
+    outputBlob?: Blob;
+    outputMime?: 'image/jpeg' | 'image/png';
+    outputExt?: 'jpg' | 'jpeg' | 'png';
+    width?: number;
+    height?: number;
+    previewUrl?: string;
+    meetsTarget?: boolean;
+    error?: string;
+  }
+  const [batchItems, setBatchItems] = useState<BatchPhotoItem[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchDoneCount, setBatchDoneCount] = useState(0);
+  const batchUrlsRef = useRef<string[]>([]);
+
+  const revokeBatchUrls = () => {
+    for (const url of batchUrlsRef.current) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore already-revoked object URLs
+      }
+    }
+    batchUrlsRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeBatchUrls();
+    };
+  }, []);
+
   useEffect(() => {
     setResizedResult(null);
     setCompressOutcome(null);
     setEnhancedResult(null);
     setErrorMsg('');
     setStatusMsg('');
+    revokeBatchUrls();
+    setBatchItems([]);
+    setBatchDoneCount(0);
     if (mode === 'signature-resize') {
       setWidthPx(140);
       setHeightPx(60);
@@ -177,6 +219,155 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to read image.');
     }
+  };
+
+  const handleBatchSelectImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []).slice(0, 20);
+    e.target.value = '';
+    if (fileList.length === 0) return;
+
+    revokeBatchUrls();
+    setBatchBusy(true);
+    setBatchDoneCount(0);
+
+    const initialItems: BatchPhotoItem[] = fileList.map((file, idx) => ({
+      id: `batch_${Date.now()}_${idx}`,
+      name: file.name,
+      originalBytes: file.size,
+      status: file.type.startsWith('image/') ? 'pending' : 'error',
+      error: file.type.startsWith('image/') ? undefined : 'Unsupported file type',
+    }));
+    setBatchItems(initialItems);
+
+    const safeW = Math.max(10, Math.min(4000, Number.isFinite(widthPx) ? widthPx : 413));
+    const safeH = Math.max(10, Math.min(4000, Number.isFinite(heightPx) ? heightPx : 531));
+    const safeTargetKb = Math.max(5, Math.min(5000, Number.isFinite(targetKb) ? targetKb : 50));
+    const targetMime: 'image/jpeg' | 'image/png' =
+      mode === 'photo-compress'
+        ? 'image/jpeg'
+        : outputFormat === 'PNG'
+        ? 'image/png'
+        : 'image/jpeg';
+    const outExt: 'jpg' | 'jpeg' | 'png' =
+      targetMime === 'image/png' ? 'png' : outputFormat === 'JPEG' ? 'jpeg' : 'jpg';
+
+    let processed = 0;
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i];
+      const itemId = initialItems[i].id;
+      if (!file.type.startsWith('image/')) {
+        processed += 1;
+        setBatchDoneCount(processed);
+        continue;
+      }
+
+      setBatchItems((prev) =>
+        prev.map((it) => (it.id === itemId ? { ...it, status: 'processing' } : it))
+      );
+
+      try {
+        let finalBlob: Blob;
+        let finalWidth: number;
+        let finalHeight: number;
+        let meetsTarget = true;
+
+        if (mode === 'photo-compress') {
+          const comp = await compressImageToTargetKb(file, safeTargetKb, {
+            allowDimensionScaleDown: allowScaleDown,
+            whiteBackground: true,
+          });
+          finalBlob = comp.blob;
+          finalWidth = comp.width;
+          finalHeight = comp.height;
+          meetsTarget = comp.meetsTarget;
+        } else {
+          const transformed = await transformImageFile(file, {
+            targetWidth: safeW,
+            targetHeight: safeH,
+            rotateDegrees: 0,
+            flipHorizontal: false,
+            whiteBackground: whiteBg || targetMime === 'image/jpeg',
+            outputMime: targetMime,
+            quality: 0.92,
+          });
+          if (enableInlineCompress && targetMime === 'image/jpeg') {
+            const comp = await compressImageToTargetKb(transformed.blob, safeTargetKb, {
+              allowDimensionScaleDown: allowScaleDown,
+              whiteBackground: true,
+            });
+            finalBlob = comp.blob;
+            finalWidth = comp.width;
+            finalHeight = comp.height;
+            meetsTarget = comp.meetsTarget;
+          } else {
+            finalBlob = transformed.blob;
+            finalWidth = transformed.width;
+            finalHeight = transformed.height;
+          }
+        }
+
+        const previewUrl = URL.createObjectURL(finalBlob);
+        batchUrlsRef.current.push(previewUrl);
+
+        setBatchItems((prev) =>
+          prev.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  status: 'done',
+                  outputBytes: finalBlob.size,
+                  outputBlob: finalBlob,
+                  outputMime: targetMime,
+                  outputExt: outExt,
+                  width: finalWidth,
+                  height: finalHeight,
+                  previewUrl,
+                  meetsTarget,
+                }
+              : it
+          )
+        );
+      } catch (err) {
+        setBatchItems((prev) =>
+          prev.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  status: 'error',
+                  error: err instanceof Error ? err.message : 'Failed to process',
+                }
+              : it
+          )
+        );
+      }
+
+      processed += 1;
+      setBatchDoneCount(processed);
+    }
+
+    setBatchBusy(false);
+  };
+
+  const handleDownloadBatchItem = async (item: BatchPhotoItem) => {
+    if (!item.outputBlob || !item.outputMime || !item.outputExt) return;
+    const baseName = item.name.replace(/\.[^.]+$/, '') || 'photo';
+    const fileName = `${baseName}_${item.width}x${item.height}.${item.outputExt}`;
+    const bytes = new Uint8Array(await item.outputBlob.arrayBuffer());
+    triggerDownloadBytes(bytes, fileName, item.outputMime);
+  };
+
+  const handleDownloadAllBatch = async () => {
+    const completed = batchItems.filter((it) => it.status === 'done' && it.outputBlob);
+    for (const item of completed) {
+      await handleDownloadBatchItem(item);
+      await new Promise((res) => setTimeout(res, 180));
+    }
+  };
+
+  const handleClearBatch = () => {
+    revokeBatchUrls();
+    setBatchItems([]);
+    setBatchDoneCount(0);
   };
 
   const applyPreset = (p: GovtPhotoPreset) => {
@@ -1174,6 +1365,150 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
           ) : null}
         </div>
       </div>
+
+      {/* Batch Multi-Photo Resize & Compress (offline, applies current target settings) */}
+      {(mode === 'photo-resize' || mode === 'photo-compress') && (() => {
+        const doneItems = batchItems.filter((it) => it.status === 'done');
+        const totalOrig = doneItems.reduce((sum, it) => sum + it.originalBytes, 0);
+        const totalOut = doneItems.reduce((sum, it) => sum + (it.outputBytes ?? 0), 0);
+        const savedBytes = Math.max(0, totalOrig - totalOut);
+        return (
+          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+                  <Layers className="w-4 h-4 text-[#00D68F]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-[#F5F7F7]">
+                    Batch {mode === 'photo-compress' ? 'Compress' : 'Resize & Compress'}
+                  </h3>
+                  <p className="text-xs text-[#929B9B]">
+                    {mode === 'photo-compress'
+                      ? `Up to 20 photos · Target max ${targetKb} KB · Offline`
+                      : `Up to 20 photos · ${widthPx}×${heightPx} px${
+                          enableInlineCompress && outputFormat !== 'PNG'
+                            ? ` · max ${targetKb} KB`
+                            : ''
+                        } · ${outputFormat}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {doneItems.length > 1 && !batchBusy && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadAllBatch}
+                    className="min-h-[36px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#00C07F]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download All ({doneItems.length})
+                  </button>
+                )}
+                {batchItems.length > 0 && !batchBusy && (
+                  <button
+                    type="button"
+                    onClick={handleClearBatch}
+                    className="min-h-[36px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+                  >
+                    Clear
+                  </button>
+                )}
+                <label className="cursor-pointer min-h-[36px] px-3.5 rounded-xl bg-[#0D1012] border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] hover:bg-[#00D68F]/10 inline-flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5" />
+                  {batchBusy ? `Processing ${batchDoneCount}/${batchItems.length}...` : 'Select Multiple Photos'}
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    disabled={batchBusy}
+                    onChange={handleBatchSelectImages}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {batchItems.length > 0 && (
+              <div className="space-y-2.5">
+                {doneItems.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0D1012] border border-white/[0.06] px-3 py-2 text-xs">
+                    <span className="text-[#929B9B]">
+                      Processed{' '}
+                      <span className="font-mono tabular-nums text-[#F5F7F7] font-medium">
+                        {doneItems.length}/{batchItems.length}
+                      </span>
+                    </span>
+                    <span className="font-mono tabular-nums text-[#00D68F] font-medium">
+                      {formatBytesHuman(totalOrig)} → {formatBytesHuman(totalOut)} (Saved{' '}
+                      {formatBytesHuman(savedBytes)})
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+                  {batchItems.map((item) => {
+                    const deltaPct =
+                      item.status === 'done' && item.outputBytes !== undefined && item.originalBytes > 0
+                        ? Math.round(((item.originalBytes - item.outputBytes) / item.originalBytes) * 100)
+                        : null;
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl bg-[#0D1012] border border-white/[0.06] p-2.5 flex items-center gap-3"
+                      >
+                        <div className="w-11 h-11 rounded-lg bg-[#050607] border border-white/[0.06] overflow-hidden flex items-center justify-center shrink-0">
+                          {item.previewUrl ? (
+                            <img
+                              src={item.previewUrl}
+                              alt={item.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Layers className="w-4 h-4 text-[#929B9B]/60" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-[#F5F7F7] truncate">{item.name}</p>
+                          {item.status === 'done' && item.outputBytes !== undefined ? (
+                            <p className="text-[11px] font-mono tabular-nums text-[#929B9B] truncate">
+                              {formatBytesHuman(item.originalBytes)} →{' '}
+                              <span className="text-[#00D68F]">
+                                {formatBytesHuman(item.outputBytes)}
+                              </span>
+                              {deltaPct !== null && deltaPct > 0 ? ` (-${deltaPct}%)` : ''}
+                              {item.meetsTarget === false ? ' · Over KB' : ''}
+                            </p>
+                          ) : item.status === 'error' ? (
+                            <p className="text-[11px] text-red-400 truncate">
+                              {item.error || 'Error processing file'}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-[#929B9B]">
+                              {item.status === 'processing' ? 'Processing...' : 'Queued'}
+                            </p>
+                          )}
+                        </div>
+                        {item.status === 'done' && item.outputBlob && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadBatchItem(item)}
+                            className="shrink-0 min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1"
+                            aria-label={`Download ${item.name}`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

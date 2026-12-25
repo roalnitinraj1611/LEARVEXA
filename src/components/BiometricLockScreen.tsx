@@ -32,7 +32,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-[#050607] text-[#F5F7F7] flex flex-col items-center justify-center px-6 py-10 text-center"
+      className="fixed inset-0 h-[100dvh] z-[120] bg-[#050607] text-[#F5F7F7] flex flex-col items-center justify-center px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-center"
       role="dialog"
       aria-modal="true"
       aria-label="LEARVEXA Biometric Lock"

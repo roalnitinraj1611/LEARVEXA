@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bookmark,
   BookOpen,
+  Crown,
   Flame,
   Lightbulb,
   Lock,
@@ -14,6 +15,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import { FOCUS_PRO_ACCESS } from '../../core/focusProBackground';
 import {
   CALC_LEVELS,
   CALC_MODES,
@@ -69,6 +71,15 @@ const TIMER_PRESETS: Array<{ label: string; seconds: number }> = [
   { label: '15m', seconds: 900 },
 ];
 
+const EXAM_PACE_TARGETS = [
+  { id: 'ssc', label: 'SSC', targetSec: 8 },
+  { id: 'bank', label: 'Banking', targetSec: 10 },
+  { id: 'railway', label: 'Railway', targetSec: 12 },
+] as const;
+
+const VIP_MODES = new Set<CalcPracticeMode>(['speed', 'daily100', 'exam']);
+const VIP_LEVELS = new Set<CalcDifficulty>(['advanced', 'expert']);
+
 export const CalcSpeedMasterView: React.FC = () => {
   const [store, setStore] = useState<CalcSpeedStoreState>(() => loadCalcSpeedState());
   const [tab, setTab] = useState<HubTab>('practice');
@@ -87,6 +98,7 @@ export const CalcSpeedMasterView: React.FC = () => {
   const [expandedNotebookId, setExpandedNotebookId] = useState<string | null>(null);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState(String(store.dailyGoal));
+  const [targetPaceId, setTargetPaceId] = useState<(typeof EXAM_PACE_TARGETS)[number]['id']>('ssc');
 
   const updateStore = (next: CalcSpeedStoreState) => {
     setStore(next);
@@ -261,13 +273,13 @@ export const CalcSpeedMasterView: React.FC = () => {
         <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 overflow-x-auto no-scrollbar max-w-full">
           {(
             [
-              { id: 'practice', label: 'Practice', Icon: Zap },
-              { id: 'charts', label: 'Charts', Icon: Table2 },
-              { id: 'notebook', label: 'Notebook', Icon: BookOpen },
-              { id: 'analytics', label: 'Stats', Icon: BarChart3 },
-              { id: 'tricks', label: 'Tricks', Icon: Lightbulb },
+              { id: 'practice', label: 'Practice', Icon: Zap, vip: false },
+              { id: 'charts', label: 'Charts', Icon: Table2, vip: false },
+              { id: 'notebook', label: 'Notebook', Icon: BookOpen, vip: false },
+              { id: 'analytics', label: 'Stats', Icon: BarChart3, vip: true },
+              { id: 'tricks', label: 'Tricks', Icon: Lightbulb, vip: true },
             ] as const
-          ).map(({ id, label, Icon }) => (
+          ).map(({ id, label, Icon, vip }) => (
             <button
               key={id}
               type="button"
@@ -280,6 +292,13 @@ export const CalcSpeedMasterView: React.FC = () => {
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{label}</span>
+              {vip && FOCUS_PRO_ACCESS.isProUnlocked && (
+                <Crown
+                  className={`w-2.5 h-2.5 shrink-0 ${
+                    tab === id ? 'text-[#050607]/75' : 'text-amber-400'
+                  }`}
+                />
+              )}
             </button>
           ))}
         </div>
@@ -348,9 +367,15 @@ export const CalcSpeedMasterView: React.FC = () => {
               className="md:col-span-4 rounded-2xl bg-[#438BFF]/12 hover:bg-[#438BFF]/20 border border-[#438BFF]/35 p-4 text-left flex items-center justify-between gap-2 transition-colors"
             >
               <div>
-                <div className="text-xs font-bold text-[#438BFF] flex items-center gap-1.5">
+                <div className="text-xs font-bold text-[#438BFF] flex items-center gap-1.5 flex-wrap">
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Auto Revision
+                  <span>Auto Revision</span>
+                  {FOCUS_PRO_ACCESS.isProUnlocked && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                      <Crown className="w-2.5 h-2.5" />
+                      Pro
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-[#929B9B] mt-0.5 tabular-nums">
                   {store.wrongNotebook.length > 0
@@ -363,15 +388,21 @@ export const CalcSpeedMasterView: React.FC = () => {
           </div>
 
           {/* Featured 60s Blitz + Fast Calculation Lab */}
-          <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/25 p-3.5 space-y-3">
+          <div className="rounded-2xl bg-[#121719] border border-amber-400/25 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center shrink-0">
                   <Flame className="w-4 h-4 text-amber-300" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#F5F7F7] flex items-center gap-2">
-                    <span>60-Second Blitz Sprint</span>
+                  <div className="text-xs font-bold text-[#F5F7F7] flex items-center gap-2 flex-wrap">
+                    <span>60-Second Blitz &amp; Speed Drills</span>
+                    {FOCUS_PRO_ACCESS.isProUnlocked && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                        <Crown className="w-2.5 h-2.5" />
+                        VIP
+                      </span>
+                    )}
                     {bestBlitzScore > 0 && (
                       <span className="font-mono text-[11px] text-amber-300">
                         Best: {bestBlitzScore} Qs
@@ -673,14 +704,22 @@ export const CalcSpeedMasterView: React.FC = () => {
                         : 'bg-[#0D1012] border-white/[0.08] hover:border-white/20'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span
                         className="text-[10px] font-bold uppercase tracking-wider"
                         style={{ color: unlock.unlocked ? lv.accent : '#929B9B' }}
                       >
                         {lv.badge}
                       </span>
-                      {!unlock.unlocked && <Lock className="w-3.5 h-3.5 text-[#929B9B]" />}
+                      <div className="flex items-center gap-1">
+                        {VIP_LEVELS.has(lv.id) && FOCUS_PRO_ACCESS.isProUnlocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                            <Crown className="w-2.5 h-2.5" />
+                            VIP
+                          </span>
+                        )}
+                        {!unlock.unlocked && <Lock className="w-3.5 h-3.5 text-[#929B9B]" />}
+                      </div>
                     </div>
                     <div className="text-sm font-bold text-[#F5F7F7] mt-0.5">
                       {lv.label}
@@ -704,6 +743,7 @@ export const CalcSpeedMasterView: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {CALC_MODES.map((m) => {
                 const active = mode === m.id;
+                const isVipMode = VIP_MODES.has(m.id);
                 return (
                   <button
                     key={m.id}
@@ -715,7 +755,14 @@ export const CalcSpeedMasterView: React.FC = () => {
                         : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7] hover:border-white/20'
                     }`}
                   >
-                    <div className="text-xs font-semibold leading-tight">{m.label}</div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold leading-tight truncate">
+                        {m.label}
+                      </span>
+                      {isVipMode && FOCUS_PRO_ACCESS.isProUnlocked && (
+                        <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                      )}
+                    </div>
                     <div className="text-[10px] text-[#929B9B] mt-0.5">{m.desc}</div>
                   </button>
                 );
@@ -1116,6 +1163,143 @@ export const CalcSpeedMasterView: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+            );
+          })()}
+
+          {/* Pro Exam Target Pace & Weakness Radar (100% Real Data) */}
+          {(() => {
+            const activeExam =
+              EXAM_PACE_TARGETS.find((e) => e.id === targetPaceId) ??
+              EXAM_PACE_TARGETS[0];
+            const ranked = CALC_TOPICS.map((t) => {
+              const s = store.topicStats[t.id];
+              if (!s || s.attempted === 0) return null;
+              const avgSec = s.totalTimeMs / s.attempted / 1000;
+              const acc = Math.round((s.correct / s.attempted) * 100);
+              const paceRatio = avgSec / activeExam.targetSec;
+              const riskScore =
+                (100 - acc) * 0.65 + Math.max(0, paceRatio - 0.85) * 45;
+              return { topic: t, attempted: s.attempted, avgSec, acc, riskScore };
+            })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x))
+              .sort((a, b) => b.riskScore - a.riskScore)
+              .slice(0, 4);
+
+            return (
+              <div className="rounded-2xl bg-[#121719] border border-amber-400/30 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#F5F7F7] flex items-center gap-2 flex-wrap">
+                      <Target className="w-4 h-4 text-amber-400" />
+                      <span>Target Pace &amp; Weakness Radar</span>
+                      {FOCUS_PRO_ACCESS.isProUnlocked && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                          <Crown className="w-2.5 h-2.5" />
+                          Pro
+                        </span>
+                      )}
+                    </h2>
+                    <p className="text-[11px] text-[#929B9B]">
+                      Target benchmark: {activeExam.targetSec}s / question
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center p-0.5 rounded-xl bg-[#0D1012] border border-white/[0.08]">
+                    {EXAM_PACE_TARGETS.map((exam) => (
+                      <button
+                        key={exam.id}
+                        type="button"
+                        onClick={() => setTargetPaceId(exam.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                          targetPaceId === exam.id
+                            ? 'bg-amber-400 text-[#050607]'
+                            : 'text-[#929B9B] hover:text-[#F5F7F7]'
+                        }`}
+                      >
+                        {exam.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {ranked.length === 0 ? (
+                  <p className="text-xs text-[#929B9B] py-2">
+                    Complete any practice drill to unlock your live speed vs {activeExam.label} benchmark.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {ranked.map(({ topic: tMeta, avgSec, acc }) => {
+                      const onPace = avgSec <= activeExam.targetSec && acc >= 80;
+                      const close = avgSec <= activeExam.targetSec * 1.35 && acc >= 65;
+                      const fillPct = Math.min(
+                        100,
+                        Math.round((activeExam.targetSec / Math.max(0.5, avgSec)) * 100)
+                      );
+                      return (
+                        <div
+                          key={tMeta.id}
+                          className="rounded-xl bg-[#0D1012] border border-white/[0.06] p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#F5F7F7] truncate">
+                                {tMeta.label}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-[#929B9B]">
+                                {avgSec.toFixed(1)}s/Q · {acc}% ·{' '}
+                                <span
+                                  className={
+                                    onPace
+                                      ? 'text-[#00D68F]'
+                                      : close
+                                      ? 'text-amber-300'
+                                      : 'text-red-400'
+                                  }
+                                >
+                                  {onPace
+                                    ? 'On Pace'
+                                    : close
+                                    ? 'Close'
+                                    : 'Needs Speed'}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                launchSession({
+                                  mode: 'speed',
+                                  difficulty,
+                                  topic: tMeta.id,
+                                  questionCount: 15,
+                                  totalTimerSeconds: 0,
+                                  perQuestionSeconds: activeExam.targetSec,
+                                  autoNext: true,
+                                  sessionLabel: `${activeExam.label} Pace: ${tMeta.shortLabel}`,
+                                })
+                              }
+                              className="min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F] shrink-0"
+                            >
+                              Drill
+                            </button>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-[#121719] overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${
+                                onPace
+                                  ? 'bg-[#00D68F]'
+                                  : close
+                                  ? 'bg-amber-400'
+                                  : 'bg-red-400'
+                              }`}
+                              style={{ width: `${Math.max(10, fillPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })()}

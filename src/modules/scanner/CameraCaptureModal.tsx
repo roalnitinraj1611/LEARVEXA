@@ -222,9 +222,9 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const totalBadgeCount = initialCount + capturedShots.length + (pendingShot ? 1 : 0);
 
   return (
-    <div className="fixed inset-0 z-[80] bg-black flex flex-col select-none">
+    <div className="fixed inset-0 h-[100dvh] z-[80] bg-black flex flex-col select-none">
       {/* Top Bar */}
-      <div className="flex items-center justify-between px-3 py-2.5 bg-black/80 border-b border-white/10 shrink-0">
+      <div className="flex items-center justify-between px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-black/80 border-b border-white/10 shrink-0">
         <button
           type="button"
           onClick={() => {

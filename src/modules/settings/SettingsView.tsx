@@ -9,6 +9,8 @@ import {
   Check,
   Lock,
   RotateCcw,
+  Crown,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -32,7 +34,17 @@ import {
   checkBiometricAvailable,
   saveOrShareBlob,
 } from '../../core/nativeAndroid';
-import { clearAllPdfBlobs } from '../../core/storage';
+import {
+  clearAllPdfBlobs,
+  deleteFocusBackgroundBlob,
+  getTodayDateStr,
+  saveFocusBackgroundBlob,
+} from '../../core/storage';
+import {
+  DEFAULT_FOCUS_BG_PRESET,
+  FOCUS_BG_PRESETS,
+  FOCUS_PRO_ACCESS,
+} from '../../core/focusProBackground';
 import { AboutUserGuideSection } from './AboutUserGuideSection';
 import { PWAInstallButton } from '../../components/PWAControls';
 import {
@@ -188,7 +200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const blob = new Blob([payload], { type: 'application/json' });
     void saveOrShareBlob(
       blob,
-      `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.json`,
+      `learvexa-health-report-${getTodayDateStr()}.json`,
       { title: 'LEARVEXA Health Report (JSON)', share: true }
     );
   };
@@ -254,7 +266,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     void saveOrShareBlob(
       blob,
-      `learvexa-health-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      `learvexa-health-report-${getTodayDateStr()}.csv`,
       { title: 'LEARVEXA Health Report (CSV)', share: true }
     );
   };
@@ -753,6 +765,217 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="mt-1 accent-[#00D68F]"
                 />
               </label>
+
+              {/* Pro Focus Lock Full-Screen Background & Minimal Clock */}
+              <div className="p-3.5 rounded-xl bg-[#0D1012] border border-amber-400/30 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium text-[#F5F7F7] flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-amber-400" />
+                      <span>Focus Lock Fullscreen Background</span>
+                      {FOCUS_PRO_ACCESS.isProUnlocked && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                          <Crown className="w-2.5 h-2.5" />
+                          {FOCUS_PRO_ACCESS.tier}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#929B9B] mt-0.5">
+                      Choose a calm HD scene or upload your own image/video (saved offline on device).
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                  {FOCUS_BG_PRESETS.map((preset) => {
+                    const active =
+                      (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET) ===
+                      preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdatePreferences({
+                            ...db.preferences,
+                            focusBgPreset: preset.id,
+                          })
+                        }
+                        className={`group rounded-xl overflow-hidden border text-left transition-colors ${
+                          active
+                            ? 'border-[#00D68F] ring-1 ring-[#00D68F]/40'
+                            : 'border-white/[0.1] hover:border-white/[0.25]'
+                        }`}
+                      >
+                        <div className="aspect-video w-full bg-[#050607] relative overflow-hidden">
+                          {preset.imageUrl ? (
+                            <img
+                              src={preset.imageUrl}
+                              alt={preset.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <div className="w-full h-full bg-[#050607] flex items-center justify-center text-[10px] text-[#929B9B]">
+                              Matte
+                            </div>
+                          )}
+                          {active && (
+                            <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#00D68F] text-[#050607] flex items-center justify-center shadow-sm">
+                              <Check className="w-3 h-3" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-2 bg-[#121719]">
+                          <div className="text-[11px] font-semibold text-[#F5F7F7] truncate">
+                            {preset.name}
+                          </div>
+                          <div className="text-[10px] text-[#929B9B] truncate">
+                            {preset.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Image / Video Background Upload */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] p-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium text-[#F5F7F7] truncate">
+                      {db.preferences.focusBgCustomName
+                        ? `Custom: ${db.preferences.focusBgCustomName}`
+                        : 'Custom Image or Looping Video'}
+                    </div>
+                    <div className="text-[11px] text-[#929B9B]">
+                      JPG, PNG, WebP, MP4 or WebM · max 35 MB · stays saved after reopen
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {db.preferences.focusBgCustomName && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdatePreferences({
+                              ...db.preferences,
+                              focusBgPreset: 'custom',
+                            })
+                          }
+                          className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium border ${
+                            db.preferences.focusBgPreset === 'custom'
+                              ? 'bg-amber-400/15 border-amber-400 text-amber-400'
+                              : 'bg-[#0D1012] border-white/[0.1] text-[#F5F7F7]'
+                          }`}
+                        >
+                          {db.preferences.focusBgPreset === 'custom' ? 'Active' : 'Use'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteFocusBackgroundBlob().catch(() => {});
+                            onUpdatePreferences({
+                              ...db.preferences,
+                              focusBgPreset:
+                                db.preferences.focusBgPreset === 'custom'
+                                  ? DEFAULT_FOCUS_BG_PRESET
+                                  : db.preferences.focusBgPreset,
+                              focusBgCustomName: undefined,
+                              focusBgCustomMime: undefined,
+                            });
+                          }}
+                          aria-label="Remove custom background"
+                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] hover:text-red-400 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <label className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-amber-400/40 text-xs font-semibold text-amber-400 hover:bg-amber-400/10 inline-flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/*,video/mp4,video/webm,video/quicktime"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          if (
+                            !file.type.startsWith('image/') &&
+                            !file.type.startsWith('video/')
+                          ) {
+                            return;
+                          }
+                          if (file.size > 35 * 1024 * 1024) {
+                            return;
+                          }
+                          try {
+                            const data = await file.arrayBuffer();
+                            await saveFocusBackgroundBlob({
+                              name: file.name,
+                              mimeType: file.type,
+                              data,
+                              updatedAt: new Date().toISOString(),
+                            });
+                            onUpdatePreferences({
+                              ...db.preferences,
+                              focusBgPreset: 'custom',
+                              focusBgCustomName: file.name,
+                              focusBgCustomMime: file.type,
+                            });
+                          } catch {
+                            // Ignore IndexedDB quota failures gracefully
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Dimness & Optional Clock Toggle */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#121719] border border-white/[0.06]">
+                    <span className="text-xs text-[#F5F7F7]">Background Softness</span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={15}
+                        max={80}
+                        step={5}
+                        value={db.preferences.focusBgDimPercent ?? 30}
+                        aria-label="Focus background dimness"
+                        onChange={(e) =>
+                          onUpdatePreferences({
+                            ...db.preferences,
+                            focusBgDimPercent: Number(e.target.value),
+                          })
+                        }
+                        className="w-20 accent-[#00D68F]"
+                      />
+                      <span className="text-[11px] font-mono tabular-nums text-[#929B9B] w-8 text-right">
+                        {db.preferences.focusBgDimPercent ?? 30}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#121719] border border-white/[0.06] cursor-pointer">
+                    <span className="text-xs text-[#F5F7F7]">Show Current Clock</span>
+                    <input
+                      type="checkbox"
+                      checked={db.preferences.focusShowCurrentClock === true}
+                      onChange={(e) =>
+                        onUpdatePreferences({
+                          ...db.preferences,
+                          focusShowCurrentClock: e.target.checked,
+                        })
+                      }
+                      className="accent-[#00D68F]"
+                    />
+                  </label>
+                </div>
+              </div>
 
               {/* Personal Focus Lock & Study Defaults */}
               <div className="p-3.5 rounded-xl bg-[#0D1012] border border-white/[0.06] space-y-3">
