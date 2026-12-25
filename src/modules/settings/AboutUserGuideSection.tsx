@@ -141,13 +141,31 @@ export const AboutUserGuideSection: React.FC = () => {
           }}
         />
         <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2 min-w-0">
+          <div className="space-y-2.5 min-w-0">
             <LearvexaLogo size="md" />
-            <p className="text-xs sm:text-sm text-[#929B9B]">
+            <p className="text-xs sm:text-[13px] text-[#929B9B] leading-relaxed max-w-2xl">
               {lang === 'hi'
-                ? `v${LEARVEXA_BRAND.version} · सभी मॉड्यूल, टूल्स और कस्टमाइज़ेशन गाइड`
-                : `v${LEARVEXA_BRAND.version} · Complete Modules, Tools & Customization Guide`}
+                ? LEARVEXA_BRAND.aboutDescriptionHi
+                : LEARVEXA_BRAND.aboutDescription}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-medium text-[#F5F7F7]/85">
+              <span className="inline-flex items-center gap-1.5 text-[#00D68F]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00D68F]" aria-hidden="true" />
+                {LEARVEXA_BRAND.origin}
+              </span>
+              <span className="text-[#929B9B]/60" aria-hidden="true">·</span>
+              <span className="text-[#929B9B]">
+                {lang === 'hi'
+                  ? 'पूर्ण ऑफ़लाइन · बिना अकाउंट व विज्ञापन'
+                  : '100% Offline · No Account or Ads'}
+              </span>
+              <span className="text-[#929B9B]/60" aria-hidden="true">·</span>
+              <span className="text-[#929B9B]">
+                {lang === 'hi'
+                  ? 'Android फ़ोन और टैबलेट के लिए निर्मित'
+                  : 'Built for Android Phones & Tablets'}
+              </span>
+            </div>
           </div>
 
           <div

@@ -21,6 +21,7 @@ import {
   Trash2,
   Wind,
 } from 'lucide-react';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 import {
   AppDatabaseState,
   BreathingLog,
@@ -245,12 +246,10 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
     const blob = new Blob([JSON.stringify(db.vitalPro, null, 2)], {
       type: 'application/json',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-health-${getTodayDateStr()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(blob, `learvexa-health-${getTodayDateStr()}.json`, {
+      title: 'Health Backup JSON',
+      share: true,
+    });
   };
 
   const handleExportVitalCsv = () => {
@@ -298,12 +297,10 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
       )
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-health-${getTodayDateStr()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(blob, `learvexa-health-${getTodayDateStr()}.csv`, {
+      title: 'Health Logs CSV',
+      share: true,
+    });
   };
 
   const activeItem =

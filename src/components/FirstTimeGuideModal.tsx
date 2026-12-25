@@ -32,7 +32,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
     summary: `${LEARVEXA_BRAND.tagline} — ${LEARVEXA_BRAND.hindiTagline}`,
     points: [
       'Everything saves privately on your device — zero account needed.',
-      'Flagship v2.0 Final Edition for daily study, exams & wellness.',
+      'Built for students — study, focus, exams & health, Made in India.',
       'Tap the ? button anytime to reopen this quick guide.',
     ],
     accent: '#00D68F',
@@ -44,8 +44,8 @@ const GUIDE_SLIDES: GuideSlide[] = [
     title: 'Strict Focus & Lock-Screen Alarms',
     summary: 'Zero distractions and alarms that wake you even when the screen is off.',
     points: [
-      'Strict Focus Lock with Android Screen Pinning & auto-pause.',
-      'Lock-Screen Alarms that ring even when the screen is off.',
+      'Focus Lock with Vertical & Horizontal Desk Mode + Screen Pinning.',
+      'Lock-Screen Alarms synced seamlessly with the app & native QR scan.',
       'Synced Study Plan, Timetable, Attendance & OMR tests.',
     ],
     accent: '#438BFF',
@@ -102,7 +102,7 @@ export const FirstTimeGuideModal: React.FC<FirstTimeGuideModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-900/45 dark:bg-[#06080B]/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#10151D] border border-slate-200 dark:border-white/[0.1] overflow-hidden shadow-2xl mobile-sheet-enter">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-[#10151D] border border-slate-200 dark:border-white/[0.1] shadow-2xl mobile-sheet-enter">
         {/* Top bar */}
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <span

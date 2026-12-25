@@ -419,12 +419,10 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
             : new Uint8Array(printableBytes)
         );
         const fallbackBlob = new Blob([safeBytes], { type: 'application/pdf' });
-        const fallbackUrl = URL.createObjectURL(fallbackBlob);
-        const a = document.createElement('a');
-        a.href = fallbackUrl;
-        a.download = activeDoc.fileName;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(fallbackUrl), 1500);
+        await saveOrShareBlob(fallbackBlob, activeDoc.fileName, {
+          title: activeDoc.title,
+          share: true,
+        });
       }
       return;
     }

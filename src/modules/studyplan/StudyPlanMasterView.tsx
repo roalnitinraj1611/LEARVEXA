@@ -26,6 +26,7 @@ import {
   StudyPlanTaskType,
 } from '../../core/types';
 import { getTodayDateStr } from '../../core/storage';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 import {
   SUBJECT_COLOR_PALETTE,
   autoRescheduleAllMissedTasks,
@@ -222,19 +223,20 @@ export const StudyPlanMasterView: React.FC<StudyPlanMasterViewProps> = ({
     setPdfExporting(true);
     try {
       const bytes = await exportStudyPlanToPdf(activePlan, todayStr);
-      const blob = new Blob([bytes.buffer as ArrayBuffer], {
+      const safeBytes = new Uint8Array(bytes.byteLength);
+      safeBytes.set(bytes);
+      const blob = new Blob([safeBytes], {
         type: 'application/pdf',
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
       const safeTitle = activePlan.title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
-      a.href = url;
-      a.download = `${safeTitle || 'study-plan'}-${activePlan.totalDays}d.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const fileName = `${safeTitle || 'study-plan'}-${activePlan.totalDays}d.pdf`;
+      await saveOrShareBlob(blob, fileName, {
+        title: `${activePlan.title} Study Plan`,
+        share: true,
+      });
       showNotice('Study plan PDF exported.');
     } catch {
       showNotice('Could not generate PDF export.');

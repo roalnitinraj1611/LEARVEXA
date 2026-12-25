@@ -2,17 +2,16 @@ import React, { useEffect, useState } from 'react';
 
 export const LEARVEXA_BRAND = {
   name: 'LEARVEXA',
-  version: '2.0.0',
-  edition: 'Final Edition',
   packageId: 'com.learvexa.app',
   releaseYear: '2026',
   tagline: 'Your All-in-One Student Solution.',
   hindiTagline: 'पढ़ाई से सफलता तक, सब कुछ एक जगह।',
   category: 'Offline-First Student Ecosystem',
+  origin: 'Made in India',
   aboutDescription:
-    'LEARVEXA is an offline-first flagship student platform uniting Strict Focus Lock with Android Screen Pinning, Lock-Screen Smart Alarms, PDF learning, Document Scanning, Study Plans, Attendance Tracking, OMR tests, Calc Speed Master, Job Utilities, and Health & Wellness in one private on-device app.',
+    'LEARVEXA is built with one clear purpose: helping students study with real discipline, zero distractions, and complete privacy on Android phones and tablets. It brings together Focus Lock (Vertical & Horizontal Desk Mode with Android Screen Pinning), Lock-Screen Smart Alarms, Study Plans, Library Attendance, Timetable, Calc Speed Master, OMR Tests, Offline PDF Library, Document Scanner, Job Utilities, and Student Health — 100% offline on your device with no account or ads.',
   aboutDescriptionHi:
-    'LEARVEXA एक प्राइवेट ऑफ़लाइन-प्रथम स्टूडेंट प्लेटफ़ॉर्म है जो Strict Focus Lock (Android Screen Pinning), Lock-Screen Smart Alarm, PDF लाइब्रेरी, Document Scanner, Study Plan, Attendance, OMR टेस्ट, Calc Speed Master, Job Utility और Health & Wellness को एक ही जगह जोड़ता है।',
+    'LEARVEXA का एक ही मकसद है — छात्रों को बिना भटकाव, पूरे अनुशासन और पूर्ण प्राइवेसी के साथ पढ़ाई में आगे बढ़ाना। इस एक ही ऑफ़लाइन ऐप में Focus Lock (Vertical व Horizontal Desk Mode + Screen Pinning), Lock-Screen Smart Alarm, Study Plan, Library Attendance, Timetable, Calc Speed Master, OMR Sheet, PDF Library, Document Scanner, Job Utility और Health & Wellness मिलते हैं — सारा डेटा सिर्फ आपके फ़ोन पर सुरक्षित रहता है, बिना किसी अकाउंट या विज्ञापन के।',
 } as const;
 
 interface LearvexaMarkProps {

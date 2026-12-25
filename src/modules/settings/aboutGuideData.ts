@@ -149,16 +149,16 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
+        'Vertical व Horizontal Desk Mode (1-टैप Rotate बटन व Auto-Rotate)',
         'Normal, Strict व Dedicated Kiosk मोड (Android Screen Pinning)',
-        'Timetable के साथ Auto-Lock शेड्यूल व App-Switch Auto-Pause',
-        'ऑफ़लाइन Ambient Focus Audio व Awake Screen',
-        'इन-लॉक PDF, Notes और Calculator',
+        'Timetable Auto-Lock शेड्यूल व App-Switch Auto-Pause',
+        'PDF, Notes & Calc के लिए Auto-Vertical व ऑफ़लाइन Ambient Audio',
       ],
       en: [
+        'Vertical & Horizontal Desk Mode (1-tap Rotate toggle & Auto-Rotate)',
         'Normal, Strict & Dedicated Kiosk modes (Android Screen Pinning)',
         'Scheduled Auto-Lock windows & App-Switch Auto-Pause',
-        'Built-in offline ambient focus audio & Keep Screen On',
-        'Whitelisted in-lock PDFs, Notes & Calculator',
+        'Auto-Vertical for PDF, Notes & Calc + offline Ambient Audio',
       ],
     },
     whatItDoes: {
@@ -449,16 +449,16 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'Math, Memory, Typing, Shake और QR कोड वेक-अप मिशन्स',
-        'Max Snooze लिमिट और Wake-Up Check ("I’m Awake!" टाइमर)',
+        'Math, Memory, Typing, Shake और बाहरी फ़ोन कैमरे से तेज़ QR वेक-अप मिशन',
+        'लॉक-स्क्रीन अलार्म का ऐप से सीमलेस सिंक (दोहरी आवाज़ नहीं) व Max Snooze नियम',
         'Power Nap (15–90m), Sleep Cycles व ऑफ़लाइन Rain/Brown/White/Ocean साउंड',
-        'अलार्म बंद होते ही सीधा Strict Focus सेशन शुरू करने का ऑप्शन',
+        'अलार्म बंद होते ही सीधा Strict Focus सेशन व Morning Brief',
       ],
       en: [
-        'Math, Memory, Typing, Shake & QR code wake-up missions',
-        'Max Snooze cap and Wake-Up Check ("I’m Awake!" re-ring guard)',
+        'Math, Memory, Typing, Shake & native phone camera QR wake-up missions',
+        'Single lock-screen alarm synced seamlessly with the app & Snooze rules',
         'Power Nap (15–90m), Sleep Cycles & offline Rain/Brown/White/Ocean sounds',
-        'Launch a Strict Focus study session right after dismissing',
+        'Instant post-alarm Strict Focus launch & Morning Brief',
       ],
     },
     whatItDoes: {
@@ -1105,13 +1105,13 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'Dark / Light थीम और Header Tagline टॉगल',
+        'Dark / Light थीम, Focus Lock Orientation (Vertical/Horizontal/Auto) व Header Tagline',
         'किसी भी मुख्य या Health मॉड्यूल को Show/Hide करें',
         'पूरा बैकअप एक्सपोर्ट व रिस्टोर',
         'ऐप इंस्टॉल और Permissions डैशबोर्ड',
       ],
       en: [
-        'Global Dark / Light theme & tagline controls',
+        'Dark / Light theme, Focus Orientation (Vertical/Horizontal/Auto) & tagline',
         'Show/Hide any Main or Health module with presets',
         'One-click full backup & restore',
         'App install guide & clear permissions dashboard',

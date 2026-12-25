@@ -19,6 +19,7 @@ import {
   NavSection,
 } from '../../core/types';
 import { getTodayDateStr } from '../../core/storage';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 import {
   classifyDurationCategory,
   computeAttendanceMetrics,
@@ -220,12 +221,10 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
   const handleDownloadCsv = () => {
     const csv = exportAttendanceCsv(db.libraryAttendance, db.attendanceSettings);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learvexa-library-attendance-${today}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveOrShareBlob(blob, `learvexa-library-attendance-${today}.csv`, {
+      title: 'Library Attendance CSV',
+      share: true,
+    });
   };
 
   return (

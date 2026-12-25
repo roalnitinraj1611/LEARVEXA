@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth/mammoth.browser.min.js';
 import { ResumeProfile } from './types';
 import { printPdfBytesSafely } from './pdfPrintHelper';
+import { saveOrShareBlob } from './nativeAndroid';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -27,12 +28,7 @@ export function triggerDownloadBytes(
   const copy = new Uint8Array(new ArrayBuffer(src.byteLength));
   copy.set(src);
   const blob = new Blob([copy], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  void saveOrShareBlob(blob, fileName, { title: fileName, share: true });
 }
 
 export async function shareOrPrintPdfBytes(

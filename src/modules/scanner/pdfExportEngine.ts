@@ -7,6 +7,7 @@ import {
 } from './scannerTypes';
 import { loadImage } from './imageProcessing';
 import { printPdfBytesSafely } from '../../core/pdfPrintHelper';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -234,14 +235,7 @@ export function sanitizeFilename(name: string): string {
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  void saveOrShareBlob(blob, filename, { title: filename, share: true });
 }
 
 export function triggerBytesDownload(
