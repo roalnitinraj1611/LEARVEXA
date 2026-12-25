@@ -72,6 +72,8 @@ import {
 import { focusAmbientEngine } from './core/focusAmbientEngine';
 import { dispatchBrowserNotification } from './core/notificationEngine';
 import {
+  cancelNativeSnooze,
+  drainPendingNativeAlarmEvents,
   hasNativeLockScreenAlarmEngine,
   initNativeNotifications,
   isNativeCapacitor,
@@ -309,6 +311,171 @@ export default function App() {
   alarmsRef.current = db.alarms;
   const biometricLockEnabledRef = useRef<boolean>(Boolean(db.preferences.biometricLockEnabled));
   biometricLockEnabledRef.current = Boolean(db.preferences.biometricLockEnabled);
+  const nativeEventKeysRef = useRef<Set<string>>(new Set());
+  const nativeSyncReadyRef = useRef<boolean>(!hasNativeLockScreenAlarmEngine());
+  const nativeHandledTodayRef = useRef<Set<string>>(new Set());
+  const [nativeSyncTick, setNativeSyncTick] = useState(0);
+
+  const applyPendingNativeAlarmEvents = useRef(async () => {
+    const events = await drainPendingNativeAlarmEvents();
+    if (events.length === 0) return false;
+
+    const today = getTodayDateStr();
+    const freshEvents = events.filter((ev) => {
+      const key = `${ev.type}_${ev.alarmId}_${ev.timestampMs}`;
+      if (nativeEventKeysRef.current.has(key)) return false;
+      nativeEventKeysRef.current.add(key);
+      return true;
+    });
+    if (freshEvents.length === 0) return false;
+
+    const dismissedIds = new Set<string>();
+    const snoozeUpdates: SnoozedAlarmEntry[] = [];
+    const snoozeIncrements: Record<string, number> = {};
+    const newHistory: AlarmHistory[] = [];
+    let latestDismissedAlarm: AlarmConfiguration | null = null;
+    let stopInAppRing = false;
+
+    for (const ev of freshEvents) {
+      const baseId = ev.alarmId.startsWith('snooze_') ? ev.alarmId.slice(7) : ev.alarmId;
+      if (baseId === 'test_lockscreen') continue;
+
+      const matched = alarmsRef.current.find((a) => a.id === baseId);
+      const cleanLabel = (ev.label || matched?.label || 'Smart Alarm').replace(/\s*\(Snoozed\)\s*$/i, '');
+      const eventDateObj = new Date(ev.timestampMs);
+      const eventIso = eventDateObj.toISOString();
+      const eventDate = `${eventDateObj.getFullYear()}-${String(
+        eventDateObj.getMonth() + 1
+      ).padStart(2, '0')}-${String(eventDateObj.getDate()).padStart(2, '0')}`;
+      if (eventDate === today) {
+        nativeHandledTodayRef.current.add(baseId);
+      }
+
+      if (ev.type === 'snoozed') {
+        const mins = Math.max(1, Number(ev.snoozeMinutes) || matched?.snoozeMinutes || 5);
+        const wakeAtMs =
+          typeof ev.wakeAtMs === 'number' && ev.wakeAtMs > 0
+            ? ev.wakeAtMs
+            : ev.timestampMs + mins * 60_000;
+        if (wakeAtMs > Date.now() + 1000) {
+          snoozeUpdates.push({
+            alarmId: baseId,
+            alarmLabel: cleanLabel,
+            wakeAtMs,
+            snoozeMinutes: mins,
+          });
+        }
+        snoozeIncrements[baseId] = (snoozeIncrements[baseId] || 0) + 1;
+        stopInAppRing = true;
+        newHistory.unshift({
+          id: `ah_native_snz_${baseId}_${ev.timestampMs}`,
+          alarmId: baseId,
+          alarmLabel: cleanLabel,
+          triggeredAt: eventIso,
+          dismissedAt: eventIso,
+          triggeredDate: eventDate,
+          snoozedMinutes: mins,
+          mathScore: 'Snoozed',
+          memoryLevelReached: 0,
+          qrVerified: false,
+          outcome: 'snoozed',
+          isSampleData: false,
+        });
+      } else if (ev.type === 'dismissed') {
+        dismissedIds.add(baseId);
+        stopInAppRing = true;
+        if (matched) latestDismissedAlarm = matched;
+        newHistory.unshift({
+          id: `ah_native_dis_${baseId}_${ev.timestampMs}`,
+          alarmId: baseId,
+          alarmLabel: cleanLabel,
+          triggeredAt: eventIso,
+          dismissedAt: eventIso,
+          triggeredDate: eventDate,
+          mathScore: 'Normal',
+          memoryLevelReached: 0,
+          qrVerified: false,
+          outcome: 'completed',
+          isSampleData: false,
+        });
+      }
+    }
+
+    if (newHistory.length === 0 && snoozeUpdates.length === 0 && dismissedIds.size === 0) {
+      return false;
+    }
+
+    if (snoozeUpdates.length > 0 || dismissedIds.size > 0) {
+      setSnoozedAlarms((prev) => {
+        const filtered = prev.filter(
+          (s) =>
+            !dismissedIds.has(s.alarmId) &&
+            !snoozeUpdates.some((u) => u.alarmId === s.alarmId)
+        );
+        return [...filtered, ...snoozeUpdates];
+      });
+      setSnoozeUsedByAlarmId((prev) => {
+        const next = { ...prev };
+        for (const [id, inc] of Object.entries(snoozeIncrements)) {
+          next[id] = (next[id] || 0) + inc;
+        }
+        for (const id of dismissedIds) {
+          delete next[id];
+        }
+        return next;
+      });
+    }
+
+    setDb((prev) => {
+      const completedCount = newHistory.filter((h) => h.outcome === 'completed').length;
+      return {
+        ...prev,
+        alarms:
+          dismissedIds.size > 0
+            ? prev.alarms.map((a) =>
+                dismissedIds.has(a.id) && a.repeatDays.length === 0
+                  ? { ...a, enabled: false }
+                  : a
+              )
+            : prev.alarms,
+        alarmHistory: [...newHistory, ...prev.alarmHistory],
+        analyticsRecords:
+          completedCount > 0
+            ? recordDailyDelta(prev, { alarmsCompleted: completedCount })
+            : prev.analyticsRecords,
+      };
+    });
+
+    if (stopInAppRing) {
+      setRingingAlarm((curr) => {
+        if (!curr) return null;
+        if (dismissedIds.has(curr.id) || snoozeUpdates.some((u) => u.alarmId === curr.id)) {
+          return null;
+        }
+        return curr;
+      });
+    }
+
+    if (latestDismissedAlarm && (latestDismissedAlarm.wakeUpCheckMinutes ?? 0) > 0) {
+      setWakeUpCheckPending({
+        alarm: latestDismissedAlarm,
+        expiresAtMs:
+          Date.now() + (latestDismissedAlarm.wakeUpCheckMinutes as number) * 60_000,
+      });
+    }
+    if (
+      latestDismissedAlarm &&
+      !((latestDismissedAlarm.focusOnDismissMinutes ?? 0) > 0)
+    ) {
+      setMorningBrief({
+        alarmLabel: latestDismissedAlarm.label || 'Morning Alarm',
+        dismissedAtMs: Date.now(),
+        waterLogged: false,
+      });
+    }
+
+    return true;
+  });
 
   // Initialize native Android notification channels, splash screen fade, & hardware back button (Capacitor APK only)
   useEffect(() => {
@@ -359,16 +526,21 @@ export default function App() {
         setActiveSection('focus');
       } else if (tab === 'alarm') {
         setActiveSection('alarm');
+        const baseId = alarmId?.startsWith('snooze_') ? alarmId.slice(7) : alarmId;
+        void applyPendingNativeAlarmEvents.current();
         if (action === 'ring') {
           void stopNativeActiveAlarm();
-          const currentAlarms = alarmsRef.current;
-          const matched = alarmId
-            ? currentAlarms.find((a) => a.id === alarmId || `snooze_${a.id}` === alarmId)
-            : undefined;
-          if (matched) {
-            setRingingAlarm(matched);
-          } else if (currentAlarms.length > 0 && alarmId !== 'test_lockscreen') {
-            setRingingAlarm(currentAlarms[0]);
+          if (baseId && baseId !== 'test_lockscreen') {
+            const currentAlarms = alarmsRef.current;
+            const matched = currentAlarms.find((a) => a.id === baseId);
+            if (matched) {
+              setRingingAlarm(matched);
+            }
+          }
+        } else if (action === 'dismissed' || action === 'snoozed') {
+          void stopNativeActiveAlarm();
+          if (action === 'dismissed') {
+            setRingingAlarm(null);
           }
         }
       } else if (tab === 'notes') {
@@ -380,6 +552,7 @@ export default function App() {
       if (!isActive) {
         lastBgAtMsRef.current = Date.now();
       } else {
+        void applyPendingNativeAlarmEvents.current();
         const bgMs = lastBgAtMsRef.current;
         lastBgAtMsRef.current = null;
         if (
@@ -393,6 +566,12 @@ export default function App() {
       }
     });
 
+    // Drain any outside Stop/Snooze events immediately on cold start before native sync runs
+    void applyPendingNativeAlarmEvents.current().finally(() => {
+      nativeSyncReadyRef.current = true;
+      setNativeSyncTick((t) => t + 1);
+    });
+
     return () => {
       removeBack();
       removeShortcuts();
@@ -402,12 +581,13 @@ export default function App() {
 
   // Keep native Android exact alarm & snooze schedules synced for background / screen-off delivery
   useEffect(() => {
+    if (!nativeSyncReadyRef.current) return;
     void syncNativeAlarmSchedules(
       db.alarms,
       snoozedAlarms,
       db.preferences.notificationsEnabled
     );
-  }, [db.alarms, snoozedAlarms, db.preferences.notificationsEnabled]);
+  }, [db.alarms, snoozedAlarms, db.preferences.notificationsEnabled, nativeSyncTick]);
 
   // Keep native Android Focus Lock completion / break-end notification synced for background / screen-off delivery
   useEffect(() => {
@@ -812,11 +992,14 @@ export default function App() {
           const scheduledMs = scheduledDate.getTime();
 
           if (scheduledMs >= windowStart && scheduledMs <= nowMs - 120_000) {
-            const alreadyLoggedToday = prev.alarmHistory.some(
-              (h) =>
-                h.alarmId === alarm.id &&
-                (h.triggeredDate === today || h.triggeredAt.startsWith(today))
-            );
+            const handledOutside = nativeHandledTodayRef.current.has(alarm.id);
+            const alreadyLoggedToday =
+              handledOutside ||
+              prev.alarmHistory.some(
+                (h) =>
+                  h.alarmId === alarm.id &&
+                  (h.triggeredDate === today || h.triggeredAt.startsWith(today))
+              );
             if (!alreadyLoggedToday) {
               missedEntries.push({
                 id: `ah_miss_${alarm.id}_${scheduledMs}`,
@@ -842,10 +1025,20 @@ export default function App() {
       });
     };
 
-    checkMissedAlarms();
+    const runCheck = () => {
+      if (hasNativeLockScreenAlarmEngine()) {
+        void applyPendingNativeAlarmEvents.current().finally(() => {
+          checkMissedAlarms();
+        });
+      } else {
+        checkMissedAlarms();
+      }
+    };
+
+    runCheck();
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        checkMissedAlarms();
+        runCheck();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -856,7 +1049,9 @@ export default function App() {
   useEffect(() => {
     const checkAlarms = () => {
       const nowMs = Date.now();
-      localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+      if (nativeSyncReadyRef.current) {
+        localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+      }
       if (ringingAlarm) return;
 
       // 0. Check Power Nap completion timer
@@ -1786,6 +1981,7 @@ export default function App() {
                 setRingingAlarm(null);
               }}
               onCancelSnooze={(alarmId) => {
+                void cancelNativeSnooze(alarmId);
                 setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== alarmId));
                 setSnoozeUsedByAlarmId((prev) => {
                   const next = { ...prev };
@@ -1864,6 +2060,7 @@ export default function App() {
                     waterLogged: false,
                   });
                 }
+                void cancelNativeSnooze(historyEntry.alarmId);
                 void stopNativeActiveAlarm();
                 setRingingAlarm(null);
               }}
@@ -1875,6 +2072,15 @@ export default function App() {
                   '0'
                 )}:${String(now.getMinutes()).padStart(2, '0')}_${alarm.id}`;
                 triggeredAlarmKeysRef.current.delete(currKey);
+                if (!alarm.enabled) {
+                  void cancelNativeSnooze(alarm.id);
+                  setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== alarm.id));
+                  setSnoozeUsedByAlarmId((prev) => {
+                    const next = { ...prev };
+                    delete next[alarm.id];
+                    return next;
+                  });
+                }
                 setDb((prev) => {
                   const exists = prev.alarms.some((a) => a.id === alarm.id);
                   const alarms = exists
@@ -1884,6 +2090,7 @@ export default function App() {
                 });
               }}
               onDeleteAlarm={(id) => {
+                void cancelNativeSnooze(id);
                 setSnoozedAlarms((prev) => prev.filter((s) => s.alarmId !== id));
                 setSnoozeUsedByAlarmId((prev) => {
                   const next = { ...prev };
@@ -2780,6 +2987,15 @@ export default function App() {
               prev ? { ...prev, tabSwitches: prev.tabSwitches + 1 } : prev
             )
           }
+          onUpdateOrientationMode={(focusOrientationMode) => {
+            setDb((prev) => ({
+              ...prev,
+              preferences: {
+                ...prev.preferences,
+                focusOrientationMode,
+              },
+            }));
+          }}
           onSaveQuickNote={(subjectId, title, content) => {
             const nowIso = new Date().toISOString();
             setDb((prev) => ({

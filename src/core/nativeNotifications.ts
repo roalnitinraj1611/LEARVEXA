@@ -71,15 +71,28 @@ interface NativeAlarmPayload {
   time: string;
   repeatDays: DayOfWeek[];
   challengesEnabled: boolean;
+  snoozeEnabled?: boolean;
   snoozeMinutes: number;
   triggerAtMs?: number;
   isSnooze?: boolean;
+}
+
+export interface NativeAlarmEvent {
+  type: 'dismissed' | 'snoozed';
+  alarmId: string;
+  label: string;
+  time?: string;
+  snoozeMinutes?: number;
+  wakeAtMs?: number;
+  timestampMs: number;
 }
 
 interface LearvexaAlarmPlugin {
   syncAlarms: (options: { alarms: NativeAlarmPayload[] }) => Promise<{ scheduled: number }>;
   scheduleTestAlarm: (options?: { seconds?: number; label?: string }) => Promise<{ scheduled: boolean; triggerAtMs?: number }>;
   stopActiveAlarm: () => Promise<{ stopped: boolean }>;
+  drainPendingEvents?: () => Promise<{ events?: NativeAlarmEvent[] }>;
+  cancelSnooze?: (options: { alarmId: string }) => Promise<{ cancelled: boolean }>;
   canUseFullScreenIntent?: () => Promise<{ allowed: boolean }>;
   openFullScreenIntentSettings?: () => Promise<{ opened: boolean }>;
   requestBatteryOptimizationExemption?: () => Promise<{ opened: boolean; alreadyIgnoring?: boolean }>;
@@ -373,6 +386,7 @@ export async function syncNativeAlarmSchedules(
             time: alarm.time,
             repeatDays: Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [],
             challengesEnabled: Boolean(alarm.challengesEnabled),
+            snoozeEnabled: alarm.snoozeEnabled !== false,
             snoozeMinutes: Math.max(1, Number(alarm.snoozeMinutes) || 5),
           });
         }
@@ -385,6 +399,7 @@ export async function syncNativeAlarmSchedules(
             time: matched?.time || '00:00',
             repeatDays: [],
             challengesEnabled: Boolean(matched?.challengesEnabled),
+            snoozeEnabled: matched ? matched.snoozeEnabled !== false : true,
             snoozeMinutes: Math.max(1, Number(matched?.snoozeMinutes) || 5),
             triggerAtMs: snooze.wakeAtMs,
             isSnooze: true,
@@ -729,6 +744,37 @@ export async function stopNativeActiveAlarm(): Promise<void> {
   if (!nativeAlarm) return;
   try {
     await Promise.resolve(nativeAlarm.stopActiveAlarm());
+  } catch {
+    // Ignore
+  }
+}
+
+/** Drain dismiss/snooze events captured outside the WebView (lock-screen Activity or notification actions) */
+export async function drainPendingNativeAlarmEvents(): Promise<NativeAlarmEvent[]> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.drainPendingEvents) return [];
+  try {
+    const res = await Promise.resolve(nativeAlarm.drainPendingEvents());
+    if (!Array.isArray(res?.events)) return [];
+    return res.events.filter(
+      (ev): ev is NativeAlarmEvent =>
+        Boolean(ev) &&
+        (ev.type === 'dismissed' || ev.type === 'snoozed') &&
+        typeof ev.alarmId === 'string' &&
+        ev.alarmId.length > 0 &&
+        typeof ev.timestampMs === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Cancel a native snooze scheduled outside or inside the app */
+export async function cancelNativeSnooze(alarmId: string): Promise<void> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.cancelSnooze || !alarmId) return;
+  try {
+    await Promise.resolve(nativeAlarm.cancelSnooze({ alarmId }));
   } catch {
     // Ignore
   }

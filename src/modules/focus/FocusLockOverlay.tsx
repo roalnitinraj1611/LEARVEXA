@@ -13,7 +13,9 @@ import {
   Minimize2,
   Pause,
   Play,
+  RotateCw,
   Shield,
+  Smartphone,
   Volume2,
   VolumeX,
   X,
@@ -24,6 +26,7 @@ import {
   AppDatabaseState,
   CalculationHistoryItem,
   FlashcardItem,
+  FocusOrientationMode,
   PDFDocumentRecord,
   PDFProgress,
   StudyNote,
@@ -35,7 +38,10 @@ import {
 import { PdfLibraryView } from '../pdf/PdfLibraryView';
 import { CalculatorView } from '../calculator/CalculatorView';
 import { isNativeCapacitor } from '../../core/nativeNotifications';
-import { startStrictScreenLock } from '../../core/nativeAndroid';
+import {
+  setNativeScreenOrientation,
+  startStrictScreenLock,
+} from '../../core/nativeAndroid';
 import {
   focusAmbientEngine,
   getAmbientSoundInfo,
@@ -61,6 +67,7 @@ interface FocusLockOverlayProps {
   awayNotice?: string;
   onDismissAwayNotice?: () => void;
   onRecordTabSwitch: () => void;
+  onUpdateOrientationMode?: (mode: FocusOrientationMode) => void;
   onSaveQuickNote: (subjectId: string, title: string, content: string) => void;
   // Whitelisted in-lock PDF & Calculator callbacks
   onAddPdfDocument: (doc: PDFDocumentRecord) => void;
@@ -96,6 +103,7 @@ interface FocusTimerRingProps {
   textColorClass?: string;
   glassMode?: boolean;
   lightNatureMode?: boolean;
+  deskMode?: boolean;
 }
 
 const RING_RADIUS = 122;
@@ -111,6 +119,7 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = ({
   textColorClass = 'text-[#F5F7F7]',
   glassMode = false,
   lightNatureMode = false,
+  deskMode = false,
 }) => {
   const uid = React.useId().replace(/:/g, '');
   const gradId = `focus-ring-grad-${uid}`;
@@ -137,7 +146,13 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = ({
     : '#3B82F6';
 
   return (
-    <div className="relative mt-7 w-[264px] h-[264px] sm:w-[320px] sm:h-[320px] flex items-center justify-center select-none">
+    <div
+      className={`relative flex items-center justify-center select-none ${
+        deskMode
+          ? 'mt-0 w-[min(256px,56dvh)] h-[min(256px,56dvh)] shrink-0'
+          : 'mt-7 w-[264px] h-[264px] sm:w-[320px] sm:h-[320px]'
+      }`}
+    >
       {/* Soft breathing ambient glow behind the ring */}
       <div
         className={`pointer-events-none absolute inset-6 rounded-full blur-3xl transition-colors duration-700 ${
@@ -230,7 +245,15 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = ({
               : glassMode
               ? 'text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]'
               : textColorClass
-          } ${isLongTime ? 'text-4xl sm:text-5xl' : 'text-[52px] sm:text-6xl'}`}
+          } ${
+            deskMode
+              ? isLongTime
+                ? 'text-3xl sm:text-4xl'
+                : 'text-[42px] sm:text-5xl'
+              : isLongTime
+              ? 'text-4xl sm:text-5xl'
+              : 'text-[52px] sm:text-6xl'
+          }`}
         >
           {timeText}
         </span>
@@ -265,6 +288,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   awayNotice,
   onDismissAwayNotice,
   onRecordTabSwitch,
+  onUpdateOrientationMode,
   onSaveQuickNote,
   onAddPdfDocument,
   onRenamePdfDocument,
@@ -308,11 +332,47 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const isLightNatureBg = bgPreset !== 'custom' && isLightNaturePreset(bgPreset);
   const isRainyBg = bgPreset !== 'custom' && isRainyPreset(bgPreset);
   const showCurrentClock = db.preferences.focusShowCurrentClock === true;
+  const savedOrientationMode: FocusOrientationMode =
+    db.preferences.focusOrientationMode ?? 'portrait';
+  const [localOrientationMode, setLocalOrientationMode] = useState<FocusOrientationMode>(
+    savedOrientationMode
+  );
+  const autoPortraitForTools = db.preferences.focusAutoPortraitForTools !== false;
+  const [orientationToast, setOrientationToast] = useState('');
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 390,
+    height: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
   const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
   const [customBgMime, setCustomBgMime] = useState<string>('');
   const [currentClockText, setCurrentClockText] = useState(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
+
+  useEffect(() => {
+    setLocalOrientationMode(savedOrientationMode);
+  }, [savedOrientationMode]);
+
+  useEffect(() => {
+    const updateViewport = () => {
+      setViewport({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!orientationToast) return;
+    const id = window.setTimeout(() => setOrientationToast(''), 2200);
+    return () => window.clearTimeout(id);
+  }, [orientationToast]);
 
   useEffect(() => {
     if (!showCurrentClock) return;
@@ -406,6 +466,52 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const shouldRenderShield =
     typeof document !== 'undefined' &&
     (isStrictLock || isBreakActive || fullscreenOpen);
+
+  const isViewportLandscape = viewport.width > viewport.height;
+  const isCompactHeight = viewport.height <= 560;
+  const isToolOpen = inLockTool !== 'none' || showNotesDrawer;
+  const useHorizontalDeskLayout =
+    (localOrientationMode === 'landscape' &&
+      (isViewportLandscape || viewport.width >= 600)) ||
+    (localOrientationMode === 'auto' && isViewportLandscape && isCompactHeight);
+
+  // Sync native Android (and supporting mobile browser) screen orientation
+  useEffect(() => {
+    if (!shouldRenderShield) {
+      void setNativeScreenOrientation('auto');
+      return;
+    }
+    const targetMode: FocusOrientationMode =
+      isToolOpen && autoPortraitForTools ? 'portrait' : localOrientationMode;
+    void setNativeScreenOrientation(targetMode);
+  }, [shouldRenderShield, isToolOpen, autoPortraitForTools, localOrientationMode]);
+
+  useEffect(() => {
+    return () => {
+      void setNativeScreenOrientation('auto');
+    };
+  }, []);
+
+  const cycleOrientationMode = () => {
+    const order: FocusOrientationMode[] = ['portrait', 'landscape', 'auto'];
+    const nextIdx = (order.indexOf(localOrientationMode) + 1) % order.length;
+    const nextMode = order[nextIdx];
+    setLocalOrientationMode(nextMode);
+    onUpdateOrientationMode?.(nextMode);
+    void setNativeScreenOrientation(nextMode).then((locked) => {
+      if (nextMode === 'landscape') {
+        setOrientationToast(
+          locked || isViewportLandscape || viewport.width >= 600
+            ? 'Horizontal Desk Mode'
+            : 'Horizontal selected — rotate phone sideways'
+        );
+      } else if (nextMode === 'portrait') {
+        setOrientationToast('Vertical (Portrait)');
+      } else {
+        setOrientationToast('Auto-Rotate');
+      }
+    });
+  };
 
   // Watch browser fullscreen & visibility changes to deter escape in Strict / Kiosk modes
   useEffect(() => {
@@ -710,10 +816,16 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
           </div>
         </div>
       ) : (
-        /* Ultra-Clean Serene Locked Study Screen (Zero Clutter) */
-        <div className="relative z-10 flex-1 flex flex-col justify-between px-4 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        /* Ultra-Clean Serene Locked Study Screen (Portrait + Horizontal Desk Clock) */
+        <div
+          className={`relative z-10 flex-1 flex flex-col justify-between ${
+            useHorizontalDeskLayout
+              ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'px-4 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           {/* Minimal Top Controls — optional current clock only when enabled in Settings (OFF by default) */}
-          <div className="flex items-center justify-between gap-3 min-h-[40px]">
+          <div className="flex items-center justify-between gap-3 min-h-[38px]">
             <div className="min-w-0">
               {showCurrentClock && (
                 <span
@@ -760,6 +872,38 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   )}
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={cycleOrientationMode}
+                title={
+                  localOrientationMode === 'portrait'
+                    ? 'Screen: Vertical (tap for Horizontal Desk Mode)'
+                    : localOrientationMode === 'landscape'
+                    ? 'Screen: Horizontal Desk Mode (tap for Auto-Rotate)'
+                    : 'Screen: Auto-Rotate (tap for Vertical)'
+                }
+                aria-label="Toggle screen orientation"
+                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                  isLightNatureBg
+                    ? localOrientationMode === 'landscape'
+                      ? 'bg-white/75 border-[#0E9F6E]/45 text-[#0E9F6E]'
+                      : 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
+                    : localOrientationMode === 'landscape'
+                    ? 'bg-black/45 border-[#00D68F]/45 text-[#00D68F]'
+                    : 'bg-black/35 border-white/15 text-white/75 hover:text-white'
+                }`}
+              >
+                {localOrientationMode === 'auto' ? (
+                  <RotateCw className="w-4 h-4" />
+                ) : (
+                  <Smartphone
+                    className={`w-4 h-4 transition-transform duration-300 ${
+                      localOrientationMode === 'landscape' ? 'rotate-90' : ''
+                    }`}
+                  />
+                )}
+              </button>
 
               {typeof document !== 'undefined' && document.fullscreenEnabled && (
                 <button
@@ -822,88 +966,218 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             </div>
           </div>
 
-          {/* Serene Center: Remaining Time & Subtle Running/Paused Signal Only */}
-          <div className="my-auto flex flex-col items-center justify-center">
-            <FocusTimerRing
-              remainingSeconds={activeSession.remainingSeconds}
-              progressPct={progressPct}
-              glassMode
-              lightNatureMode={isLightNatureBg}
-              subLabel={
-                activeSession.isPaused || activeSession.autoPausedAway
-                  ? undefined
-                  : `Ends ${formatEndClockFromRemaining(activeSession.remainingSeconds)}`
-              }
-              strokeColor={
-                activeSession.autoPausedAway
-                  ? isLightNatureBg
-                    ? '#D97706'
-                    : '#FBBF24'
-                  : activeSession.isPaused
-                  ? isLightNatureBg
-                    ? '#2563EB'
-                    : '#60A5FA'
-                  : isLightNatureBg
-                  ? '#0E9F6E'
-                  : '#00D68F'
-              }
-              glowClass={
-                activeSession.autoPausedAway
-                  ? 'bg-amber-400'
-                  : activeSession.isPaused
-                  ? 'bg-[#438BFF]'
-                  : isLightNatureBg
-                  ? 'bg-emerald-300/60'
-                  : 'bg-[#00D68F]'
-              }
-              statusLabel={
-                activeSession.autoPausedAway
-                  ? 'Auto-Paused'
-                  : activeSession.isPaused
-                  ? 'Paused'
-                  : 'Focusing'
-              }
-            />
-
-            {pauseAllowed && (
-              <div className="mt-8 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onTogglePause}
-                  aria-label={activeSession.isPaused ? 'Resume timer' : 'Pause timer'}
-                  title={activeSession.isPaused ? 'Resume' : 'Pause'}
-                  className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors shadow-sm ${
-                    isLightNatureBg
-                      ? 'bg-white/65 border-[#123126]/15 text-[#123126] hover:bg-white/85'
-                      : 'bg-black/40 border-white/20 text-white hover:bg-black/55'
-                  }`}
-                >
-                  {activeSession.isPaused ? (
-                    <Play
-                      className={`w-5 h-5 fill-current ml-0.5 ${
-                        isLightNatureBg ? 'text-[#0E9F6E]' : 'text-[#00D68F]'
-                      }`}
-                    />
-                  ) : (
-                    <Pause className="w-5 h-5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={onCompleteSession}
-                  aria-label="Complete session"
-                  title="Complete Session"
-                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors shadow-sm ${
-                    isLightNatureBg
-                      ? 'bg-[#0E9F6E] hover:bg-[#059669] text-white'
-                      : 'bg-[#00D68F]/90 hover:bg-[#00D68F] text-[#050607]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-5 h-5" />
-                </button>
+          {/* Brief Orientation Switch Pill */}
+          {orientationToast && (
+            <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(3.75rem,calc(env(safe-area-inset-top)+3rem))] z-[96]">
+              <div
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium backdrop-blur-md border shadow-lg whitespace-nowrap ${
+                  isLightNatureBg
+                    ? 'bg-white/80 border-[#123126]/15 text-[#123126]'
+                    : 'bg-black/70 border-white/15 text-white'
+                }`}
+              >
+                {orientationToast}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* Serene Center: Vertical Portrait Stack OR Side-by-Side Horizontal Desk Clock */}
+          {useHorizontalDeskLayout ? (
+            <div className="my-auto flex flex-row items-center justify-center gap-7 sm:gap-12 lg:gap-16 px-2">
+              <FocusTimerRing
+                remainingSeconds={activeSession.remainingSeconds}
+                progressPct={progressPct}
+                glassMode
+                lightNatureMode={isLightNatureBg}
+                deskMode
+                strokeColor={
+                  activeSession.autoPausedAway
+                    ? isLightNatureBg
+                      ? '#D97706'
+                      : '#FBBF24'
+                    : activeSession.isPaused
+                    ? isLightNatureBg
+                      ? '#2563EB'
+                      : '#60A5FA'
+                    : isLightNatureBg
+                    ? '#0E9F6E'
+                    : '#00D68F'
+                }
+                glowClass={
+                  activeSession.autoPausedAway
+                    ? 'bg-amber-400'
+                    : activeSession.isPaused
+                    ? 'bg-[#438BFF]'
+                    : isLightNatureBg
+                    ? 'bg-emerald-300/60'
+                    : 'bg-[#00D68F]'
+                }
+                statusLabel={
+                  activeSession.autoPausedAway
+                    ? 'Auto-Paused'
+                    : activeSession.isPaused
+                    ? 'Paused'
+                    : 'Focusing'
+                }
+              />
+
+              <div
+                className={`flex flex-col items-start justify-center min-w-[180px] max-w-[300px] rounded-3xl backdrop-blur-md border px-6 py-5 shadow-xl ${
+                  isLightNatureBg
+                    ? 'bg-white/55 border-[#123126]/12 text-[#123126]'
+                    : 'bg-black/38 border-white/12 text-white'
+                }`}
+              >
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-[0.2em] ${
+                    isLightNatureBg ? 'text-[#0E9F6E]' : 'text-[#00D68F]'
+                  }`}
+                >
+                  Desk Focus Mode
+                </span>
+                <div className="mt-1.5 text-lg sm:text-xl font-semibold leading-snug line-clamp-2">
+                  {activeSubject?.name || 'Deep Study Session'}
+                </div>
+                <div
+                  className={`mt-1 text-xs font-mono tabular-nums ${
+                    isLightNatureBg ? 'text-[#123126]/70' : 'text-white/70'
+                  }`}
+                >
+                  {activeSession.autoPausedAway
+                    ? 'Timer auto-paused while away'
+                    : activeSession.isPaused
+                    ? 'Timer paused'
+                    : `Ends at ${formatEndClockFromRemaining(activeSession.remainingSeconds)}`}
+                </div>
+                {pauseAllowed && (
+                  <div className="mt-5 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={onTogglePause}
+                      aria-label={activeSession.isPaused ? 'Resume timer' : 'Pause timer'}
+                      title={activeSession.isPaused ? 'Resume' : 'Pause'}
+                      className={`h-11 px-4 rounded-full backdrop-blur-md border inline-flex items-center gap-2 text-xs font-semibold transition-colors shadow-sm ${
+                        isLightNatureBg
+                          ? 'bg-white/75 border-[#123126]/15 text-[#123126] hover:bg-white'
+                          : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
+                      }`}
+                    >
+                      {activeSession.isPaused ? (
+                        <>
+                          <Play
+                            className={`w-4 h-4 fill-current ${
+                              isLightNatureBg ? 'text-[#0E9F6E]' : 'text-[#00D68F]'
+                            }`}
+                          />
+                          Resume
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-4 h-4" />
+                          Pause
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCompleteSession}
+                      aria-label="Complete session"
+                      title="Complete Session"
+                      className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors shadow-sm shrink-0 ${
+                        isLightNatureBg
+                          ? 'bg-[#0E9F6E] hover:bg-[#059669] text-white'
+                          : 'bg-[#00D68F]/90 hover:bg-[#00D68F] text-[#050607]'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-5 h-5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="my-auto flex flex-col items-center justify-center">
+              <FocusTimerRing
+                remainingSeconds={activeSession.remainingSeconds}
+                progressPct={progressPct}
+                glassMode
+                lightNatureMode={isLightNatureBg}
+                subLabel={
+                  activeSession.isPaused || activeSession.autoPausedAway
+                    ? undefined
+                    : `Ends ${formatEndClockFromRemaining(activeSession.remainingSeconds)}`
+                }
+                strokeColor={
+                  activeSession.autoPausedAway
+                    ? isLightNatureBg
+                      ? '#D97706'
+                      : '#FBBF24'
+                    : activeSession.isPaused
+                    ? isLightNatureBg
+                      ? '#2563EB'
+                      : '#60A5FA'
+                    : isLightNatureBg
+                    ? '#0E9F6E'
+                    : '#00D68F'
+                }
+                glowClass={
+                  activeSession.autoPausedAway
+                    ? 'bg-amber-400'
+                    : activeSession.isPaused
+                    ? 'bg-[#438BFF]'
+                    : isLightNatureBg
+                    ? 'bg-emerald-300/60'
+                    : 'bg-[#00D68F]'
+                }
+                statusLabel={
+                  activeSession.autoPausedAway
+                    ? 'Auto-Paused'
+                    : activeSession.isPaused
+                    ? 'Paused'
+                    : 'Focusing'
+                }
+              />
+
+              {pauseAllowed && (
+                <div className="mt-8 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onTogglePause}
+                    aria-label={activeSession.isPaused ? 'Resume timer' : 'Pause timer'}
+                    title={activeSession.isPaused ? 'Resume' : 'Pause'}
+                    className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors shadow-sm ${
+                      isLightNatureBg
+                        ? 'bg-white/65 border-[#123126]/15 text-[#123126] hover:bg-white/85'
+                        : 'bg-black/40 border-white/20 text-white hover:bg-black/55'
+                    }`}
+                  >
+                    {activeSession.isPaused ? (
+                      <Play
+                        className={`w-5 h-5 fill-current ml-0.5 ${
+                          isLightNatureBg ? 'text-[#0E9F6E]' : 'text-[#00D68F]'
+                        }`}
+                      />
+                    ) : (
+                      <Pause className="w-5 h-5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCompleteSession}
+                    aria-label="Complete session"
+                    title="Complete Session"
+                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors shadow-sm ${
+                      isLightNatureBg
+                        ? 'bg-[#0E9F6E] hover:bg-[#059669] text-white'
+                        : 'bg-[#00D68F]/90 hover:bg-[#00D68F] text-[#050607]'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-5 h-5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Minimal Floating Bottom Icon Dock */}
           <div className="flex items-center justify-center">

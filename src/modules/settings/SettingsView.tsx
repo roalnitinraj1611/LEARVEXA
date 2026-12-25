@@ -997,6 +997,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         focusDefaultDurationMinutes: 60,
                         focusMaxEmergencyBreaks: 2,
                         focusAutoPauseOnSwitch: true,
+                        focusOrientationMode: 'portrait',
+                        focusAutoPortraitForTools: true,
                         dailyStudyGoalHours: 8,
                       })
                     }
@@ -1094,6 +1096,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#929B9B] mb-1">
+                      Default Screen Orientation
+                    </label>
+                    <select
+                      value={db.preferences.focusOrientationMode ?? 'portrait'}
+                      onChange={(e) =>
+                        onUpdatePreferences({
+                          ...db.preferences,
+                          focusOrientationMode: e.target.value as
+                            | 'portrait'
+                            | 'landscape'
+                            | 'auto',
+                        })
+                      }
+                      className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                    >
+                      <option value="portrait">Vertical (Portrait — Default)</option>
+                      <option value="landscape">Horizontal (Desk Clock)</option>
+                      <option value="auto">Auto-Rotate (Follow Phone)</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#121719] border border-white/[0.06] cursor-pointer self-end min-h-[40px]">
+                    <span className="text-xs text-[#F5F7F7]">
+                      Auto-Vertical for PDF, Notes &amp; Calc
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={db.preferences.focusAutoPortraitForTools !== false}
+                      onChange={(e) =>
+                        onUpdatePreferences({
+                          ...db.preferences,
+                          focusAutoPortraitForTools: e.target.checked,
+                        })
+                      }
+                      className="accent-[#00D68F]"
+                    />
+                  </label>
                 </div>
               </div>
 

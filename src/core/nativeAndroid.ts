@@ -67,6 +67,7 @@ interface NativeBiometricPlugin {
 interface LearvexaLockPlugin {
   startLockTask: () => Promise<{ locked: boolean; error?: string }>;
   stopLockTask: () => Promise<{ locked: boolean }>;
+  setOrientation?: (options: { mode: 'portrait' | 'landscape' | 'auto' }) => Promise<{ mode: string; applied?: boolean }>;
 }
 
 interface CapacitorAndroidGlobal {
@@ -233,7 +234,8 @@ export function registerNativeShortcutListener(
       else if (rawUrl.includes('tab=alarm')) {
         const match = rawUrl.match(/alarmId=([^&]+)/);
         const alarmId = match ? decodeURIComponent(match[1]) : undefined;
-        const action = rawUrl.includes('action=ring') ? 'ring' : undefined;
+        const actionMatch = rawUrl.match(/action=([^&]+)/);
+        const action = actionMatch ? decodeURIComponent(actionMatch[1]) : undefined;
         onOpen({ tab: 'alarm', alarmId, action });
       } else if (rawUrl.includes('tab=notes')) onOpen({ tab: 'notes' });
     }
@@ -455,4 +457,47 @@ export async function stopStrictScreenLock(): Promise<void> {
   } catch {
     // Ignore if already unpinned
   }
+}
+
+export type NativeOrientationMode = 'portrait' | 'landscape' | 'auto';
+
+/**
+ * Lock or unlock screen orientation natively on Android (ActivityInfo.SCREEN_ORIENTATION_*),
+ * with a graceful Screen Orientation API fallback on supporting mobile browsers.
+ * Returns true when an OS-level lock/unlock call succeeded.
+ */
+export async function setNativeScreenOrientation(
+  mode: NativeOrientationMode
+): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (lock?.setOrientation) {
+    try {
+      const res = await lock.setOrientation({ mode });
+      if (res?.applied !== false) return true;
+    } catch {
+      // Fall through to web API fallback
+    }
+  }
+
+  try {
+    const orientation =
+      typeof screen !== 'undefined'
+        ? (screen.orientation as ScreenOrientation & {
+            lock?: (o: string) => Promise<void>;
+            unlock?: () => void;
+          })
+        : undefined;
+    if (!orientation) return false;
+    if (mode === 'auto') {
+      orientation.unlock?.();
+      return true;
+    }
+    if (typeof orientation.lock === 'function') {
+      await orientation.lock(mode === 'landscape' ? 'landscape' : 'portrait');
+      return true;
+    }
+  } catch {
+    // Expected on desktop browsers / non-fullscreen web contexts / iOS Safari
+  }
+  return false;
 }

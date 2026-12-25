@@ -247,6 +247,8 @@ export function createInitialSampleState(): AppDatabaseState {
       alarmSnoozeDisabled: true,
       notificationsEnabled: true,
       showBrandTagline: true,
+      focusOrientationMode: 'portrait',
+      focusAutoPortraitForTools: true,
       dashboardCardOrder: [...DEFAULT_DASHBOARD_CARD_ORDER],
     },
   };
@@ -455,6 +457,13 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
       distractionLessMode: raw.preferences?.distractionLessMode ?? true,
       showSampleBaseline: false,
       showBrandTagline: raw.preferences?.showBrandTagline ?? true,
+      focusOrientationMode:
+        raw.preferences?.focusOrientationMode === 'landscape' ||
+        raw.preferences?.focusOrientationMode === 'auto' ||
+        raw.preferences?.focusOrientationMode === 'portrait'
+          ? raw.preferences.focusOrientationMode
+          : 'portrait',
+      focusAutoPortraitForTools: raw.preferences?.focusAutoPortraitForTools ?? true,
       dashboardCardOrder: (() => {
         const saved = Array.isArray(raw.preferences?.dashboardCardOrder)
           ? raw.preferences.dashboardCardOrder.filter((id): id is DashboardCardId =>

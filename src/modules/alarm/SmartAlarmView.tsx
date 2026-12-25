@@ -13,6 +13,8 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crown,
   Download,
@@ -84,6 +86,7 @@ import {
   renameCustomRingtoneBlob,
   saveCustomRingtoneBlob,
 } from '../../core/storage';
+import { saveOrShareBlob } from '../../core/nativeAndroid';
 import { FOCUS_PRO_ACCESS } from '../../core/focusProBackground';
 
 interface SnoozedAlarmItem {
@@ -182,6 +185,49 @@ function generateMemorySequence(length: number): string {
   return seq;
 }
 
+function dataUrlToPngBlob(dataUrl: string): Blob {
+  const parts = dataUrl.split(',');
+  const mimeMatch = parts[0]?.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(parts[1] || '');
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function decodeQrFromImageElement(img: HTMLImageElement): string {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) return '';
+
+  const maxDims = [1200, 1800];
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  for (const maxDim of maxDims) {
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+    canvas.width = w;
+    canvas.height = h;
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
+      inversionAttempts: 'attemptBoth',
+    });
+    if (decoded?.data?.trim()) {
+      return decoded.data.trim();
+    }
+    if (scale === 1) break;
+  }
+
+  return '';
+}
+
 export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   db,
   ringingAlarm,
@@ -210,6 +256,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const [customUploadStatus, setCustomUploadStatus] = useState('');
   const [applyAllToneStatus, setApplyAllToneStatus] = useState('');
   const [editorError, setEditorError] = useState('');
+  const [showMissionsSection, setShowMissionsSection] = useState(false);
+  const [showRingtoneSection, setShowRingtoneSection] = useState(false);
+  const [showAlertSection, setShowAlertSection] = useState(false);
 
   const refreshCustomLibrary = async () => {
     try {
@@ -405,11 +454,8 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       setCameraPermissionDenied(false);
       setPreviewingSoundId(null);
 
-      if (isQrOnlyDismiss && supportsCameraQr) {
-        autoCamTimeout = window.setTimeout(() => {
-          startQrCamera();
-        }, 120);
-      }
+      // Keep external native phone camera primary so WebView doesn't steal camera lock.
+      void autoCamTimeout;
 
       alarmAudioEngine
         .startPlayback({
@@ -702,6 +748,35 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     });
   };
 
+  const handleDownloadQrPng = async (dataUrl: string, fileName: string) => {
+    if (!dataUrl) {
+      setQrSetupStatus({
+        tone: 'error',
+        message: 'QR image is not ready yet. Please generate it again.',
+      });
+      return;
+    }
+    try {
+      const blob = dataUrlToPngBlob(dataUrl);
+      const res = await saveOrShareBlob(blob, fileName, {
+        title: 'LEARVEXA Alarm QR Code',
+        text: 'Print or save this QR code to dismiss your Smart Alarm.',
+        share: true,
+      });
+      setQrSetupStatus({
+        tone: 'success',
+        message: res.nativePath
+          ? `QR saved to ${res.nativePath}.`
+          : 'QR PNG downloaded.',
+      });
+    } catch {
+      setQrSetupStatus({
+        tone: 'error',
+        message: 'Could not save QR PNG on this device. Please try again.',
+      });
+    }
+  };
+
   const startSetupQrCamera = async (purpose: 'register_scan' | 'retest_scan') => {
     if (!editingAlarm) return;
     if (!supportsCameraQr) {
@@ -816,40 +891,43 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !editingAlarm) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0);
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = jsQR(imgData.data, imgData.width, imgData.height);
-        const scannedValue = decoded?.data?.trim() || '';
+    stopSetupCamera();
+    setQrSetupOpen(true);
+    setQrSetupStatus({
+      tone: 'neutral',
+      message: 'Reading QR code from captured photo...',
+    });
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scannedValue = decodeQrFromImageElement(img);
         if (!scannedValue) {
           setQrSetupStatus({
             tone: 'error',
-            message: 'No readable QR code found in the selected image.',
+            message: 'No readable QR code found. Hold steady, keep QR well-lit and try again.',
           });
           return;
         }
         if (purpose === 'register_scan') {
-          setEditingAlarm({
-            ...editingAlarm,
-            dismissMethod: 'qr',
-            challengesEnabled: true,
-            enableQrChallenge: true,
-            registeredQrPayload: scannedValue,
-            qrSetupCompleted: true,
-          });
+          setEditingAlarm((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  dismissMethod: 'qr',
+                  challengesEnabled: true,
+                  enableQrChallenge: true,
+                  registeredQrPayload: scannedValue,
+                  qrSetupCompleted: true,
+                }
+              : prev
+          );
           setQrSetupMode('idle');
           setEditorError('');
           setQrSetupStatus({
             tone: 'success',
-            message: 'QR image decoded and linked safely to this alarm.',
+            message: 'QR code scanned and linked safely to this alarm.',
           });
         } else {
           const matched = verifyScannedQrPayload(
@@ -860,19 +938,27 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             setQrSetupMode('idle');
             setQrSetupStatus({
               tone: 'success',
-              message: 'Retest Passed! Uploaded QR matches this alarm.',
+              message: 'Retest Passed! Scanned QR matches this alarm.',
             });
           } else {
             setQrSetupStatus({
               tone: 'error',
-              message: 'Retest Failed: Uploaded QR does not match this alarm.',
+              message: 'Retest Failed: Scanned QR does not match this alarm.',
             });
           }
         }
-      };
-      img.src = reader.result as string;
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      setQrSetupStatus({
+        tone: 'error',
+        message: 'Could not read the selected photo. Please try again.',
+      });
+    };
+    img.src = objectUrl;
   };
 
   // ============================================================================
@@ -1141,35 +1227,38 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !ringingAlarm) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0);
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+    stopRingCamera();
+    setQrStatusTone('neutral');
+    setQrStatusMsg('Checking QR code from photo...');
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scannedValue = decodeQrFromImageElement(img);
         if (
-          decoded &&
-          verifyScannedQrPayload(decoded.data, ringingAlarm.registeredQrPayload)
+          scannedValue &&
+          verifyScannedQrPayload(scannedValue, ringingAlarm.registeredQrPayload)
         ) {
           finishAlarmFlow('completed');
         } else {
           setQrStatusTone('error');
           setQrStatusMsg(
-            decoded
-              ? 'Wrong QR code scanned — alarm continues ringing. Select the QR image linked to this alarm.'
-              : 'No valid QR code detected in this image. Alarm continues ringing.'
+            scannedValue
+              ? 'Wrong QR code scanned — alarm continues ringing. Scan the exact QR linked to this alarm.'
+              : 'No valid QR code detected in this photo. Move closer in good light and try again.'
           );
         }
-      };
-      img.src = reader.result as string;
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      setQrStatusTone('error');
+      setQrStatusMsg('Could not read camera photo. Please try again.');
+    };
+    img.src = objectUrl;
   };
 
   const handleNewAlarm = () => {
@@ -1179,6 +1268,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setQrSetupStatus(null);
     setQrSetupMode('idle');
     setQrSetupOpen(false);
+    setShowMissionsSection(false);
+    setShowRingtoneSection(false);
+    setShowAlertSection(false);
     setEditingAlarm({
       id: `alm_${Date.now()}`,
       label: 'Wake Up',
@@ -1218,6 +1310,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setGeneratedPrintableQrToken('');
     const method = resolveAlarmDismissMethod(alarm);
     setQrSetupOpen(method === 'qr');
+    setShowMissionsSection(false);
+    setShowRingtoneSection(false);
+    setShowAlertSection(false);
     setEditingAlarm({
       ...alarm,
       dismissMethod: method,
@@ -1834,31 +1929,44 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 />
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="min-h-[50px] px-4 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer">
+                    <Camera className="w-4 h-4" />
+                    Open Phone Camera
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleQrFileVerify}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="min-h-[50px] px-4 py-2.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center justify-center gap-2 cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#438BFF]" />
+                    Upload QR Image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleQrFileVerify}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
                 {supportsCameraQr && (
                   <button
                     type="button"
                     onClick={startQrCamera}
-                    className="min-h-[50px] px-4 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-transparent border border-white/[0.08] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-1.5"
                   >
-                    <Camera className="w-4 h-4" />
+                    <Camera className="w-3.5 h-3.5" />
                     {cameraPermissionDenied
-                      ? 'Retry Camera & Scan QR'
+                      ? 'Retry In-App Live Scan'
                       : cameraActive
-                      ? 'Camera Scanning QR...'
-                      : 'Open Camera & Scan QR'}
+                      ? 'In-App Live Scanner Active...'
+                      : 'Use In-App Live Scan Instead'}
                   </button>
                 )}
-                <label className="min-h-[50px] px-4 py-2.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center justify-center gap-2 cursor-pointer">
-                  <Upload className="w-4 h-4 text-[#438BFF]" />
-                  Scan from QR Image
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleQrFileVerify}
-                    className="hidden"
-                  />
-                </label>
               </div>
 
               {qrStatusMsg && (
@@ -2395,13 +2503,8 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         setQrSetupStatus({
                           tone: 'neutral',
                           message:
-                            'Scan your QR Code now to link it to this alarm (camera or QR image).',
+                            'Tap "Open Phone Camera" below to scan your QR code with your phone camera, or upload a QR image.',
                         });
-                        if (supportsCameraQr) {
-                          window.setTimeout(() => {
-                            startSetupQrCamera('register_scan');
-                          }, 80);
-                        }
                       }
                     }}
                     className={`rounded-xl p-4 border text-left transition-colors ${
@@ -2453,17 +2556,17 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQrSetupOpen(true);
-                      startSetupQrCamera('register_scan');
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2"
-                  >
+                  <label className="min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer">
                     <Camera className="w-4 h-4" />
-                    {editingAlarm.qrSetupCompleted ? 'Rescan / Change QR' : 'Scan & Set My QR Code'}
-                  </button>
+                    {editingAlarm.qrSetupCompleted ? 'Rescan QR (Camera)' : 'Open Phone Camera'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => handleSetupQrImageUpload(e, 'register_scan')}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
 
                 {(qrSetupOpen || editingAlarm.qrSetupCompleted) && (
@@ -2481,22 +2584,30 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             Linked: {maskQrTokenForDisplay(editingAlarm.registeredQrPayload)}
                           </div>
                           <div className="flex flex-wrap items-center justify-center gap-2">
-                            <a
-                              href={editorQrPreviewUrl}
-                              download={`learvexa-alarm-qr-${editingAlarm.id}.png`}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadQrPng(
+                                  editorQrPreviewUrl,
+                                  `learvexa-alarm-qr-${editingAlarm.id}.png`
+                                )
+                              }
                               className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#00D68F] inline-flex items-center gap-1.5"
                             >
                               <Download className="w-3.5 h-3.5" />
                               Save QR PNG
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => startSetupQrCamera('register_scan')}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-1.5"
-                            >
+                            </button>
+                            <label className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-1.5 cursor-pointer">
                               <RefreshCw className="w-3.5 h-3.5" />
                               Scan New
-                            </button>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={(e) => handleSetupQrImageUpload(e, 'register_scan')}
+                                className="hidden"
+                              />
+                            </label>
                           </div>
                         </>
                       ) : (
@@ -2536,19 +2647,20 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         Step 1: Scan Your QR Code to Link This Alarm
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {supportsCameraQr && (
-                          <button
-                            type="button"
-                            onClick={() => startSetupQrCamera('register_scan')}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/50 text-xs font-semibold text-[#00D68F] inline-flex items-center gap-1.5"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            Scan QR with Camera
-                          </button>
-                        )}
+                        <label className="min-h-[40px] px-3.5 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/50 text-xs font-semibold text-[#00D68F] inline-flex items-center gap-1.5 cursor-pointer">
+                          <Camera className="w-3.5 h-3.5" />
+                          Open Phone Camera
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            onChange={(e) => handleSetupQrImageUpload(e, 'register_scan')}
+                            className="hidden"
+                          />
+                        </label>
                         <label className="min-h-[40px] px-3.5 rounded-xl bg-[#121719] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#438BFF]/50 inline-flex items-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5 text-[#438BFF]" />
-                          Scan from QR Image
+                          Upload QR Image
                           <input
                             type="file"
                             accept="image/*"
@@ -2556,6 +2668,16 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             className="hidden"
                           />
                         </label>
+                        {supportsCameraQr && (
+                          <button
+                            type="button"
+                            onClick={() => startSetupQrCamera('register_scan')}
+                            className="min-h-[40px] px-3 rounded-xl bg-transparent border border-white/[0.08] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-1.5"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            In-App Scan
+                          </button>
+                        )}
                       </div>
 
                       {editingAlarm.qrSetupCompleted && (
@@ -2564,19 +2686,20 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             Step 2: Retest Linked QR Before Saving
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            {supportsCameraQr && (
-                              <button
-                                type="button"
-                                onClick={() => startSetupQrCamera('retest_scan')}
-                                className="min-h-[40px] px-3.5 rounded-xl bg-[#438BFF]/15 border border-[#438BFF]/40 text-xs font-semibold text-[#438BFF] inline-flex items-center gap-1.5"
-                              >
-                                <Camera className="w-3.5 h-3.5" />
-                                Retest QR (Camera)
-                              </button>
-                            )}
+                            <label className="min-h-[40px] px-3.5 rounded-xl bg-[#438BFF]/15 border border-[#438BFF]/40 text-xs font-semibold text-[#438BFF] inline-flex items-center gap-1.5 cursor-pointer">
+                              <Camera className="w-3.5 h-3.5" />
+                              Retest (Phone Camera)
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={(e) => handleSetupQrImageUpload(e, 'retest_scan')}
+                                className="hidden"
+                              />
+                            </label>
                             <label className="min-h-[40px] px-3.5 rounded-xl bg-[#121719] border border-[#438BFF]/40 text-xs font-semibold text-[#438BFF] inline-flex items-center gap-1.5 cursor-pointer">
                               <Upload className="w-3.5 h-3.5" />
-                              Retest QR Image
+                              Upload Image
                               <input
                                 type="file"
                                 accept="image/*"
@@ -2584,6 +2707,16 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                 className="hidden"
                               />
                             </label>
+                            {supportsCameraQr && (
+                              <button
+                                type="button"
+                                onClick={() => startSetupQrCamera('retest_scan')}
+                                className="min-h-[40px] px-3 rounded-xl bg-transparent border border-white/[0.08] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-1.5"
+                              >
+                                <Camera className="w-3.5 h-3.5" />
+                                In-App Scan
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
@@ -2616,14 +2749,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                 Download/print this QR and scan it, or link directly:
                               </div>
                               <div className="flex flex-wrap gap-2">
-                                <a
-                                  href={generatedPrintableQrUrl}
-                                  download={`learvexa-printable-qr-${editingAlarm.id}.png`}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleDownloadQrPng(
+                                      generatedPrintableQrUrl,
+                                      `learvexa-printable-qr-${editingAlarm.id}.png`
+                                    )
+                                  }
                                   className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#00D68F] inline-flex items-center gap-1"
                                 >
                                   <Download className="w-3 h-3" />
                                   Download PNG
-                                </a>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={handleUseGeneratedQrDirectly}
@@ -2656,12 +2794,41 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               </div>
             )}
 
-            {/* Wake-Up Missions (Alarmy-grade) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-[#0D1012] border border-white/[0.06] p-4">
-              <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-[#F5F7F7]">
-                  Wake-Up Missions
+            {/* Wake-Up Missions (Collapsible) */}
+            <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowMissionsSection((prev) => !prev)}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                    <Brain className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                    Wake-Up Missions
+                  </div>
+                  <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                    {(() => {
+                      const activeMissions: string[] = [];
+                      if (editingAlarm.enableMathChallenge) activeMissions.push('Math');
+                      if (editingAlarm.enableMemoryChallenge) activeMissions.push('Memory');
+                      if (editingAlarm.enableTypingChallenge) activeMissions.push('Typing');
+                      if (editingAlarm.enableShakeChallenge)
+                        activeMissions.push(`Shake ${editingAlarm.shakeTargetCount ?? 20}x`);
+                      return activeMissions.length > 0
+                        ? `${activeMissions.join(', ')} · ${editingAlarm.difficulty}`
+                        : 'Optional — tap to add Math, Memory, Typing, or Shake';
+                    })()}
+                  </div>
                 </div>
+                {showMissionsSection ? (
+                  <ChevronUp className="w-4 h-4 text-[#929B9B] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                )}
+              </button>
+              {showMissionsSection && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 px-4 pb-4 pt-2 border-t border-white/[0.06]">
+              <div className="space-y-2.5">
                 <label className="flex items-center gap-2.5 text-xs text-[#F5F7F7]">
                   <input
                     type="checkbox"
@@ -2812,11 +2979,40 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   </div>
                 )}
               </div>
+              </div>
+              )}
             </div>
           </div>
 
-          {/* 2. VIP Ringtone Selector & Custom Alert Sound Manager */}
-          <div className="space-y-4 pt-3 border-t border-white/[0.06]">
+          {/* 2. VIP Ringtone Selector & Custom Alert Sound Manager (Collapsible) */}
+          <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowRingtoneSection((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  Ringtone &amp; Sound Studio
+                </div>
+                <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                  {editingAlarm.alertMode === 'vibration_only'
+                    ? 'Vibration Only (Sound Muted)'
+                    : getRingtoneInfo(
+                        editingAlarm.soundId,
+                        editingAlarm.customRingtoneName
+                      ).name}
+                </div>
+              </div>
+              {showRingtoneSection ? (
+                <ChevronUp className="w-4 h-4 text-[#929B9B] shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+              )}
+            </button>
+            {showRingtoneSection && (
+          <div className="space-y-4 px-4 pb-4 pt-3 border-t border-white/[0.06]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-[#F5F7F7] flex items-center gap-2">
@@ -3154,9 +3350,39 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 )}
               </div>
             )}
+          </div>
+            )}
+          </div>
 
-            {/* Volume + Strong Vibration Controls */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-[#0D1012] border border-white/[0.06] p-4">
+          {/* 3. Alert Output / Volume / Vibration / Snooze / Advanced (Collapsible) */}
+          <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAlertSection((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-[#438BFF] shrink-0" />
+                  Volume, Vibration &amp; Snooze
+                </div>
+                <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                  {editingAlarm.alertMode === 'vibration_only'
+                    ? 'Vibration Only'
+                    : `${editingAlarm.volumePercent ?? 90}% vol`}{' '}
+                  · {editingAlarm.alertMode === 'vibration_only' || editingAlarm.vibration ? `Vib ${editingAlarm.vibrationMode ?? 'strong'}` : 'Vib Off'}
+                  {' '}· {editingAlarm.snoozeEnabled === false ? 'Snooze Off' : `Snooze ${editingAlarm.snoozeMinutes ?? 5}m`}
+                  {(editingAlarm.focusOnDismissMinutes ?? 0) > 0 ? ` · Focus ${editingAlarm.focusOnDismissMinutes}m` : ''}
+                </div>
+              </div>
+              {showAlertSection ? (
+                <ChevronUp className="w-4 h-4 text-[#929B9B] shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+              )}
+            </button>
+            {showAlertSection && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 px-4 pb-4 pt-3 border-t border-white/[0.06]">
               <div className="space-y-3">
                 <div className="text-xs font-semibold text-[#F5F7F7]">Alert Output Mode</div>
                 <div className="grid grid-cols-2 gap-2">
@@ -3459,6 +3685,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 </div>
               </div>
             </div>
+            )}
           </div>
 
           {editorError && (
@@ -3467,12 +3694,26 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
+          {/* Sticky Bottom Save / Cancel Bar so users never have to scroll down */}
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-3 bg-[#121719]/95 backdrop-blur-md border-t border-white/[0.1] rounded-b-2xl flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                alarmAudioEngine.stopAll();
+                stopSetupCamera();
+                setPreviewingSoundId(null);
+                setEditingAlarm(null);
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+            >
+              Cancel
+            </button>
             <button
               type="button"
               onClick={handleSaveEditorAlarm}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold"
+              className="min-h-[42px] flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-lg shadow-[#00D68F]/15"
             >
+              <Check className="w-4 h-4" />
               Save Alarm
             </button>
           </div>

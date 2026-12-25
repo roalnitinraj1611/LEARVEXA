@@ -376,6 +376,7 @@ jobs:
           with open(os.path.join(java_dir, "LearvexaLockPlugin.java"), "w", encoding="utf-8") as f:
               f.write(
                   "package com.learvexa.app;\n\n"
+                  "import android.content.pm.ActivityInfo;\n"
                   "import android.os.Build;\n"
                   "import android.view.View;\n"
                   "import android.view.WindowManager;\n"
@@ -456,6 +457,36 @@ jobs:
                   "                call.resolve(ret);\n"
                   "            }\n"
                   "        });\n"
+                  "    }\n\n"
+                  "    @PluginMethod\n"
+                  "    public void setOrientation(PluginCall call) {\n"
+                  "        String mode = call.getString(\"mode\", \"auto\");\n"
+                  "        if (getActivity() == null) {\n"
+                  "            JSObject ret = new JSObject();\n"
+                  "            ret.put(\"mode\", mode);\n"
+                  "            ret.put(\"applied\", false);\n"
+                  "            call.resolve(ret);\n"
+                  "            return;\n"
+                  "        }\n"
+                  "        getActivity().runOnUiThread(() -> {\n"
+                  "            JSObject ret = new JSObject();\n"
+                  "            try {\n"
+                  "                int req = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;\n"
+                  "                if (\"portrait\".equalsIgnoreCase(mode)) {\n"
+                  "                    req = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;\n"
+                  "                } else if (\"landscape\".equalsIgnoreCase(mode)) {\n"
+                  "                    req = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;\n"
+                  "                }\n"
+                  "                getActivity().setRequestedOrientation(req);\n"
+                  "                ret.put(\"mode\", mode);\n"
+                  "                ret.put(\"applied\", true);\n"
+                  "                call.resolve(ret);\n"
+                  "            } catch (Exception e) {\n"
+                  "                ret.put(\"mode\", mode);\n"
+                  "                ret.put(\"applied\", false);\n"
+                  "                call.resolve(ret);\n"
+                  "            }\n"
+                  "        });\n"
                   "    }\n"
                   "}\n"
               )
@@ -495,10 +526,148 @@ jobs:
               public static final String PREFS_NAME = "learvexa_alarm_store";
               public static final String KEY_ALARMS_JSON = "alarms_json";
               public static final String KEY_SCHEDULED_IDS = "scheduled_ids";
+              public static final String KEY_PENDING_EVENTS_JSON = "pending_events_json";
+              public static final String KEY_NATIVE_SNOOZES_JSON = "native_snoozes_json";
 
               public static final String CHANNEL_WAKE_ID = "learvexa_alarm_wake_v1";
               public static final String CHANNEL_ONGOING_ID = "learvexa_alarm_ongoing_v1";
               public static final int ACTIVE_NOTIF_ID = 950500;
+
+              public static String normalizeBaseAlarmId(String rawId) {
+                  if (rawId == null || rawId.isEmpty()) return "alarm";
+                  String id = rawId;
+                  while (id.startsWith("snooze_")) {
+                      id = id.substring(7);
+                  }
+                  return id.isEmpty() ? "alarm" : id;
+              }
+
+              public static String cleanAlarmLabel(String rawLabel) {
+                  if (rawLabel == null || rawLabel.trim().isEmpty()) return "Smart Alarm";
+                  String lbl = rawLabel.trim();
+                  while (lbl.endsWith(" (Snoozed)")) {
+                      lbl = lbl.substring(0, lbl.length() - 10).trim();
+                  }
+                  return lbl.isEmpty() ? "Smart Alarm" : lbl;
+              }
+
+              public static synchronized void recordPendingEvent(
+                  Context ctx,
+                  String type,
+                  String alarmId,
+                  String label,
+                  String timeStr,
+                  int snoozeMinutes,
+                  long wakeAtMs
+              ) {
+                  String baseId = normalizeBaseAlarmId(alarmId);
+                  if ("test_lockscreen".equals(baseId)) return;
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  try {
+                      JSONArray arr = new JSONArray(prefs.getString(KEY_PENDING_EVENTS_JSON, "[]"));
+                      JSONObject ev = new JSONObject();
+                      ev.put("type", type);
+                      ev.put("alarmId", baseId);
+                      ev.put("label", cleanAlarmLabel(label));
+                      ev.put("time", timeStr != null ? timeStr : "");
+                      ev.put("snoozeMinutes", Math.max(1, snoozeMinutes));
+                      if (wakeAtMs > 0L) {
+                          ev.put("wakeAtMs", wakeAtMs);
+                      }
+                      ev.put("timestampMs", System.currentTimeMillis());
+                      arr.put(ev);
+                      // Cap stored queue to latest 40 events
+                      JSONArray trimmed = new JSONArray();
+                      int start = Math.max(0, arr.length() - 40);
+                      for (int i = start; i < arr.length(); i++) {
+                          trimmed.put(arr.get(i));
+                      }
+                      prefs.edit().putString(KEY_PENDING_EVENTS_JSON, trimmed.toString()).apply();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static synchronized String drainPendingEventsJson(Context ctx) {
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  String raw = prefs.getString(KEY_PENDING_EVENTS_JSON, "[]");
+                  prefs.edit().putString(KEY_PENDING_EVENTS_JSON, "[]").apply();
+                  return raw != null ? raw : "[]";
+              }
+
+              public static synchronized void saveNativeSnooze(
+                  Context ctx,
+                  String alarmId,
+                  String label,
+                  String timeStr,
+                  boolean challengesEnabled,
+                  boolean snoozeEnabled,
+                  int snoozeMinutes,
+                  long wakeAtMs
+              ) {
+                  String baseId = normalizeBaseAlarmId(alarmId);
+                  if ("test_lockscreen".equals(baseId)) return;
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  try {
+                      JSONArray arr = new JSONArray(prefs.getString(KEY_NATIVE_SNOOZES_JSON, "[]"));
+                      JSONArray next = new JSONArray();
+                      long now = System.currentTimeMillis();
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject obj = arr.optJSONObject(i);
+                          if (obj == null) continue;
+                          String existingBase = normalizeBaseAlarmId(obj.optString("alarmId", ""));
+                          long existingWake = obj.optLong("wakeAtMs", 0L);
+                          if (!existingBase.equals(baseId) && existingWake > now + 1000L) {
+                              next.put(obj);
+                          }
+                      }
+                      JSONObject entry = new JSONObject();
+                      entry.put("alarmId", baseId);
+                      entry.put("label", cleanAlarmLabel(label));
+                      entry.put("time", timeStr != null ? timeStr : "");
+                      entry.put("challengesEnabled", challengesEnabled);
+                      entry.put("snoozeEnabled", snoozeEnabled);
+                      entry.put("snoozeMinutes", Math.max(1, snoozeMinutes));
+                      entry.put("wakeAtMs", wakeAtMs);
+                      next.put(entry);
+                      prefs.edit().putString(KEY_NATIVE_SNOOZES_JSON, next.toString()).apply();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static synchronized void removeNativeSnooze(Context ctx, String alarmId) {
+                  String baseId = normalizeBaseAlarmId(alarmId);
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  try {
+                      JSONArray arr = new JSONArray(prefs.getString(KEY_NATIVE_SNOOZES_JSON, "[]"));
+                      JSONArray next = new JSONArray();
+                      long now = System.currentTimeMillis();
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject obj = arr.optJSONObject(i);
+                          if (obj == null) continue;
+                          String existingBase = normalizeBaseAlarmId(obj.optString("alarmId", ""));
+                          long existingWake = obj.optLong("wakeAtMs", 0L);
+                          if (!existingBase.equals(baseId) && existingWake > now + 1000L) {
+                              next.put(obj);
+                          }
+                      }
+                      prefs.edit().putString(KEY_NATIVE_SNOOZES_JSON, next.toString()).apply();
+                  } catch (Exception ignored) {
+                  }
+                  AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                  if (am != null) {
+                      try {
+                          int reqCode = requestCodeForKey("snooze_" + baseId);
+                          Intent i = new Intent(ctx, LearvexaAlarmReceiver.class);
+                          i.setAction(ACTION_TRIGGER);
+                          PendingIntent pi = PendingIntent.getBroadcast(
+                              ctx, reqCode, i,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                          );
+                          am.cancel(pi);
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
 
               public static int requestCodeForKey(String key) {
                   int h = 216613626;
@@ -637,6 +806,7 @@ jobs:
                   String label,
                   String timeStr,
                   boolean challengesEnabled,
+                  boolean snoozeEnabled,
                   int snoozeMinutes,
                   long triggerAtMs,
                   boolean isRepeating
@@ -651,6 +821,7 @@ jobs:
                   triggerIntent.putExtra("label", label != null ? label : "Smart Alarm");
                   triggerIntent.putExtra("time", timeStr != null ? timeStr : "");
                   triggerIntent.putExtra("challengesEnabled", challengesEnabled);
+                  triggerIntent.putExtra("snoozeEnabled", snoozeEnabled);
                   triggerIntent.putExtra("snoozeMinutes", Math.max(1, snoozeMinutes));
                   triggerIntent.putExtra("isRepeating", isRepeating);
 
@@ -698,37 +869,87 @@ jobs:
                   SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                   String raw = prefs.getString(KEY_ALARMS_JSON, "[]");
                   int count = 0;
+                  long now = System.currentTimeMillis();
+                  Set<String> scheduledSnoozeBaseIds = new HashSet<>();
                   try {
                       JSONArray arr = new JSONArray(raw);
                       for (int i = 0; i < arr.length(); i++) {
                           JSONObject obj = arr.optJSONObject(i);
                           if (obj == null) continue;
                           String id = obj.optString("id", "alarm_" + i);
-                          String label = obj.optString("label", "Smart Alarm");
+                          String label = cleanAlarmLabel(obj.optString("label", "Smart Alarm"));
                           String time = obj.optString("time", "06:00");
                           boolean challenges = obj.optBoolean("challengesEnabled", false);
+                          boolean snoozeEnabled = obj.optBoolean("snoozeEnabled", true);
                           int snoozeMins = Math.max(1, obj.optInt("snoozeMinutes", 5));
+                          boolean isSnooze = obj.optBoolean("isSnooze", false) || id.startsWith("snooze_");
                           JSONArray repeatDays = obj.optJSONArray("repeatDays");
-                          boolean isRepeating = repeatDays != null && repeatDays.length() > 0;
+                          boolean isRepeating = !isSnooze && repeatDays != null && repeatDays.length() > 0;
                           long triggerAtMs = obj.has("triggerAtMs") && !obj.isNull("triggerAtMs")
                               ? obj.optLong("triggerAtMs", -1L)
                               : computeNextTriggerMs(time, repeatDays);
-                          if (triggerAtMs > System.currentTimeMillis() + 500L) {
-                              scheduleExactAlarmClock(ctx, id, label, time, challenges, snoozeMins, triggerAtMs, isRepeating);
+                          if (triggerAtMs > now + 500L) {
+                              if (isSnooze) {
+                                  String baseId = normalizeBaseAlarmId(id);
+                                  scheduledSnoozeBaseIds.add(baseId);
+                                  id = "snooze_" + baseId;
+                              }
+                              scheduleExactAlarmClock(ctx, id, label, time, challenges, snoozeEnabled, snoozeMins, triggerAtMs, isRepeating);
                               count++;
                           }
                       }
                   } catch (Exception ignored) {
                   }
+
+                  // Preserve any unexpired native snoozes created outside the app before JS synced
+                  try {
+                      JSONArray nativeSnoozes = new JSONArray(prefs.getString(KEY_NATIVE_SNOOZES_JSON, "[]"));
+                      JSONArray kept = new JSONArray();
+                      for (int i = 0; i < nativeSnoozes.length(); i++) {
+                          JSONObject obj = nativeSnoozes.optJSONObject(i);
+                          if (obj == null) continue;
+                          String baseId = normalizeBaseAlarmId(obj.optString("alarmId", ""));
+                          long wakeAtMs = obj.optLong("wakeAtMs", 0L);
+                          if (wakeAtMs <= now + 1000L) continue;
+                          kept.put(obj);
+                          if (!scheduledSnoozeBaseIds.contains(baseId)) {
+                              String label = cleanAlarmLabel(obj.optString("label", "Smart Alarm"));
+                              String time = obj.optString("time", "");
+                              boolean challenges = obj.optBoolean("challengesEnabled", false);
+                              boolean snoozeEnabled = obj.optBoolean("snoozeEnabled", true);
+                              int snoozeMins = Math.max(1, obj.optInt("snoozeMinutes", 5));
+                              scheduleExactAlarmClock(
+                                  ctx,
+                                  "snooze_" + baseId,
+                                  label + " (Snoozed)",
+                                  time,
+                                  challenges,
+                                  snoozeEnabled,
+                                  snoozeMins,
+                                  wakeAtMs,
+                                  false
+                              );
+                              count++;
+                          }
+                      }
+                      prefs.edit().putString(KEY_NATIVE_SNOOZES_JSON, kept.toString()).apply();
+                  } catch (Exception ignored) {
+                  }
                   return count;
               }
 
-              public static PendingIntent buildOpenChallengeIntent(Context ctx, String alarmId) {
+              public static Intent buildOpenAlarmIntent(Context ctx, String alarmId, String actionName) {
                   Intent openApp = new Intent(ctx, MainActivity.class);
                   openApp.setAction(Intent.ACTION_VIEW);
-                  String encodedId = Uri.encode(alarmId != null ? alarmId : "");
-                  openApp.setData(Uri.parse("learvexa://open?tab=alarm&alarmId=" + encodedId + "&action=ring"));
+                  String encodedId = Uri.encode(normalizeBaseAlarmId(alarmId));
+                  String encodedAction = Uri.encode(actionName != null ? actionName : "ring");
+                  openApp.setData(Uri.parse("learvexa://open?tab=alarm&alarmId=" + encodedId + "&action=" + encodedAction));
                   openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  return openApp;
+              }
+
+              public static PendingIntent buildOpenChallengeIntent(Context ctx, String alarmId) {
+                  Intent openApp = buildOpenAlarmIntent(ctx, alarmId, "ring");
                   return PendingIntent.getActivity(
                       ctx, 950502, openApp,
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -742,6 +963,7 @@ jobs:
                   String label,
                   String timeStr,
                   boolean challengesEnabled,
+                  boolean snoozeEnabled,
                   int snoozeMins
               ) {
                   ensureChannels(ctx);
@@ -753,6 +975,7 @@ jobs:
                   fullScreenIntent.putExtra("label", label);
                   fullScreenIntent.putExtra("time", timeStr);
                   fullScreenIntent.putExtra("challengesEnabled", challengesEnabled);
+                  fullScreenIntent.putExtra("snoozeEnabled", snoozeEnabled);
                   fullScreenIntent.putExtra("snoozeMinutes", snoozeMins);
                   fullScreenIntent.addFlags(
                       Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -768,8 +991,10 @@ jobs:
                   Intent snoozeIntent = new Intent(ctx, LearvexaAlarmReceiver.class);
                   snoozeIntent.setAction(ACTION_SNOOZE);
                   snoozeIntent.putExtra("alarmId", alarmId);
-                  snoozeIntent.putExtra("label", label);
+                  snoozeIntent.putExtra("label", cleanAlarmLabel(label));
+                  snoozeIntent.putExtra("time", timeStr);
                   snoozeIntent.putExtra("challengesEnabled", challengesEnabled);
+                  snoozeIntent.putExtra("snoozeEnabled", snoozeEnabled);
                   snoozeIntent.putExtra("snoozeMinutes", snoozeMins);
                   PendingIntent snoozePi = PendingIntent.getBroadcast(
                       ctx, 950503, snoozeIntent,
@@ -779,6 +1004,9 @@ jobs:
                   Intent dismissIntent = new Intent(ctx, LearvexaAlarmReceiver.class);
                   dismissIntent.setAction(ACTION_DISMISS);
                   dismissIntent.putExtra("alarmId", alarmId);
+                  dismissIntent.putExtra("label", cleanAlarmLabel(label));
+                  dismissIntent.putExtra("time", timeStr);
+                  dismissIntent.putExtra("snoozeMinutes", snoozeMins);
                   PendingIntent dismissPi = PendingIntent.getBroadcast(
                       ctx, 950504, dismissIntent,
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -791,7 +1019,7 @@ jobs:
 
                   String bodyText = challengesEnabled
                       ? "Tap Open Challenge to solve & stop alarm."
-                      : "Tap Stop Alarm or Snooze.";
+                      : (snoozeEnabled ? "Tap Stop Alarm or Snooze." : "Tap Stop Alarm to dismiss.");
 
                   NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
                       .setSmallIcon(R.drawable.ic_stat_learvexa)
@@ -804,9 +1032,12 @@ jobs:
                       .setOngoing(true)
                       .setAutoCancel(false)
                       .setContentIntent(fullScreenPi)
-                      .setFullScreenIntent(fullScreenPi, true)
-                      .addAction(0, "Snooze " + snoozeMins + "m", snoozePi)
-                      .addAction(0, action2Title, action2Pi);
+                      .setFullScreenIntent(fullScreenPi, true);
+
+                  if (snoozeEnabled) {
+                      builder.addAction(0, "Snooze " + snoozeMins + "m", snoozePi);
+                  }
+                  builder.addAction(0, action2Title, action2Pi);
 
                   try {
                       builder.setLargeIcon(BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher));
@@ -853,23 +1084,39 @@ jobs:
                   }
 
                   if (ACTION_DISMISS.equals(action)) {
+                      String alarmId = normalizeBaseAlarmId(intent.getStringExtra("alarmId"));
+                      String label = cleanAlarmLabel(intent.getStringExtra("label"));
+                      String timeStr = intent.getStringExtra("time");
+                      int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
                       clearActiveAlarm(context);
+                      removeNativeSnooze(context, alarmId);
+                      recordPendingEvent(context, "dismissed", alarmId, label, timeStr, snoozeMins, 0L);
+                      try {
+                          Intent openApp = buildOpenAlarmIntent(context, alarmId, "dismissed");
+                          context.startActivity(openApp);
+                      } catch (Exception ignored) {
+                      }
                       return;
                   }
 
                   if (ACTION_SNOOZE.equals(action)) {
-                      String alarmId = intent.getStringExtra("alarmId");
-                      String label = intent.getStringExtra("label");
+                      String baseId = normalizeBaseAlarmId(intent.getStringExtra("alarmId"));
+                      String label = cleanAlarmLabel(intent.getStringExtra("label"));
+                      String timeStr = intent.getStringExtra("time");
                       boolean challenges = intent.getBooleanExtra("challengesEnabled", false);
+                      boolean snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                       int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
                       clearActiveAlarm(context);
                       long nextMs = System.currentTimeMillis() + (snoozeMins * 60_000L);
+                      saveNativeSnooze(context, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins, nextMs);
+                      recordPendingEvent(context, "snoozed", baseId, label, timeStr, snoozeMins, nextMs);
                       scheduleExactAlarmClock(
                           context,
-                          "snooze_" + (alarmId != null ? alarmId : "alarm"),
-                          (label != null ? label : "Alarm") + " (Snoozed)",
-                          "",
+                          "snooze_" + baseId,
+                          label + " (Snoozed)",
+                          timeStr != null ? timeStr : "",
                           challenges,
+                          snoozeEnabled,
                           snoozeMins,
                           nextMs,
                           false
@@ -880,13 +1127,19 @@ jobs:
                   if (ACTION_TRIGGER.equals(action)) {
                       String alarmId = intent.getStringExtra("alarmId");
                       if (alarmId == null) alarmId = "alarm";
-                      String label = intent.getStringExtra("label");
-                      if (label == null || label.isEmpty()) label = "Smart Alarm";
+                      String baseId = normalizeBaseAlarmId(alarmId);
+                      String label = cleanAlarmLabel(intent.getStringExtra("label"));
                       String timeStr = intent.getStringExtra("time");
                       if (timeStr == null) timeStr = "";
                       boolean challenges = intent.getBooleanExtra("challengesEnabled", false);
+                      boolean snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                       int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
                       boolean isRepeating = intent.getBooleanExtra("isRepeating", false);
+
+                      // Remove consumed native snooze entry once it fires
+                      if (alarmId.startsWith("snooze_")) {
+                          removeNativeSnooze(context, baseId);
+                      }
 
                       // Wake the screen immediately using PowerManager wake lock
                       try {
@@ -902,16 +1155,22 @@ jobs:
                       } catch (Exception ignored) {
                       }
 
+                      // Avoid spawning a duplicate stacked alarm screen if already ringing this alarm
+                      if (LearvexaAlarmActivity.isRingingFor(baseId)) {
+                          return;
+                      }
+
                       // Post full-screen high-priority alarm notification (works even on Android 14/15 lock screen)
-                      postAlarmNotification(context, CHANNEL_WAKE_ID, alarmId, label, timeStr, challenges, snoozeMins);
+                      postAlarmNotification(context, CHANNEL_WAKE_ID, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins);
 
                       // Also directly launch the full-screen Activity (instant wake-up on Android 6-13 & granted devices)
                       try {
                           Intent actIntent = new Intent(context, LearvexaAlarmActivity.class);
-                          actIntent.putExtra("alarmId", alarmId);
+                          actIntent.putExtra("alarmId", baseId);
                           actIntent.putExtra("label", label);
                           actIntent.putExtra("time", timeStr);
                           actIntent.putExtra("challengesEnabled", challenges);
+                          actIntent.putExtra("snoozeEnabled", snoozeEnabled);
                           actIntent.putExtra("snoozeMinutes", snoozeMins);
                           actIntent.addFlags(
                               Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -971,7 +1230,30 @@ jobs:
               private String label = "Smart Alarm";
               private String timeStr = "";
               private boolean challengesEnabled = false;
+              private boolean snoozeEnabled = true;
               private int snoozeMinutes = 5;
+              private boolean actionHandled = false;
+
+              private void readAlarmExtras(Intent intent) {
+                  if (intent == null) return;
+                  String id = intent.getStringExtra("alarmId");
+                  if (id != null && !id.isEmpty()) alarmId = id;
+                  String lbl = intent.getStringExtra("label");
+                  if (lbl != null && !lbl.isEmpty()) label = lbl;
+                  String t = intent.getStringExtra("time");
+                  if (t != null) timeStr = t;
+                  challengesEnabled = intent.getBooleanExtra("challengesEnabled", false);
+                  snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
+                  snoozeMinutes = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
+                  actionHandled = false;
+              }
+
+              public static boolean isRingingFor(String id) {
+                  LearvexaAlarmActivity inst = activeInstance;
+                  if (inst == null || inst.isFinishing()) return false;
+                  return LearvexaAlarmReceiver.normalizeBaseAlarmId(inst.alarmId)
+                      .equals(LearvexaAlarmReceiver.normalizeBaseAlarmId(id));
+              }
 
               public static void stopIfRunning() {
                   final LearvexaAlarmActivity inst = activeInstance;
@@ -1018,17 +1300,7 @@ jobs:
                       }
                   }
 
-                  Intent intent = getIntent();
-                  if (intent != null) {
-                      String id = intent.getStringExtra("alarmId");
-                      if (id != null && !id.isEmpty()) alarmId = id;
-                      String lbl = intent.getStringExtra("label");
-                      if (lbl != null && !lbl.isEmpty()) label = lbl;
-                      String t = intent.getStringExtra("time");
-                      if (t != null) timeStr = t;
-                      challengesEnabled = intent.getBooleanExtra("challengesEnabled", false);
-                      snoozeMinutes = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
-                  }
+                  readAlarmExtras(getIntent());
 
                   // Replace loud wake notification with silent ongoing controls so audio never doubles
                   LearvexaAlarmReceiver.postAlarmNotification(
@@ -1038,10 +1310,31 @@ jobs:
                       label,
                       timeStr,
                       challengesEnabled,
+                      snoozeEnabled,
                       snoozeMinutes
                   );
 
                   buildUi();
+                  startAlarmOutputs();
+              }
+
+              @Override
+              protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  setIntent(intent);
+                  readAlarmExtras(intent);
+                  LearvexaAlarmReceiver.postAlarmNotification(
+                      this,
+                      LearvexaAlarmReceiver.CHANNEL_ONGOING_ID,
+                      alarmId,
+                      label,
+                      timeStr,
+                      challengesEnabled,
+                      snoozeEnabled,
+                      snoozeMinutes
+                  );
+                  buildUi();
+                  stopAlarmOutputs();
                   startAlarmOutputs();
               }
 
@@ -1143,75 +1436,98 @@ jobs:
                   primaryBtn.setOnClickListener(v -> handlePrimaryAction());
                   root.addView(primaryBtn, pLp);
 
-                  // Secondary Action Button: Snooze
-                  Button snoozeBtn = new Button(this);
-                  snoozeBtn.setText("Snooze for " + snoozeMinutes + " minutes");
-                  snoozeBtn.setAllCaps(false);
-                  snoozeBtn.setTextColor(Color.parseColor("#F5F7F7"));
-                  snoozeBtn.setTextSize(15);
-                  snoozeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                  snoozeBtn.setBackground(roundedBg(Color.parseColor("#121719"), 18, Color.parseColor("#33FFFFFF"), 1));
-                  LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
-                  );
-                  sLp.topMargin = dp(14);
-                  snoozeBtn.setOnClickListener(v -> handleSnoozeAction());
-                  root.addView(snoozeBtn, sLp);
+                  // Secondary Action Button: Snooze (hidden if user disabled Snooze)
+                  if (snoozeEnabled) {
+                      Button snoozeBtn = new Button(this);
+                      snoozeBtn.setText("Snooze for " + snoozeMinutes + " minutes");
+                      snoozeBtn.setAllCaps(false);
+                      snoozeBtn.setTextColor(Color.parseColor("#F5F7F7"));
+                      snoozeBtn.setTextSize(15);
+                      snoozeBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                      snoozeBtn.setBackground(roundedBg(Color.parseColor("#121719"), 18, Color.parseColor("#33FFFFFF"), 1));
+                      LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
+                      );
+                      sLp.topMargin = dp(14);
+                      snoozeBtn.setOnClickListener(v -> handleSnoozeAction());
+                      root.addView(snoozeBtn, sLp);
+                  }
 
                   setContentView(root);
               }
 
-              private void handlePrimaryAction() {
-                  stopAlarmOutputs();
-                  LearvexaAlarmReceiver.cancelNotification(this);
+              private void openMainAppWithAction(String actionName) {
+                  Intent openApp = LearvexaAlarmReceiver.buildOpenAlarmIntent(this, alarmId, actionName);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                      if (km != null && km.isKeyguardLocked()) {
+                          km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                              @Override
+                              public void onDismissSucceeded() {
+                                  try { startActivity(openApp); } catch (Exception ignored) {}
+                                  finish();
+                              }
 
-                  if (challengesEnabled) {
-                      Intent openApp = new Intent(this, MainActivity.class);
-                      openApp.setAction(Intent.ACTION_VIEW);
-                      openApp.setData(Uri.parse("learvexa://open?tab=alarm&alarmId=" + Uri.encode(alarmId) + "&action=ring"));
-                      openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                              @Override
+                              public void onDismissCancelled() {
+                                  finish();
+                              }
 
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                          if (km != null && km.isKeyguardLocked()) {
-                              km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
-                                  @Override
-                                  public void onDismissSucceeded() {
-                                      try { startActivity(openApp); } catch (Exception ignored) {}
-                                      finish();
-                                  }
-
-                                  @Override
-                                  public void onDismissCancelled() {
-                                      finish();
-                                  }
-
-                                  @Override
-                                  public void onDismissError() {
-                                      try { startActivity(openApp); } catch (Exception ignored) {}
-                                      finish();
-                                  }
-                              });
-                              return;
-                          }
+                              @Override
+                              public void onDismissError() {
+                                  try { startActivity(openApp); } catch (Exception ignored) {}
+                                  finish();
+                              }
+                          });
+                          return;
                       }
-                      try { startActivity(openApp); } catch (Exception ignored) {}
-                  } else {
-                      Toast.makeText(this, "Alarm stopped", Toast.LENGTH_SHORT).show();
                   }
+                  try { startActivity(openApp); } catch (Exception ignored) {}
                   finish();
               }
 
-              private void handleSnoozeAction() {
+              private void handlePrimaryAction() {
+                  if (actionHandled) return;
+                  actionHandled = true;
                   stopAlarmOutputs();
                   LearvexaAlarmReceiver.cancelNotification(this);
+                  String baseId = LearvexaAlarmReceiver.normalizeBaseAlarmId(alarmId);
+                  String cleanLbl = LearvexaAlarmReceiver.cleanAlarmLabel(label);
+
+                  if (challengesEnabled) {
+                      openMainAppWithAction("ring");
+                      return;
+                  }
+
+                  LearvexaAlarmReceiver.removeNativeSnooze(this, baseId);
+                  LearvexaAlarmReceiver.recordPendingEvent(
+                      this, "dismissed", baseId, cleanLbl, timeStr, snoozeMinutes, 0L
+                  );
+                  Toast.makeText(this, "Alarm stopped — opening LEARVEXA", Toast.LENGTH_SHORT).show();
+                  openMainAppWithAction("dismissed");
+              }
+
+              private void handleSnoozeAction() {
+                  if (actionHandled || !snoozeEnabled) return;
+                  actionHandled = true;
+                  stopAlarmOutputs();
+                  LearvexaAlarmReceiver.cancelNotification(this);
+                  String baseId = LearvexaAlarmReceiver.normalizeBaseAlarmId(alarmId);
+                  String cleanLbl = LearvexaAlarmReceiver.cleanAlarmLabel(label);
                   long nextMs = System.currentTimeMillis() + (snoozeMinutes * 60_000L);
+                  LearvexaAlarmReceiver.saveNativeSnooze(
+                      this, baseId, cleanLbl, timeStr, challengesEnabled, snoozeEnabled, snoozeMinutes, nextMs
+                  );
+                  LearvexaAlarmReceiver.recordPendingEvent(
+                      this, "snoozed", baseId, cleanLbl, timeStr, snoozeMinutes, nextMs
+                  );
                   LearvexaAlarmReceiver.scheduleExactAlarmClock(
                       this,
-                      "snooze_" + alarmId,
-                      label + " (Snoozed)",
+                      "snooze_" + baseId,
+                      cleanLbl + " (Snoozed)",
                       timeStr,
                       challengesEnabled,
+                      snoozeEnabled,
                       snoozeMinutes,
                       nextMs,
                       false
@@ -1275,27 +1591,33 @@ jobs:
               }
 
               private void stopAlarmOutputs() {
-                  try {
-                      if (mediaPlayer != null) {
-                          if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-                          mediaPlayer.release();
-                          mediaPlayer = null;
+                  MediaPlayer mp = mediaPlayer;
+                  mediaPlayer = null;
+                  if (mp != null) {
+                      try {
+                          if (mp.isPlaying()) mp.stop();
+                      } catch (Exception ignored) {
                       }
-                  } catch (Exception ignored) {
+                      try {
+                          mp.release();
+                      } catch (Exception ignored) {
+                      }
                   }
-                  try {
-                      if (fallbackRingtone != null && fallbackRingtone.isPlaying()) {
-                          fallbackRingtone.stop();
-                          fallbackRingtone = null;
+                  Ringtone rt = fallbackRingtone;
+                  fallbackRingtone = null;
+                  if (rt != null) {
+                      try {
+                          if (rt.isPlaying()) rt.stop();
+                      } catch (Exception ignored) {
                       }
-                  } catch (Exception ignored) {
                   }
-                  try {
-                      if (vibrator != null) {
-                          vibrator.cancel();
-                          vibrator = null;
+                  Vibrator vib = vibrator;
+                  vibrator = null;
+                  if (vib != null) {
+                      try {
+                          vib.cancel();
+                      } catch (Exception ignored) {
                       }
-                  } catch (Exception ignored) {
                   }
               }
 
@@ -1381,6 +1703,7 @@ jobs:
                           label,
                           "",
                           false,
+                          true,
                           1,
                           triggerAtMs,
                           false
@@ -1402,6 +1725,36 @@ jobs:
                   }
                   JSObject ret = new JSObject();
                   ret.put("stopped", true);
+                  call.resolve(ret);
+              }
+
+              @PluginMethod
+              public void drainPendingEvents(PluginCall call) {
+                  Context ctx = getContext();
+                  JSObject ret = new JSObject();
+                  if (ctx == null) {
+                      ret.put("events", new JSArray());
+                      call.resolve(ret);
+                      return;
+                  }
+                  try {
+                      String raw = LearvexaAlarmReceiver.drainPendingEventsJson(ctx);
+                      ret.put("events", new JSArray(raw));
+                  } catch (Exception e) {
+                      ret.put("events", new JSArray());
+                  }
+                  call.resolve(ret);
+              }
+
+              @PluginMethod
+              public void cancelSnooze(PluginCall call) {
+                  Context ctx = getContext();
+                  String alarmId = call.getString("alarmId", "");
+                  if (ctx != null && alarmId != null && !alarmId.isEmpty()) {
+                      LearvexaAlarmReceiver.removeNativeSnooze(ctx, alarmId);
+                  }
+                  JSObject ret = new JSObject();
+                  ret.put("cancelled", true);
                   call.resolve(ret);
               }
 

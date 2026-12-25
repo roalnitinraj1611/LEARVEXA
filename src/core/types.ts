@@ -985,8 +985,12 @@ export interface AppDatabaseState {
     focusBgCustomMime?: string;
     focusBgDimPercent?: number;
     focusShowCurrentClock?: boolean;
+    focusOrientationMode?: FocusOrientationMode;
+    focusAutoPortraitForTools?: boolean;
     keepScreenOnDuringFocus?: boolean;
     biometricLockEnabled?: boolean;
     dashboardCardOrder?: DashboardCardId[];
   };
 }
+
+export type FocusOrientationMode = 'portrait' | 'landscape' | 'auto';
