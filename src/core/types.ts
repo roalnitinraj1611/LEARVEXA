@@ -847,6 +847,7 @@ export type FocusCompletionToneId =
   | 'vip_zen_gong';
 
 export type FocusBackgroundPresetId =
+  | 'mossy_forest_rain'
   | 'sage_rain_glass'
   | 'jade_rain_mist'
   | 'sage_meadow'

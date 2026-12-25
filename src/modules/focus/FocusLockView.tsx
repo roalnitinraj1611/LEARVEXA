@@ -1023,7 +1023,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           (p) =>
                             p.id ===
                             (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET)
-                        )?.name ?? 'Sage Rain Window'}
+                        )?.name ?? 'Mossy Forest Rain'}
                   </strong>
                 </span>
                 {FOCUS_PRO_ACCESS.isProUnlocked && (

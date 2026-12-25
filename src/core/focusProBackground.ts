@@ -18,8 +18,11 @@ export const FOCUS_PRO_ACCESS = {
   tier: 'Pro' as const,
 };
 
+const MOSSY_FOREST_RAIN_URL =
+  '/assets/aistudio/Misty_Mossy_Forest_After_Rain_378b5393.png';
+
 export const DEFAULT_FOCUS_BG_PRESET: Exclude<FocusBackgroundPresetId, 'custom'> =
-  'sage_rain_glass';
+  'mossy_forest_rain';
 
 export interface FocusBgPresetOption {
   id: Exclude<FocusBackgroundPresetId, 'custom'>;
@@ -31,6 +34,14 @@ export interface FocusBgPresetOption {
 }
 
 export const FOCUS_BG_PRESETS: FocusBgPresetOption[] = [
+  {
+    id: 'mossy_forest_rain',
+    name: 'Mossy Forest Rain',
+    subtitle: 'Sunlit mist · calm rain',
+    tone: 'dark',
+    rainy: true,
+    imageUrl: MOSSY_FOREST_RAIN_URL,
+  },
   {
     id: 'sage_rain_glass',
     name: 'Sage Rain Window',
@@ -105,7 +116,7 @@ export function resolvePresetBgUrl(
   const effective = presetId ?? DEFAULT_FOCUS_BG_PRESET;
   if (effective === 'minimal_dark' || effective === 'custom') return null;
   const found = FOCUS_BG_PRESETS.find((p) => p.id === effective);
-  return found?.imageUrl ?? sageRainGlassImg;
+  return found?.imageUrl ?? MOSSY_FOREST_RAIN_URL;
 }
 
 export function isLightNaturePreset(
