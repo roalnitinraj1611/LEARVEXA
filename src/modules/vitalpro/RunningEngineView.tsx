@@ -47,7 +47,9 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
     db.vitalPro.runs[0]?.id || null
   );
+  const MIN_RUN_ELAPSED_SECS = 15;
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [shortRunWarning, setShortRunWarning] = useState(false);
 
   // Manual workout entry state
   const [showManualForm, setShowManualForm] = useState(false);
@@ -270,6 +272,7 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   const handleStartRun = () => {
     lastPointRef.current = null;
     fallbackAttemptedRef.current = false;
+    setShortRunWarning(false);
     setRoutePoints([]);
     setDistanceKm(0);
     setElapsedSeconds(0);
@@ -286,18 +289,38 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
     } else if (trackingStatus === 'paused') {
       lastPointRef.current = null;
       fallbackAttemptedRef.current = false;
+      setShortRunWarning(false);
       setTrackingStatus('running');
       void beginGpsWatch(true);
     }
   };
 
-  const handleFinishRun = () => {
+  const handleDiscardRun = () => {
     stopWatcher();
+    setTrackingStatus('idle');
+    setElapsedSeconds(0);
+    setDistanceKm(0);
+    setRoutePoints([]);
+    setStartedAtIso('');
+    setShortRunWarning(false);
+    setGpsNotice('Short session discarded (not saved).');
+  };
+
+  const handleFinishRun = () => {
+    if (elapsedSeconds < MIN_RUN_ELAPSED_SECS) {
+      stopWatcher();
+      if (trackingStatus === 'running') setTrackingStatus('paused');
+      setShortRunWarning(true);
+      setGpsNotice(`Run at least ${MIN_RUN_ELAPSED_SECS}s to save a timed session, or use Manual Entry.`);
+      return;
+    }
+    stopWatcher();
+    setShortRunWarning(false);
     const startKey = startedAtIso || `${getTodayDateStr()}_${elapsedSeconds}`;
     if (lastSavedStampRef.current === startKey) return;
     lastSavedStampRef.current = startKey;
 
-    const finalSecs = Math.max(1, elapsedSeconds);
+    const finalSecs = elapsedSeconds;
     const avgSpeedKmh =
       finalSecs > 0 ? Math.round((distanceKm / (finalSecs / 3600)) * 100) / 100 : 0;
     const avgPaceSecPerKm =
@@ -572,7 +595,7 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
                   type="button"
                   onClick={handleCheckGps}
                   disabled={gpsChecking}
-                  className="min-h-[30px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-cyan-600 dark:text-cyan-400 disabled:opacity-50"
+                  className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-cyan-600 dark:text-cyan-400 disabled:opacity-50"
                 >
                   {gpsChecking ? 'Checking...' : permissionState === 'granted' ? 'Refresh GPS' : 'Enable GPS'}
                 </button>
@@ -668,7 +691,7 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
                 <button
                   type="button"
                   onClick={handleFinishRun}
-                  className="min-h-[46px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-semibold inline-flex items-center gap-2"
+                  className="min-h-[46px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-45"
                 >
                   <Square className="w-4 h-4 fill-current" />
                   Finish &amp; Save {activityMode === 'walking' ? 'Walk' : 'Run'}
@@ -676,6 +699,45 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
               </>
             )}
           </div>
+          {trackingStatus !== 'idle' && elapsedSeconds < MIN_RUN_ELAPSED_SECS && !shortRunWarning && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              Minimum {MIN_RUN_ELAPSED_SECS}s required before saving as a timed session ({MIN_RUN_ELAPSED_SECS - elapsedSeconds}s left).
+            </p>
+          )}
+          {shortRunWarning && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 space-y-2.5 text-xs">
+              <p className="text-amber-800 dark:text-amber-200 font-medium">
+                Session is under {MIN_RUN_ELAPSED_SECS} seconds ({elapsedSeconds}s elapsed) — too short to save as a completed {activityMode}.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handlePauseToggle}
+                  className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white font-semibold"
+                >
+                  Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscardRun}
+                  className="min-h-[40px] px-3.5 rounded-lg bg-red-600 text-white font-semibold"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDiscardRun();
+                    setManualMode(activityMode);
+                    setShowManualForm(true);
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-lg bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium"
+                >
+                  Manual Entry
+                </button>
+              </div>
+            </div>
+          )}
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             GPS accuracy varies indoors or near tall buildings ({routePoints.length} points collected). Browser GPS runs while this screen stays open; background tracking when minimized is not supported in web mode.
           </p>

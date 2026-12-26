@@ -1,4 +1,5 @@
 import { ActiveFocusState, AlarmConfiguration, DayOfWeek } from './types';
+import { getRingtoneInfo } from './alarmAudioEngine';
 
 export type NativeChannelId =
   | 'learvexa_alarms_v1'
@@ -73,18 +74,36 @@ interface NativeAlarmPayload {
   challengesEnabled: boolean;
   snoozeEnabled?: boolean;
   snoozeMinutes: number;
+  soundId?: string;
+  soundName?: string;
+  customRingtonePath?: string;
+  customRingtoneName?: string;
+  alertMode?: string;
+  vibration?: boolean;
+  vibrationMode?: string;
+  volumePercent?: number;
+  highVolumeBoost?: boolean;
+  gradualVolume?: boolean;
   triggerAtMs?: number;
   isSnooze?: boolean;
 }
 
 export interface NativeAlarmEvent {
-  type: 'dismissed' | 'snoozed';
+  type: 'dismissed' | 'snoozed' | 'snooze_cancelled';
   alarmId: string;
   label: string;
   time?: string;
   snoozeMinutes?: number;
   wakeAtMs?: number;
   timestampMs: number;
+}
+
+export interface AndroidAlarmReliabilityStatus {
+  notificationsEnabled: boolean;
+  fullScreenIntentAllowed: boolean;
+  ignoringBatteryOptimizations: boolean;
+  canDrawOverlays: boolean;
+  canScheduleExactAlarms: boolean;
 }
 
 interface LearvexaAlarmPlugin {
@@ -97,6 +116,7 @@ interface LearvexaAlarmPlugin {
   openFullScreenIntentSettings?: () => Promise<{ opened: boolean }>;
   requestBatteryOptimizationExemption?: () => Promise<{ opened: boolean; alreadyIgnoring?: boolean }>;
   openOverlaySettings?: () => Promise<{ opened: boolean; granted?: boolean }>;
+  getReliabilityStatus?: () => Promise<Partial<AndroidAlarmReliabilityStatus>>;
 }
 
 interface CapacitorGlobal {
@@ -358,8 +378,9 @@ export async function sendImmediateNativeNotification(
 
 export async function syncNativeAlarmSchedules(
   alarms: AlarmConfiguration[],
-  snoozedAlarms: Array<{ alarmId: string; wakeAtMs: number }>,
-  notificationsEnabled: boolean
+  snoozedAlarms: Array<{ alarmId: string; alarmLabel?: string; wakeAtMs: number; snoozeMinutes?: number }>,
+  notificationsEnabled: boolean,
+  activeNapEndsAtMs: number | null = null
 ): Promise<void> {
   const nativeAlarm = getNativeAlarmPlugin();
   const plugin = getLocalNotifications();
@@ -380,6 +401,7 @@ export async function syncNativeAlarmSchedules(
       if (notificationsEnabled) {
         for (const alarm of alarms) {
           if (!alarm.enabled) continue;
+          const toneInfo = getRingtoneInfo(alarm.soundId, alarm.customRingtoneName);
           payload.push({
             id: alarm.id,
             label: alarm.label || 'Smart Alarm',
@@ -388,21 +410,77 @@ export async function syncNativeAlarmSchedules(
             challengesEnabled: Boolean(alarm.challengesEnabled),
             snoozeEnabled: alarm.snoozeEnabled !== false,
             snoozeMinutes: Math.max(1, Number(alarm.snoozeMinutes) || 5),
+            soundId: alarm.soundId,
+            soundName: toneInfo.name,
+            customRingtonePath:
+              alarm.soundId === 'custom_audio' ? alarm.customRingtoneNativePath || '' : '',
+            customRingtoneName:
+              alarm.soundId === 'custom_audio' ? alarm.customRingtoneName || '' : '',
+            alertMode: alarm.alertMode || 'sound_vibration',
+            vibration: alarm.vibration !== false,
+            vibrationMode: alarm.vibrationMode || 'strong',
+            volumePercent: alarm.volumePercent ?? 90,
+            highVolumeBoost: alarm.highVolumeBoost ?? true,
+            gradualVolume: alarm.gradualVolume ?? false,
           });
         }
+        const nowMs = Date.now();
         for (const snooze of snoozedAlarms) {
-          if (snooze.wakeAtMs <= Date.now() + 1000) continue;
+          if (snooze.wakeAtMs <= nowMs + 500) continue;
           const matched = alarms.find((a) => a.id === snooze.alarmId);
+          const wakeDate = new Date(snooze.wakeAtMs);
+          const wakeHHMM = `${String(wakeDate.getHours()).padStart(2, '0')}:${String(
+            wakeDate.getMinutes()
+          ).padStart(2, '0')}`;
+          const toneId = matched?.soundId || 'urgent_beacon';
+          const toneInfo = getRingtoneInfo(toneId, matched?.customRingtoneName);
           payload.push({
             id: `snooze_${snooze.alarmId}`,
-            label: matched?.label || 'Snoozed Alarm',
-            time: matched?.time || '00:00',
+            label: matched?.label || snooze.alarmLabel || 'Snoozed Alarm',
+            time: wakeHHMM,
             repeatDays: [],
             challengesEnabled: Boolean(matched?.challengesEnabled),
             snoozeEnabled: matched ? matched.snoozeEnabled !== false : true,
-            snoozeMinutes: Math.max(1, Number(matched?.snoozeMinutes) || 5),
+            snoozeMinutes: Math.max(1, Number(snooze.snoozeMinutes ?? matched?.snoozeMinutes) || 5),
+            soundId: toneId,
+            soundName: toneInfo.name,
+            customRingtonePath:
+              toneId === 'custom_audio' ? matched?.customRingtoneNativePath || '' : '',
+            customRingtoneName:
+              toneId === 'custom_audio' ? matched?.customRingtoneName || '' : '',
+            alertMode: matched?.alertMode || 'sound_vibration',
+            vibration: matched ? matched.vibration !== false : true,
+            vibrationMode: matched?.vibrationMode || 'strong',
+            volumePercent: matched?.volumePercent ?? 90,
+            highVolumeBoost: matched?.highVolumeBoost ?? true,
+            gradualVolume: matched?.gradualVolume ?? false,
             triggerAtMs: snooze.wakeAtMs,
             isSnooze: true,
+          });
+        }
+        if (activeNapEndsAtMs && activeNapEndsAtMs > nowMs + 500) {
+          const napDate = new Date(activeNapEndsAtMs);
+          const napHHMM = `${String(napDate.getHours()).padStart(2, '0')}:${String(
+            napDate.getMinutes()
+          ).padStart(2, '0')}`;
+          payload.push({
+            id: 'nap_timer',
+            label: 'Power Nap Done',
+            time: napHHMM,
+            repeatDays: [],
+            challengesEnabled: false,
+            snoozeEnabled: false,
+            snoozeMinutes: 5,
+            soundId: 'dawn_birdsong_chime',
+            soundName: getRingtoneInfo('dawn_birdsong_chime').name,
+            alertMode: 'sound_vibration',
+            vibration: true,
+            vibrationMode: 'pulse',
+            volumePercent: 90,
+            highVolumeBoost: true,
+            gradualVolume: true,
+            triggerAtMs: activeNapEndsAtMs,
+            isSnooze: false,
           });
         }
       }
@@ -442,10 +520,10 @@ export async function syncNativeAlarmSchedules(
 
     for (const alarm of alarms) {
       if (!alarm.enabled) continue;
-      const [hhStr, mmStr] = alarm.time.split(':');
-      const hour = Number(hhStr);
-      const minute = Number(mmStr);
-      if (!Number.isFinite(hour) || !Number.isFinite(minute)) continue;
+      const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((alarm.time || '').trim());
+      if (!timeMatch) continue;
+      const hour = Number(timeMatch[1]);
+      const minute = Number(timeMatch[2]);
 
       const body = alarm.challengesEnabled
         ? `Scheduled for ${alarm.time}. Open LEARVEXA to solve the wake challenge & stop.`
@@ -514,6 +592,25 @@ export async function syncNativeAlarmSchedules(
         extra: { kind: 'alarm', alarmId: snooze.alarmId },
         schedule: {
           at: new Date(snooze.wakeAtMs),
+          allowWhileIdle: true,
+        },
+      });
+    }
+
+    if (typeof activeNapEndsAtMs === 'number' && activeNapEndsAtMs > nowMs + 1000) {
+      const napId = hashToNotifId('nap_timer', 800000000, 899999999);
+      nextIds.push(napId);
+      toSchedule.push({
+        id: napId,
+        title: 'LEARVEXA Power Nap Done',
+        body: 'Your power nap is complete. Tap to open LEARVEXA.',
+        largeBody: 'Your power nap is complete. Tap to open LEARVEXA.',
+        channelId: 'learvexa_alarms_v1',
+        sound: 'default',
+        autoCancel: true,
+        extra: { kind: 'alarm', alarmId: 'nap_timer' },
+        schedule: {
+          at: new Date(activeNapEndsAtMs),
           allowWhileIdle: true,
         },
       });
@@ -759,7 +856,7 @@ export async function drainPendingNativeAlarmEvents(): Promise<NativeAlarmEvent[
     return res.events.filter(
       (ev): ev is NativeAlarmEvent =>
         Boolean(ev) &&
-        (ev.type === 'dismissed' || ev.type === 'snoozed') &&
+        (ev.type === 'dismissed' || ev.type === 'snoozed' || ev.type === 'snooze_cancelled') &&
         typeof ev.alarmId === 'string' &&
         ev.alarmId.length > 0 &&
         typeof ev.timestampMs === 'number'
@@ -827,5 +924,23 @@ export async function openOverlayPermissionSettings(): Promise<'granted' | 'open
     return res?.opened ? 'opened' : 'unsupported';
   } catch {
     return 'unsupported';
+  }
+}
+
+/** Read real Android lock-screen alarm reliability permissions from the native plugin */
+export async function getAndroidAlarmReliabilityStatus(): Promise<AndroidAlarmReliabilityStatus | null> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.getReliabilityStatus) return null;
+  try {
+    const res = await Promise.resolve(nativeAlarm.getReliabilityStatus());
+    return {
+      notificationsEnabled: res?.notificationsEnabled !== false,
+      fullScreenIntentAllowed: res?.fullScreenIntentAllowed !== false,
+      ignoringBatteryOptimizations: Boolean(res?.ignoringBatteryOptimizations),
+      canDrawOverlays: Boolean(res?.canDrawOverlays),
+      canScheduleExactAlarms: res?.canScheduleExactAlarms !== false,
+    };
+  } catch {
+    return null;
   }
 }

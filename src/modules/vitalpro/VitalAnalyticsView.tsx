@@ -267,7 +267,7 @@ export const VitalAnalyticsView: React.FC<VitalAnalyticsViewProps> = ({
                   key={r.id}
                   type="button"
                   onClick={() => setRangeMode(r.id)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition-colors ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium transition-colors ${
                     rangeMode === r.id
                       ? 'bg-cyan-600 text-white'
                       : 'text-slate-500 dark:text-slate-400'
@@ -282,7 +282,7 @@ export const VitalAnalyticsView: React.FC<VitalAnalyticsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setChartType('bar')}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
+                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
                   chartType === 'bar'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-500 dark:text-slate-400'
@@ -293,7 +293,7 @@ export const VitalAnalyticsView: React.FC<VitalAnalyticsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setChartType('line')}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
+                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
                   chartType === 'line'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-500 dark:text-slate-400'

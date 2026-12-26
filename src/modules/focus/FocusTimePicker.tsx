@@ -182,7 +182,7 @@ export const FocusTimePicker: React.FC<FocusTimePickerProps> = ({
             type="button"
             onClick={() => stepMinutes(-5)}
             aria-label={`Decrease ${label} by 5 minutes`}
-            className="min-h-[30px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-0.5"
+            className="min-h-[40px] sm:min-h-[30px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-0.5"
           >
             <Minus className="w-3 h-3" />
             5m
@@ -191,7 +191,7 @@ export const FocusTimePicker: React.FC<FocusTimePickerProps> = ({
             type="button"
             onClick={() => stepMinutes(5)}
             aria-label={`Increase ${label} by 5 minutes`}
-            className="min-h-[30px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-0.5"
+            className="min-h-[40px] sm:min-h-[30px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center gap-0.5"
           >
             <Plus className="w-3 h-3" />
             5m

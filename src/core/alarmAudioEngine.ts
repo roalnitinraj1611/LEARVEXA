@@ -189,6 +189,7 @@ export function getRingtoneInfo(soundId: AlarmSoundId, customName?: string): Rin
   }
   return (
     ALARM_RINGTONE_CATALOG.find((item) => item.id === soundId) ||
+    ALARM_RINGTONE_CATALOG.find((item) => item.id === 'urgent_beacon') ||
     ALARM_RINGTONE_CATALOG[2]
   );
 }
@@ -203,6 +204,20 @@ interface PlaybackOptions {
   alertMode?: AlarmAlertMode;
   customRingtoneId?: string;
   loop?: boolean;
+  onCustomFallback?: (reason: string) => void;
+}
+
+export interface CustomRingtoneValidationResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface PlaybackResult {
+  usingCustomAudio: boolean;
+  customFallbackUsed: boolean;
+  customFallbackReason?: string;
+  blockedByAutoplay: boolean;
+  vibrationTriggered: boolean;
 }
 
 class SmartAlarmAudioEngine {
@@ -486,11 +501,36 @@ class SmartAlarmAudioEngine {
     }
   }
 
-  public async startPlayback(opts: PlaybackOptions): Promise<{
-    usingCustomAudio: boolean;
-    blockedByAutoplay: boolean;
-    vibrationTriggered: boolean;
-  }> {
+  /** Validate that a custom ringtone exists in IndexedDB and has a non-empty audio payload */
+  public async validateCustomRingtone(
+    customRingtoneId?: string
+  ): Promise<CustomRingtoneValidationResult> {
+    if (!customRingtoneId) {
+      return { ok: false, reason: 'No custom ringtone file is linked to this alarm.' };
+    }
+    try {
+      const stored = await getCustomRingtoneBlob(customRingtoneId);
+      if (!stored || !stored.data || stored.data.byteLength === 0) {
+        return { ok: false, reason: 'Selected custom ringtone file is missing or empty.' };
+      }
+      const mime = (stored.mimeType || 'audio/mpeg').toLowerCase();
+      if (typeof Audio !== 'undefined') {
+        const probe = document.createElement('audio');
+        const support = probe.canPlayType(mime);
+        if (support === '' && !/^audio\/(mpeg|mp3|wav|x-wav|ogg|mp4|m4a|aac|webm)$/i.test(mime)) {
+          return {
+            ok: false,
+            reason: `Audio format (${mime}) may not play on this device.`,
+          };
+        }
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'Could not read custom ringtone from device storage.' };
+    }
+  }
+
+  public async startPlayback(opts: PlaybackOptions): Promise<PlaybackResult> {
     this.stopAll();
     const myToken = this.playbackToken;
 
@@ -507,66 +547,147 @@ class SmartAlarmAudioEngine {
     if (alertMode === 'vibration_only') {
       if (!shouldLoop) {
         this.previewStopTimer = window.setTimeout(() => {
-          this.stopVibration();
+          if (this.playbackToken === myToken) {
+            this.stopVibration();
+          }
         }, 2400);
       }
       return {
         usingCustomAudio: false,
+        customFallbackUsed: false,
         blockedByAutoplay: false,
         vibrationTriggered,
       };
     }
 
     const targetGain = this.computeTargetGain(opts.volumePercent, opts.highVolumeBoost);
+    let customFallbackUsed = false;
+    let customFallbackReason: string | undefined;
 
-    if (opts.soundId === 'custom_audio' && opts.customRingtoneId) {
-      try {
-        const stored = await getCustomRingtoneBlob(opts.customRingtoneId);
-        if (this.playbackToken !== myToken) {
-          return {
-            usingCustomAudio: false,
-            blockedByAutoplay: false,
-            vibrationTriggered,
-          };
-        }
-        if (stored && stored.data) {
-          const blob = new Blob([stored.data], { type: stored.mimeType || 'audio/mpeg' });
-          this.customObjectUrl = URL.createObjectURL(blob);
-          const el = new Audio(this.customObjectUrl);
-          el.loop = shouldLoop;
-          el.volume =
-            opts.gradualVolume && shouldLoop
-              ? 0.2
-              : Math.min(1, (opts.volumePercent ?? 90) / 100);
-          this.customAudioEl = el;
-          await el.play();
+    if (opts.soundId === 'custom_audio') {
+      if (!opts.customRingtoneId) {
+        customFallbackUsed = true;
+        customFallbackReason =
+          'Custom ringtone reference missing — using fallback alarm tone (Digital Siren Beacon).';
+      } else {
+        try {
+          const stored = await getCustomRingtoneBlob(opts.customRingtoneId);
           if (this.playbackToken !== myToken) {
-            el.pause();
-            el.src = '';
             return {
               usingCustomAudio: false,
+              customFallbackUsed: false,
               blockedByAutoplay: false,
               vibrationTriggered,
             };
           }
+          if (!stored || !stored.data || stored.data.byteLength === 0) {
+            customFallbackUsed = true;
+            customFallbackReason =
+              'Custom ringtone file not found on device — using fallback alarm tone (Digital Siren Beacon).';
+          } else {
+            const blob = new Blob([stored.data], { type: stored.mimeType || 'audio/mpeg' });
+            this.customObjectUrl = URL.createObjectURL(blob);
+            const el = new Audio(this.customObjectUrl);
+            el.loop = shouldLoop;
+            el.preload = 'auto';
+            const targetVol = Math.min(1, Math.max(0.05, (opts.volumePercent ?? 90) / 100));
+            const startVol = Math.min(targetVol, 0.2);
+            el.volume = opts.gradualVolume && shouldLoop ? startVol : targetVol;
+            this.customAudioEl = el;
+            // Controlled single fallback if runtime decoding fails mid-alarm
+            el.onerror = () => {
+              if (this.playbackToken !== myToken) return;
+              if (this.customAudioEl === el) {
+                this.customAudioEl = null;
+                if (this.customObjectUrl) {
+                  URL.revokeObjectURL(this.customObjectUrl);
+                  this.customObjectUrl = null;
+                }
+                opts.onCustomFallback?.(
+                  'Custom ringtone could not be played — using fallback alarm tone (Digital Siren Beacon).'
+                );
+                void this.startPlayback({
+                  ...opts,
+                  soundId: 'urgent_beacon',
+                  gradualVolume: false,
+                  customRingtoneId: undefined,
+                  onCustomFallback: undefined,
+                });
+              }
+            };
+            await el.play();
+            if (this.playbackToken !== myToken) {
+              el.pause();
+              el.src = '';
+              if (this.customObjectUrl) {
+                URL.revokeObjectURL(this.customObjectUrl);
+                this.customObjectUrl = null;
+              }
+              return {
+                usingCustomAudio: false,
+                customFallbackUsed: false,
+                blockedByAutoplay: false,
+                vibrationTriggered,
+              };
+            }
 
-          if (opts.gradualVolume && shouldLoop) {
-            const startTs = Date.now();
-            const targetVol = Math.min(1, (opts.volumePercent ?? 90) / 100);
-            this.loopTimer = window.setInterval(() => {
-              if (!this.customAudioEl) return;
-              const progress = Math.min(1, (Date.now() - startTs) / 15000);
-              this.customAudioEl.volume = Math.min(1, 0.2 + (targetVol - 0.2) * progress);
-            }, 1200);
+            if (opts.gradualVolume && shouldLoop && targetVol > startVol) {
+              const startTs = Date.now();
+              this.loopTimer = window.setInterval(() => {
+                if (this.playbackToken !== myToken || !this.customAudioEl) {
+                  if (this.loopTimer !== null) {
+                    clearInterval(this.loopTimer);
+                    this.loopTimer = null;
+                  }
+                  return;
+                }
+                const progress = Math.min(1, (Date.now() - startTs) / 15000);
+                this.customAudioEl.volume = Math.min(
+                  1,
+                  startVol + (targetVol - startVol) * progress
+                );
+                if (progress >= 1 && this.loopTimer !== null) {
+                  clearInterval(this.loopTimer);
+                  this.loopTimer = null;
+                }
+              }, 800);
+            }
+            return {
+              usingCustomAudio: true,
+              customFallbackUsed: false,
+              blockedByAutoplay: false,
+              vibrationTriggered,
+            };
           }
-          return {
-            usingCustomAudio: true,
-            blockedByAutoplay: false,
-            vibrationTriggered,
-          };
+        } catch (err) {
+          if (this.customAudioEl) {
+            try {
+              this.customAudioEl.pause();
+              this.customAudioEl.src = '';
+            } catch {
+              // Ignore
+            }
+            this.customAudioEl = null;
+          }
+          if (this.customObjectUrl) {
+            URL.revokeObjectURL(this.customObjectUrl);
+            this.customObjectUrl = null;
+          }
+          const isAutoplay =
+            err instanceof Error &&
+            (err.name === 'NotAllowedError' || /user gesture|autoplay/i.test(err.message));
+          if (isAutoplay) {
+            return {
+              usingCustomAudio: false,
+              customFallbackUsed: false,
+              blockedByAutoplay: true,
+              vibrationTriggered,
+            };
+          }
+          customFallbackUsed = true;
+          customFallbackReason =
+            'Custom ringtone could not be decoded — using fallback alarm tone (Digital Siren Beacon).';
         }
-      } catch {
-        // Fall through cleanly to synthesized backup tone
       }
     }
 
@@ -587,33 +708,59 @@ class SmartAlarmAudioEngine {
 
       const intervalMs = this.scheduleSynthBurst(effectiveSound, destination, ctx);
 
+      if (ctx.state === 'suspended') {
+        await Promise.race([
+          ctx.resume().catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 120)),
+        ]);
+        if (this.playbackToken !== myToken) {
+          return {
+            usingCustomAudio: false,
+            customFallbackUsed: false,
+            blockedByAutoplay: false,
+            vibrationTriggered,
+          };
+        }
+      }
+
       if (shouldLoop) {
         this.loopTimer = window.setInterval(() => {
-          if (!this.ctx || !this.masterGain) return;
+          if (this.playbackToken !== myToken || !this.ctx || !this.masterGain) return;
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
           this.scheduleSynthBurst(effectiveSound, this.masterGain, this.ctx);
         }, intervalMs);
       } else {
         this.previewStopTimer = window.setTimeout(() => {
-          this.stopAll();
+          if (this.playbackToken === myToken) {
+            this.stopAll();
+          }
         }, Math.max(1500, intervalMs + 250));
       }
 
       return {
         usingCustomAudio: false,
-        blockedByAutoplay: false,
+        customFallbackUsed,
+        customFallbackReason,
+        blockedByAutoplay: ctx.state === 'suspended',
         vibrationTriggered,
       };
     } catch {
       return {
         usingCustomAudio: false,
+        customFallbackUsed,
+        customFallbackReason,
         blockedByAutoplay: true,
         vibrationTriggered,
       };
     }
   }
 
-  public async preview(opts: Omit<PlaybackOptions, 'loop' | 'gradualVolume'>): Promise<void> {
-    await this.startPlayback({
+  public async preview(
+    opts: Omit<PlaybackOptions, 'loop' | 'gradualVolume'>
+  ): Promise<PlaybackResult> {
+    return this.startPlayback({
       ...opts,
       gradualVolume: false,
       loop: false,
@@ -641,12 +788,29 @@ class SmartAlarmAudioEngine {
     }
     this.activeNodes.forEach((n) => {
       try {
+        if ('stop' in n && typeof (n as OscillatorNode).stop === 'function') {
+          (n as OscillatorNode).stop();
+        }
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      try {
         n.disconnect();
       } catch {
         // Ignore
       }
     });
     this.activeNodes = [];
+    if (this.masterGain && this.ctx && this.ctx.state !== 'closed') {
+      try {
+        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      } catch {
+        // Ignore
+      }
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
     this.stopVibration();
   }
 }

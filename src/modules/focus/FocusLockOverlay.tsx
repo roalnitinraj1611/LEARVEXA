@@ -109,7 +109,7 @@ interface FocusTimerRingProps {
 const RING_RADIUS = 122;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-const FocusTimerRing: React.FC<FocusTimerRingProps> = ({
+const FocusTimerRing: React.FC<FocusTimerRingProps> = React.memo(({
   remainingSeconds,
   progressPct,
   strokeColor,
@@ -273,7 +273,67 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = ({
       </div>
     </div>
   );
-};
+});
+
+interface FocusBackgroundLayerProps {
+  bgUrl: string;
+  isVideo: boolean;
+  isLightNatureBg: boolean;
+  isRainyBg: boolean;
+  bgDimPercent: number;
+  rainPaused: boolean;
+}
+
+const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
+  ({ bgUrl, isVideo, isLightNatureBg, isRainyBg, bgDimPercent, rainPaused }) => (
+    <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden contain-strict">
+      {isVideo ? (
+        <video
+          key={bgUrl}
+          src={bgUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="w-full h-full object-cover object-center transform-gpu"
+        />
+      ) : (
+        <img
+          src={bgUrl}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          decoding="async"
+          className="w-full h-full object-cover object-center scale-[1.01] transform-gpu"
+        />
+      )}
+      <div
+        className="absolute inset-0"
+        style={{
+          background: isLightNatureBg
+            ? bgDimPercent > 50
+              ? `linear-gradient(180deg, rgba(16,38,30,${(bgDimPercent - 45) / 100}) 0%, rgba(12,30,24,${(bgDimPercent - 40) / 100}) 100%)`
+              : `linear-gradient(180deg, rgba(235,246,238,${Math.min(0.45, (bgDimPercent / 100) * 0.9)}) 0%, rgba(220,239,227,${Math.min(0.32, (bgDimPercent / 100) * 0.65)}) 50%, rgba(212,233,218,${Math.min(0.42, (bgDimPercent / 100) * 0.8)}) 100%)`
+            : `linear-gradient(180deg, rgba(4,6,8,${Math.min(
+                0.88,
+                bgDimPercent / 100 + 0.08
+              )}) 0%, rgba(4,6,8,${bgDimPercent / 100}) 45%, rgba(4,6,8,${Math.min(
+                0.9,
+                bgDimPercent / 100 + 0.12
+              )}) 100%)`,
+        }}
+      />
+      {isRainyBg && !rainPaused && (
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            isLightNatureBg ? 'focus-rain-veil opacity-45' : 'focus-rain-veil-dark opacity-40'
+          }`}
+          aria-hidden="true"
+        />
+      )}
+    </div>
+  )
+);
 
 export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   db,
@@ -339,6 +399,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   );
   const autoPortraitForTools = db.preferences.focusAutoPortraitForTools !== false;
   const [orientationToast, setOrientationToast] = useState('');
+  const [isRotating, setIsRotating] = useState(false);
+  const rotationTimerRef = React.useRef<number | null>(null);
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844,
@@ -475,7 +537,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       (isViewportLandscape || viewport.width >= 600)) ||
     (localOrientationMode === 'auto' && isViewportLandscape && isCompactHeight);
 
-  // Sync native Android (and supporting mobile browser) screen orientation
+  // Sync native Android (and supporting mobile browser) screen orientation off the critical click frame
   useEffect(() => {
     if (!shouldRenderShield) {
       void setNativeScreenOrientation('auto');
@@ -483,7 +545,21 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     }
     const targetMode: FocusOrientationMode =
       isToolOpen && autoPortraitForTools ? 'portrait' : localOrientationMode;
-    void setNativeScreenOrientation(targetMode);
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      const tid = window.setTimeout(() => {
+        if (!cancelled) void setNativeScreenOrientation(targetMode);
+      }, 40);
+      rotationTimerRef.current = tid;
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      if (rotationTimerRef.current !== null) {
+        window.clearTimeout(rotationTimerRef.current);
+        rotationTimerRef.current = null;
+      }
+    };
   }, [shouldRenderShield, isToolOpen, autoPortraitForTools, localOrientationMode]);
 
   useEffect(() => {
@@ -496,21 +572,26 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     const order: FocusOrientationMode[] = ['portrait', 'landscape', 'auto'];
     const nextIdx = (order.indexOf(localOrientationMode) + 1) % order.length;
     const nextMode = order[nextIdx];
+
+    setIsRotating(true);
     setLocalOrientationMode(nextMode);
     onUpdateOrientationMode?.(nextMode);
-    void setNativeScreenOrientation(nextMode).then((locked) => {
-      if (nextMode === 'landscape') {
-        setOrientationToast(
-          locked || isViewportLandscape || viewport.width >= 600
-            ? 'Horizontal Desk Mode'
-            : 'Horizontal selected — rotate phone sideways'
-        );
-      } else if (nextMode === 'portrait') {
-        setOrientationToast('Vertical (Portrait)');
-      } else {
-        setOrientationToast('Auto-Rotate');
-      }
-    });
+
+    if (nextMode === 'landscape') {
+      setOrientationToast(
+        isViewportLandscape || viewport.width >= 600
+          ? 'Horizontal Desk Mode'
+          : 'Horizontal Mode — rotating...'
+      );
+    } else if (nextMode === 'portrait') {
+      setOrientationToast('Vertical (Portrait)');
+    } else {
+      setOrientationToast('Auto-Rotate');
+    }
+
+    window.setTimeout(() => {
+      setIsRotating(false);
+    }, 260);
   };
 
   // Watch browser fullscreen & visibility changes to deter escape in Strict / Kiosk modes
@@ -629,53 +710,16 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       aria-modal="true"
       aria-label="Focus Lock Active"
     >
-      {/* Full HD Calm Background Layer (Preset or Saved Custom Image / Video) */}
+      {/* Full HD Calm Background Layer (Memoized so 1s timer ticks never repaint bg image) */}
       {effectiveBgUrl && !isBreakActive && (
-        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-          {effectiveIsVideo ? (
-            <video
-              key={effectiveBgUrl}
-              src={effectiveBgUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="w-full h-full object-cover object-center"
-            />
-          ) : (
-            <img
-              src={effectiveBgUrl}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center scale-[1.01]"
-            />
-          )}
-          <div
-            className="absolute inset-0 transition-colors duration-500"
-            style={{
-              background: isLightNatureBg
-                ? bgDimPercent > 50
-                  ? `linear-gradient(180deg, rgba(16,38,30,${(bgDimPercent - 45) / 100}) 0%, rgba(12,30,24,${(bgDimPercent - 40) / 100}) 100%)`
-                  : `linear-gradient(180deg, rgba(235,246,238,${Math.min(0.45, bgDimPercent / 100 * 0.9)}) 0%, rgba(220,239,227,${Math.min(0.32, bgDimPercent / 100 * 0.65)}) 50%, rgba(212,233,218,${Math.min(0.42, bgDimPercent / 100 * 0.8)}) 100%)`
-                : `linear-gradient(180deg, rgba(4,6,8,${Math.min(
-                    0.88,
-                    bgDimPercent / 100 + 0.08
-                  )}) 0%, rgba(4,6,8,${bgDimPercent / 100}) 45%, rgba(4,6,8,${Math.min(
-                    0.9,
-                    bgDimPercent / 100 + 0.12
-                  )}) 100%)`,
-            }}
-          />
-          {isRainyBg && !activeSession.isPaused && !activeSession.autoPausedAway && (
-            <div
-              className={`pointer-events-none absolute inset-0 ${
-                isLightNatureBg ? 'focus-rain-veil opacity-45' : 'focus-rain-veil-dark opacity-40'
-              }`}
-              aria-hidden="true"
-            />
-          )}
-        </div>
+        <FocusBackgroundLayer
+          bgUrl={effectiveBgUrl}
+          isVideo={effectiveIsVideo}
+          isLightNatureBg={isLightNatureBg}
+          isRainyBg={isRainyBg}
+          bgDimPercent={bgDimPercent}
+          rainPaused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
+        />
       )}
 
       {/* Whitelisted In-Lock PDF Reader Layer */}
@@ -905,26 +949,68 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                 )}
               </button>
 
-              {typeof document !== 'undefined' && document.fullscreenEnabled && (
+              {(activeSession.mode === 'Normal' ||
+                (typeof document !== 'undefined' && document.fullscreenEnabled)) && (
                 <button
                   type="button"
-                  onClick={
-                    isBrowserFullscreen
-                      ? requestExitFullscreen
-                      : requestEnterFullscreen
+                  onClick={() => {
+                    if (isBrowserFullscreen) {
+                      requestExitFullscreen();
+                    } else if (
+                      typeof document !== 'undefined' &&
+                      document.fullscreenEnabled &&
+                      activeSession.mode !== 'Normal'
+                    ) {
+                      requestEnterFullscreen();
+                    } else if (activeSession.mode === 'Normal') {
+                      if (document.fullscreenElement) {
+                        requestExitFullscreen();
+                      } else {
+                        requestEnterFullscreen();
+                        // If WebView lacks true Fullscreen API, toggle cleanly to minimized view
+                        if (typeof document !== 'undefined' && !document.fullscreenEnabled) {
+                          onSetFullscreenOpen(false);
+                        }
+                      }
+                    } else {
+                      requestEnterFullscreen();
+                    }
+                  }}
+                  title={
+                    isBrowserFullscreen ||
+                    (activeSession.mode === 'Normal' &&
+                      typeof document !== 'undefined' &&
+                      !document.fullscreenEnabled)
+                      ? 'Exit Fullscreen'
+                      : 'Enter Fullscreen'
                   }
-                  title={isBrowserFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  aria-label={isBrowserFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                  aria-label={
+                    isBrowserFullscreen ||
+                    (activeSession.mode === 'Normal' &&
+                      typeof document !== 'undefined' &&
+                      !document.fullscreenEnabled)
+                      ? 'Exit Fullscreen'
+                      : 'Enter Fullscreen'
+                  }
+                  className={`h-10 px-3 rounded-full backdrop-blur-md border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
                     isLightNatureBg
-                      ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
-                      : 'bg-black/35 border-white/15 text-white/75 hover:text-white'
+                      ? 'bg-white/60 border-[#123126]/12 text-[#123126]/85 hover:bg-white/80'
+                      : 'bg-black/40 border-white/15 text-white/85 hover:text-white'
                   }`}
                 >
-                  {isBrowserFullscreen ? (
-                    <Minimize2 className="w-4 h-4" />
+                  {isBrowserFullscreen ||
+                  (activeSession.mode === 'Normal' &&
+                    typeof document !== 'undefined' &&
+                    !document.fullscreenEnabled) ? (
+                    <>
+                      <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Exit Fullscreen</span>
+                    </>
                   ) : (
-                    <Maximize2 className="w-4 h-4" />
+                    <>
+                      <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Enter Fullscreen</span>
+                    </>
                   )}
                 </button>
               )}
@@ -952,8 +1038,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     requestExitFullscreen();
                     onSetFullscreenOpen(false);
                   }}
-                  title="Minimize"
-                  aria-label="Minimize"
+                  title="Minimize to normal view"
+                  aria-label="Minimize to normal view"
                   className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
                     isLightNatureBg
                       ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
@@ -981,48 +1067,63 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             </div>
           )}
 
-          {/* Serene Center: Vertical Portrait Stack OR Side-by-Side Horizontal Desk Clock */}
-          {useHorizontalDeskLayout ? (
-            <div className="my-auto flex flex-row items-center justify-center gap-7 sm:gap-12 lg:gap-16 px-2">
-              <FocusTimerRing
-                remainingSeconds={activeSession.remainingSeconds}
-                progressPct={progressPct}
-                glassMode
-                lightNatureMode={isLightNatureBg}
-                deskMode
-                strokeColor={
-                  activeSession.autoPausedAway
-                    ? isLightNatureBg
-                      ? '#D97706'
-                      : '#FBBF24'
-                    : activeSession.isPaused
-                    ? isLightNatureBg
-                      ? '#2563EB'
-                      : '#60A5FA'
-                    : isLightNatureBg
-                    ? '#0E9F6E'
-                    : '#00D68F'
-                }
-                glowClass={
-                  activeSession.autoPausedAway
-                    ? 'bg-amber-400'
-                    : activeSession.isPaused
-                    ? 'bg-[#438BFF]'
-                    : isLightNatureBg
-                    ? 'bg-emerald-300/60'
-                    : 'bg-[#00D68F]'
-                }
-                statusLabel={
-                  activeSession.autoPausedAway
-                    ? 'Auto-Paused'
-                    : activeSession.isPaused
-                    ? 'Paused'
-                    : 'Focusing'
-                }
-              />
+          {/* Unified Persistent Timer Container — GPU-composited swap prevents unmount/remount lag */}
+          <div
+            className={`my-auto flex items-center justify-center transform-gpu will-change-transform ${
+              isRotating ? 'transition-none opacity-95' : 'transition-opacity duration-200 opacity-100'
+            } ${
+              useHorizontalDeskLayout
+                ? 'flex-row gap-7 sm:gap-12 lg:gap-16 px-2'
+                : 'flex-col gap-0'
+            }`}
+          >
+            <FocusTimerRing
+              remainingSeconds={activeSession.remainingSeconds}
+              progressPct={progressPct}
+              glassMode
+              lightNatureMode={isLightNatureBg}
+              deskMode={useHorizontalDeskLayout}
+              subLabel={
+                useHorizontalDeskLayout ||
+                activeSession.isPaused ||
+                activeSession.autoPausedAway
+                  ? undefined
+                  : `Ends ${formatEndClockFromRemaining(activeSession.remainingSeconds)}`
+              }
+              strokeColor={
+                activeSession.autoPausedAway
+                  ? isLightNatureBg
+                    ? '#D97706'
+                    : '#FBBF24'
+                  : activeSession.isPaused
+                  ? isLightNatureBg
+                    ? '#2563EB'
+                    : '#60A5FA'
+                  : isLightNatureBg
+                  ? '#0E9F6E'
+                  : '#00D68F'
+              }
+              glowClass={
+                activeSession.autoPausedAway
+                  ? 'bg-amber-400'
+                  : activeSession.isPaused
+                  ? 'bg-[#438BFF]'
+                  : isLightNatureBg
+                  ? 'bg-emerald-300/60'
+                  : 'bg-[#00D68F]'
+              }
+              statusLabel={
+                activeSession.autoPausedAway
+                  ? 'Auto-Paused'
+                  : activeSession.isPaused
+                  ? 'Paused'
+                  : 'Focusing'
+              }
+            />
 
+            {useHorizontalDeskLayout ? (
               <div
-                className={`flex flex-col items-start justify-center min-w-[180px] max-w-[300px] rounded-3xl backdrop-blur-md border px-6 py-5 shadow-xl ${
+                className={`flex flex-col items-start justify-center min-w-[180px] max-w-[300px] rounded-3xl backdrop-blur-md border px-6 py-5 shadow-xl transform-gpu ${
                   isLightNatureBg
                     ? 'bg-white/55 border-[#123126]/12 text-[#123126]'
                     : 'bg-black/38 border-white/12 text-white'
@@ -1094,51 +1195,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   </div>
                 )}
               </div>
-            </div>
-          ) : (
-            <div className="my-auto flex flex-col items-center justify-center">
-              <FocusTimerRing
-                remainingSeconds={activeSession.remainingSeconds}
-                progressPct={progressPct}
-                glassMode
-                lightNatureMode={isLightNatureBg}
-                subLabel={
-                  activeSession.isPaused || activeSession.autoPausedAway
-                    ? undefined
-                    : `Ends ${formatEndClockFromRemaining(activeSession.remainingSeconds)}`
-                }
-                strokeColor={
-                  activeSession.autoPausedAway
-                    ? isLightNatureBg
-                      ? '#D97706'
-                      : '#FBBF24'
-                    : activeSession.isPaused
-                    ? isLightNatureBg
-                      ? '#2563EB'
-                      : '#60A5FA'
-                    : isLightNatureBg
-                    ? '#0E9F6E'
-                    : '#00D68F'
-                }
-                glowClass={
-                  activeSession.autoPausedAway
-                    ? 'bg-amber-400'
-                    : activeSession.isPaused
-                    ? 'bg-[#438BFF]'
-                    : isLightNatureBg
-                    ? 'bg-emerald-300/60'
-                    : 'bg-[#00D68F]'
-                }
-                statusLabel={
-                  activeSession.autoPausedAway
-                    ? 'Auto-Paused'
-                    : activeSession.isPaused
-                    ? 'Paused'
-                    : 'Focusing'
-                }
-              />
-
-              {pauseAllowed && (
+            ) : (
+              pauseAllowed && (
                 <div className="mt-8 flex items-center gap-3">
                   <button
                     type="button"
@@ -1175,9 +1233,9 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     <CheckCircle2 className="w-5 h-5" />
                   </button>
                 </div>
-              )}
-            </div>
-          )}
+              )
+            )}
+          </div>
 
           {/* Minimal Floating Bottom Icon Dock */}
           <div className="flex items-center justify-center">
@@ -1378,7 +1436,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     key={reasonText}
                     type="button"
                     onClick={() => setBreakReason(reasonText)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] border ${
+                    className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg text-[11px] border ${
                       breakReason === reasonText
                         ? 'bg-[#171D20] border-white/25 text-[#F5F7F7]'
                         : 'bg-[#121719] border-white/[0.06] text-[#929B9B]'

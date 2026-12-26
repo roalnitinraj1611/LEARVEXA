@@ -184,7 +184,7 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`min-h-[32px] px-3 rounded-lg text-[11px] font-medium border whitespace-nowrap ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-[11px] font-medium border whitespace-nowrap ${
                 selectedCategory === cat
                   ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                   : 'bg-[#0D1012] border-white/[0.06] text-[#929B9B] hover:text-[#F5F7F7]'
@@ -223,7 +223,7 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                         type="text"
                         value={renameText}
                         onChange={(e) => setRenameText(e.target.value)}
-                        className="flex-1 min-h-[32px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2.5 text-xs text-[#F5F7F7]"
+                        className="flex-1 min-h-[40px] sm:min-h-[32px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2.5 text-xs text-[#F5F7F7]"
                       />
                       <button
                         type="button"
@@ -258,7 +258,7 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                       updatedAt: new Date().toISOString(),
                     })
                   }
-                  className="min-h-[30px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-2 text-[11px] text-[#929B9B]"
+                  className="min-h-[40px] sm:min-h-[30px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-2 text-[11px] text-[#929B9B]"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -273,7 +273,7 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePreview(doc)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
                   >
                     <Eye className="w-3 h-3 text-[#00D68F]" /> Preview
                   </button>
@@ -283,21 +283,21 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                       setRenamingId(doc.id);
                       setRenameText(doc.title);
                     }}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
                   >
                     <Edit3 className="w-3 h-3" /> Rename
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportOrShare(doc, false)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
                   >
                     <Download className="w-3 h-3 text-[#438BFF]" /> Export
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportOrShare(doc, true)}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#F5F7F7] inline-flex items-center gap-1"
                   >
                     <Share2 className="w-3 h-3" /> Share
                   </button>
@@ -312,14 +312,14 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                         onDeleteDoc(doc.id);
                         setConfirmDeleteId(null);
                       }}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-red-500 text-white text-[11px] font-semibold"
+                      className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-red-500 text-white text-[11px] font-semibold"
                     >
                       Confirm Delete
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(null)}
-                      className="min-h-[32px] px-2 rounded-lg bg-[#0D1012] text-[11px] text-[#929B9B]"
+                      className="min-h-[40px] sm:min-h-[32px] px-2 rounded-lg bg-[#0D1012] text-[11px] text-[#929B9B]"
                     >
                       Cancel
                     </button>
@@ -328,7 +328,7 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(doc.id)}
-                    className="min-h-[32px] px-2 rounded-lg text-[#929B9B] hover:text-red-400"
+                    className="min-h-[40px] sm:min-h-[32px] px-2 rounded-lg text-[#929B9B] hover:text-red-400"
                     aria-label="Delete document"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -486,7 +486,7 @@ export const ApplicationChecklistTool: React.FC<ApplicationChecklistToolProps> =
                       type="text"
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
-                      className="flex-1 min-h-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#929B9B]"
+                      className="flex-1 min-h-[40px] sm:min-h-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#929B9B]"
                     />
                     <button
                       type="button"

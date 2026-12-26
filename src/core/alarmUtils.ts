@@ -28,9 +28,10 @@ export function getNextAlarmOccurrence(
   let best: { alarm: AlarmConfiguration; triggerDate: Date } | null = null;
 
   for (const alarm of enabled) {
-    const [hhRaw, mmRaw] = alarm.time.split(':').map(Number);
-    const hh = Number.isFinite(hhRaw) ? hhRaw : 6;
-    const mm = Number.isFinite(mmRaw) ? mmRaw : 0;
+    const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((alarm.time || '').trim());
+    if (!timeMatch) continue;
+    const hh = Number(timeMatch[1]);
+    const mm = Number(timeMatch[2]);
 
     for (let offsetDays = 0; offsetDays <= 7; offsetDays++) {
       const candidate = new Date(
@@ -149,13 +150,15 @@ export function resolveAlarmDismissMethod(alarm: AlarmConfiguration): 'normal' |
 }
 
 export function hasAnyAlarmMission(alarm: AlarmConfiguration): boolean {
-  return Boolean(
-    alarm.enableMathChallenge ||
-      alarm.enableMemoryChallenge ||
-      alarm.enableTypingChallenge ||
-      alarm.enableShakeChallenge ||
-      resolveAlarmDismissMethod(alarm) === 'qr'
-  );
+  const hasToggleMission =
+    Boolean(alarm.challengesEnabled) &&
+    Boolean(
+      alarm.enableMathChallenge ||
+        alarm.enableMemoryChallenge ||
+        alarm.enableTypingChallenge ||
+        alarm.enableShakeChallenge
+    );
+  return hasToggleMission || resolveAlarmDismissMethod(alarm) === 'qr';
 }
 
 export const TYPING_MISSION_PHRASES: Record<ChallengeDifficulty, string[]> = {
@@ -227,9 +230,11 @@ export function computeSleepCycleOptions(
     });
   }
 
-  const [hhRaw, mmRaw] = targetHHMM.split(':').map(Number);
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((targetHHMM || '').trim());
+  const hhRaw = timeMatch ? Number(timeMatch[1]) : 6;
+  const mmRaw = timeMatch ? Number(timeMatch[2]) : 0;
   const wake = new Date();
-  wake.setHours(Number.isFinite(hhRaw) ? hhRaw : 6, Number.isFinite(mmRaw) ? mmRaw : 0, 0, 0);
+  wake.setHours(hhRaw, mmRaw, 0, 0);
   if (wake.getTime() <= Date.now()) {
     wake.setDate(wake.getDate() + 1);
   }

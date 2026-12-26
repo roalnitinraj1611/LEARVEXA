@@ -223,7 +223,7 @@ export const AboutUserGuideSection: React.FC = () => {
                     if (firstInGroup) setSelectedId(firstInGroup.id);
                   }
                 }}
-                className={`min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors border ${
                   isActive
                     ? 'bg-[#00D68F]/14 border-[#00D68F]/45 text-[#F5F7F7]'
                     : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'

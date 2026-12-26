@@ -815,7 +815,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRotateDeg((d) => (d + 90) % 360)}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] inline-flex items-center gap-1"
                   >
                     <RotateCw className="w-3.5 h-3.5 text-[#00D68F]" />
                     {rotateDeg}°
@@ -823,7 +823,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFlipH((v) => !v)}
-                    className={`min-h-[34px] px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 ${
                       flipH
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
@@ -968,7 +968,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                           key={kb}
                           type="button"
                           onClick={() => setTargetKb(kb)}
-                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-mono border ${
+                          className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] font-mono border ${
                             targetKb === kb
                               ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                               : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1259,7 +1259,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowOriginalInCompare(!showOriginalInCompare)}
-                className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF]"
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF]"
               >
                 {showOriginalInCompare ? 'Show Enhanced' : 'Compare Original'}
               </button>
@@ -1494,7 +1494,7 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDownloadBatchItem(item)}
-                            className="shrink-0 min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1"
+                            className="shrink-0 min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1"
                             aria-label={`Download ${item.name}`}
                           >
                             <Download className="w-3.5 h-3.5" />

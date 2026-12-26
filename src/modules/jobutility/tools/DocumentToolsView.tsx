@@ -1365,7 +1365,7 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                           imgFormat === 'png' ? 'image/png' : 'image/jpeg'
                         );
                       }}
-                      className="w-full min-h-[32px] rounded-lg bg-[#00D68F]/15 text-[#00D68F] text-[11px] font-medium"
+                      className="w-full min-h-[40px] sm:min-h-[32px] rounded-lg bg-[#00D68F]/15 text-[#00D68F] text-[11px] font-medium"
                     >
                       Save Page {img.pageNumber}
                     </button>

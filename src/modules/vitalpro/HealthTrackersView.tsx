@@ -822,19 +822,19 @@ export const HealthTrackersView: React.FC<HealthTrackersViewProps> = ({
                               max={3000}
                               value={editHydrationMl}
                               onChange={(e) => setEditHydrationMl(e.target.value)}
-                              className="w-20 min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono"
+                              className="w-20 min-h-[40px] sm:min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono"
                             />
                             <input
                               type="text"
                               value={editHydrationBev}
                               onChange={(e) => setEditHydrationBev(e.target.value)}
-                              className="flex-1 min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2"
+                              className="flex-1 min-h-[40px] sm:min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2"
                             />
                             <input
                               type="time"
                               value={editHydrationTime}
                               onChange={(e) => setEditHydrationTime(e.target.value)}
-                              className="min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono"
+                              className="min-h-[40px] sm:min-h-[32px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono"
                             />
                             <button
                               type="button"
@@ -966,7 +966,7 @@ export const HealthTrackersView: React.FC<HealthTrackersViewProps> = ({
                     dailyActivityTargetMinutes: Math.max(10, Number(e.target.value)),
                   })
                 }
-                className="w-20 min-h-[34px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono text-slate-900 dark:text-slate-100"
+                className="w-20 min-h-[40px] sm:min-h-[34px] rounded-lg bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>

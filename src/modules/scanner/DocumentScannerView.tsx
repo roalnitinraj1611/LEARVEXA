@@ -632,7 +632,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDeleteFolder(folder.id)}
-                    className="ml-1 min-h-[32px] px-2 rounded-lg bg-red-600 text-[10px] font-bold text-white"
+                    className="ml-1 min-h-[40px] sm:min-h-[32px] px-2 rounded-lg bg-red-600 text-[10px] font-bold text-white"
                   >
                     Confirm
                   </button>
@@ -826,12 +826,12 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                             if (e.key === 'Escape') setRenamingDocId(null);
                           }}
                           autoFocus
-                          className="w-full min-h-[34px] px-2 rounded-lg bg-[#0D1012] border border-[#00D68F] text-xs text-[#F5F7F7] focus:outline-none"
+                          className="w-full min-h-[40px] sm:min-h-[34px] px-2 rounded-lg bg-[#0D1012] border border-[#00D68F] text-xs text-[#F5F7F7] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => handleRenameCommit(doc)}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-[#00D68F] text-black text-xs font-bold"
+                          className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#00D68F] text-black text-xs font-bold"
                         >
                           OK
                         </button>
@@ -929,7 +929,7 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteDoc(doc.id)}
-                        className="min-h-[34px] px-2 rounded-lg bg-red-600 text-[10px] font-bold text-white"
+                        className="min-h-[40px] sm:min-h-[34px] px-2 rounded-lg bg-red-600 text-[10px] font-bold text-white"
                       >
                         Delete?
                       </button>

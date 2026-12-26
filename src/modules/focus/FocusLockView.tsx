@@ -475,12 +475,10 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       });
     }
 
-    if (db.preferences.focusFullscreenPreferred) {
-      try {
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      } catch {
-        // Ignore if blocked by iframe policy
-      }
+    try {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } catch {
+      // Ignore if blocked by WebView or iframe policy — overlay still expands edge-to-edge
     }
     onSetFullscreenOpen(true);
   };
@@ -862,7 +860,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                         <button
                           type="button"
                           onClick={handleSnapStartToNow}
-                          className="min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
+                          className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
                         >
                           Use Now
                         </button>
@@ -870,7 +868,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowCustomStartEditor(true)}
-                        className="min-h-[30px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+                        className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
                       >
                         {startPinnedToNow ? 'Schedule Later' : 'Change'}
                       </button>
@@ -1112,7 +1110,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     selectedCompletionToneId
                   )
                 }
-                className="min-h-[34px] px-3 rounded-xl text-xs font-semibold border bg-[#121719] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40 inline-flex items-center gap-1.5"
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl text-xs font-semibold border bg-[#121719] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40 inline-flex items-center gap-1.5"
               >
                 <BellRing className="w-3.5 h-3.5 text-[#00D68F]" />
                 Preview Sound
@@ -1341,7 +1339,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                               type="button"
                               onClick={() => handlePreviewAmbient(sound.id)}
                               aria-label={`Preview ${sound.name}`}
-                              className={`min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
+                              className={`min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
                                 sound.isVip ? 'text-amber-400' : 'text-[#00D68F]'
                               }`}
                             >
@@ -1410,7 +1408,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                               )
                             }
                             aria-label={`Preview ${tone.name}`}
-                            className={`min-h-[32px] min-w-[32px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
+                            className={`min-h-[40px] sm:min-h-[32px] min-w-[40px] sm:min-w-[32px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
                               tone.isVip ? 'text-amber-400' : 'text-[#00D68F]'
                             }`}
                           >
@@ -1579,7 +1577,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSchedDays([])}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] border ${
+                    className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] border ${
                       schedDays.length === 0
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                         : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -1598,7 +1596,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                             active ? prev.filter((x) => x !== d) : [...prev, d]
                           )
                         }
-                        className={`min-h-[30px] px-2 rounded-lg text-[11px] border ${
+                        className={`min-h-[40px] sm:min-h-[30px] px-2 rounded-lg text-[11px] border ${
                           active
                             ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                             : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -1670,7 +1668,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           onClick={() =>
                             onSaveFocusSchedule({ ...rule, enabled: !rule.enabled })
                           }
-                          className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold border ${
+                          className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold border ${
                             rule.enabled
                               ? 'bg-[#00D68F]/15 border-[#00D68F]/40 text-[#00D68F]'
                               : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1682,7 +1680,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           type="button"
                           onClick={() => onDeleteFocusSchedule(rule.id)}
                           aria-label="Delete schedule"
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400"
+                          className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1730,7 +1728,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     setBreakDurationMins(m);
                     setBreakSecondsLeft(m * 60);
                   }}
-                  className={`min-h-[34px] px-2.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
                     breakDurationMins === m
                       ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1745,7 +1743,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                   setBreakRunning(false);
                   setBreakSecondsLeft(breakDurationMins * 60);
                 }}
-                className="ml-auto min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B]"
+                className="ml-auto min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B]"
               >
                 Reset
               </button>

@@ -260,7 +260,7 @@ export const UpcomingExamWidget: React.FC<UpcomingExamWidgetProps> = ({
                   <button
                     type="button"
                     onClick={() => onViewDetails(exam)}
-                    className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center justify-center gap-1"
+                    className="flex-1 min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center justify-center gap-1"
                   >
                     <Eye className="w-3 h-3 text-[#00D68F]" />
                     Details
@@ -269,7 +269,7 @@ export const UpcomingExamWidget: React.FC<UpcomingExamWidgetProps> = ({
                     type="button"
                     onClick={() => onEditExam(exam)}
                     aria-label={`Edit ${exam.examName}`}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-1"
+                    className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7] inline-flex items-center justify-center gap-1"
                   >
                     <Edit3 className="w-3 h-3" />
                     Edit

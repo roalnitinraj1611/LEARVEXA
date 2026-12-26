@@ -582,7 +582,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleRequestBrowserPermission('notifications')}
-                        className="min-h-[30px] px-3 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] text-[11px] font-semibold"
+                        className="min-h-[40px] sm:min-h-[30px] px-3 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] text-[11px] font-semibold"
                       >
                         Allow
                       </button>
@@ -862,7 +862,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               focusBgPreset: 'custom',
                             })
                           }
-                          className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium border ${
+                          className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs font-medium border ${
                             db.preferences.focusBgPreset === 'custom'
                               ? 'bg-amber-400/15 border-amber-400 text-amber-400'
                               : 'bg-[#0D1012] border-white/[0.1] text-[#F5F7F7]'
@@ -885,13 +885,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             });
                           }}
                           aria-label="Remove custom background"
-                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] hover:text-red-400 flex items-center justify-center"
+                          className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] hover:text-red-400 flex items-center justify-center"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </>
                     )}
-                    <label className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-amber-400/40 text-xs font-semibold text-amber-400 hover:bg-amber-400/10 inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-amber-400/40 text-xs font-semibold text-amber-400 hover:bg-amber-400/10 inline-flex items-center gap-1.5 cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
                       Upload
                       <input
@@ -1002,7 +1002,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         dailyStudyGoalHours: 8,
                       })
                     }
-                    className="min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7] shrink-0"
+                    className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7] shrink-0"
                   >
                     Reset
                   </button>
@@ -1280,7 +1280,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     fullDayLabel: 'Full Day',
                   })
                 }
-                className="min-h-[34px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] self-start shrink-0"
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7] self-start shrink-0"
               >
                 Reset to Default (5h / 8h)
               </button>
@@ -1908,7 +1908,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRequestBrowserPermission(perm.id)}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF] hover:border-[#438BFF] shrink-0"
+                        className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#438BFF] hover:border-[#438BFF] shrink-0"
                       >
                         Allow
                       </button>

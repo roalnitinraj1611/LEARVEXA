@@ -329,12 +329,12 @@ export const CalcSpeedMasterView: React.FC = () => {
                         type="number"
                         value={goalDraft}
                         onChange={(e) => setGoalDraft(e.target.value)}
-                        className="w-16 min-h-[28px] px-2 rounded-lg bg-[#0D1012] border border-[#00D68F] text-xs text-[#F5F7F7]"
+                        className="w-16 min-h-[40px] sm:min-h-[28px] px-2 rounded-lg bg-[#0D1012] border border-[#00D68F] text-xs text-[#F5F7F7]"
                       />
                       <button
                         type="button"
                         onClick={handleSaveDailyGoal}
-                        className="min-h-[28px] px-2 rounded-lg bg-[#00D68F] text-black text-[10px] font-bold"
+                        className="min-h-[40px] sm:min-h-[28px] px-2 rounded-lg bg-[#00D68F] text-black text-[10px] font-bold"
                       >
                         OK
                       </button>
@@ -453,7 +453,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                     sessionLabel: 'Tables 2–30 Mix',
                   })
                 }
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
               >
                 Tables 2–30
               </button>
@@ -472,7 +472,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                     sessionLabel: 'Squares 1–100',
                   })
                 }
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
               >
                 Squares 1–100
               </button>
@@ -491,7 +491,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                     sessionLabel: 'Cubes 1–40',
                   })
                 }
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
               >
                 Cubes 1–40
               </button>
@@ -510,7 +510,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                     sessionLabel: '∛ Cube Roots (1–40)',
                   })
                 }
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
               >
                 Cube Roots
               </button>
@@ -529,14 +529,14 @@ export const CalcSpeedMasterView: React.FC = () => {
                     sessionLabel: 'Fraction ↔ %',
                   })
                 }
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-semibold text-[#F5F7F7]"
               >
                 Frac ↔ %
               </button>
               <button
                 type="button"
                 onClick={() => setTab('charts')}
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/35 text-[11px] font-semibold text-[#438BFF] flex items-center gap-1"
+                className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/35 text-[11px] font-semibold text-[#438BFF] flex items-center gap-1"
               >
                 <Table2 className="w-3 h-3" />
                 Charts
@@ -1278,7 +1278,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                                   sessionLabel: `${activeExam.label} Pace: ${tMeta.shortLabel}`,
                                 })
                               }
-                              className="min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F] shrink-0"
+                              className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F] shrink-0"
                             >
                               Drill
                             </button>
@@ -1335,7 +1335,7 @@ export const CalcSpeedMasterView: React.FC = () => {
                         sessionLabel: `Weak Focus: ${weakestMeta.label}`,
                       })
                     }
-                    className="min-h-[34px] px-3 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] text-xs font-semibold inline-flex items-center gap-1.5"
+                    className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <Target className="w-3.5 h-3.5" />
                     Practice Weakest: {weakestMeta.shortLabel}

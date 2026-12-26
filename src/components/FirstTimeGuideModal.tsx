@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
+  AlarmClock,
   ArrowLeft,
   ArrowRight,
-  Camera,
   Check,
   Shield,
   SlidersHorizontal,
@@ -41,28 +41,28 @@ const GUIDE_SLIDES: GuideSlide[] = [
   {
     id: 'study',
     badge: '2 of 4',
-    title: 'Strict Focus & Lock-Screen Alarms',
-    summary: 'Zero distractions and alarms that wake you even when the screen is off.',
+    title: 'Strict Focus Lock & Study Routine',
+    summary: 'Zero distractions with automatic fullscreen and desk-clock mode.',
     points: [
       'Focus Lock with Vertical & Horizontal Desk Mode + Screen Pinning.',
-      'Lock-Screen Alarms synced seamlessly with the app & native QR scan.',
+      'Flexible Normal, Strict & Kiosk modes with clean Fullscreen toggle.',
       'Synced Study Plan, Timetable, Attendance & OMR tests.',
     ],
     accent: '#438BFF',
     Icon: Shield,
   },
   {
-    id: 'scanner',
+    id: 'alarm',
     badge: '3 of 4',
-    title: 'Smart Document Scanner',
-    summary: 'Scan notes, books & IDs straight into clean PDFs.',
+    title: 'Smart Alarm',
+    summary: 'Reliable wake-up alarms that ring automatically even when locked.',
     points: [
-      'Camera & gallery import with auto perspective crop.',
-      'B&W, Grayscale, Enhanced filters & PDF merge/compress.',
-      'English & Hindi text scan (OCR) directly on your device.',
+      'Auto-rings on time with screen ON or OFF, plus 5m / 10m snooze countdown.',
+      'Wake missions: Math, Memory, Typing, Shake & native camera QR scan.',
+      'Custom ringtones stored safely on device with validation & loud stream.',
     ],
     accent: '#06B6D4',
-    Icon: Camera,
+    Icon: AlarmClock,
   },
   {
     id: 'control',

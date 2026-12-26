@@ -522,6 +522,7 @@ class FocusCompletionRingEngine {
   private ctx: AudioContext | null = null;
   private loopTimer: number | null = null;
   private stopTimer: number | null = null;
+  private activeNodes: AudioNode[] = [];
   private playing = false;
 
   private ensureContext(): AudioContext | null {
@@ -587,6 +588,7 @@ class FocusCompletionRingEngine {
         gain.connect(ctx.destination);
         osc.start(startAt);
         osc.stop(startAt + duration + 0.05);
+        this.activeNodes.push(osc, gain);
 
         if (overtoneRatio) {
           const overtone = ctx.createOscillator();
@@ -600,6 +602,17 @@ class FocusCompletionRingEngine {
           overtoneGain.connect(ctx.destination);
           overtone.start(startAt);
           overtone.stop(startAt + duration * 0.76);
+          this.activeNodes.push(overtone, overtoneGain);
+        }
+        if (this.activeNodes.length > 64) {
+          const stale = this.activeNodes.splice(0, this.activeNodes.length - 32);
+          stale.forEach((n) => {
+            try {
+              n.disconnect();
+            } catch {
+              // Ignore
+            }
+          });
         }
       };
 
@@ -683,6 +696,24 @@ class FocusCompletionRingEngine {
     if (this.stopTimer !== null) {
       window.clearTimeout(this.stopTimer);
       this.stopTimer = null;
+    }
+    this.activeNodes.forEach((n) => {
+      try {
+        if ('stop' in n && typeof (n as OscillatorNode).stop === 'function') {
+          (n as OscillatorNode).stop();
+        }
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      try {
+        n.disconnect();
+      } catch {
+        // Ignore
+      }
+    });
+    this.activeNodes = [];
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
     }
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {

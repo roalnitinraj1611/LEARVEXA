@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Apple,
   CheckCircle2,
@@ -22,6 +22,10 @@ import {
   VitalProSettings,
 } from '../../core/types';
 import { getTodayDateStr } from '../../core/storage';
+import { triggerNativeHaptic } from '../../core/nativeAndroid';
+
+type BreakSessionStatus = 'idle' | 'running' | 'paused' | 'completed';
+const MIN_BREAK_ELAPSED_SECS = 15;
 
 interface PostureAndNutritionViewProps {
   db: AppDatabaseState;
@@ -33,12 +37,22 @@ interface PostureAndNutritionViewProps {
   onUpdateVitalSettings: (settings: VitalProSettings) => void;
 }
 
-const POSTURE_GUIDES = [
+const POSTURE_GUIDES: Array<{
+  id: string;
+  title: string;
+  hindi: string;
+  minutes: string;
+  durationMins: number;
+  breakType: PhysicalActivityType;
+  steps: string[];
+}> = [
   {
     id: 'neck',
     title: 'Neck Mobility & Chin Tucks',
     hindi: 'गर्दन की जकड़न के लिए हल्का अभ्यास',
     minutes: '2 mins',
+    durationMins: 2,
+    breakType: 'posture_break',
     steps: [
       'Sit or stand upright and gently draw your chin backward as if creating a double chin (hold 5 seconds × 5).',
       'Slowly tilt right ear toward right shoulder for 15 seconds, then left side—never force or roll neck backward fast.',
@@ -49,6 +63,8 @@ const POSTURE_GUIDES = [
     title: 'Shoulder Rolls & Chest Opener',
     hindi: 'कंधों और छाती के खिंचाव का अभ्यास',
     minutes: '3 mins',
+    durationMins: 3,
+    breakType: 'posture_break',
     steps: [
       'Roll both shoulders smoothly forward 6 times, then backward 8 times while breathing naturally.',
       'Clasp hands comfortably behind your lower back and gently draw shoulder blades together for 15 seconds.',
@@ -59,6 +75,8 @@ const POSTURE_GUIDES = [
     title: 'Seated Spinal Twist & Back Extension',
     hindi: 'पीठ और रीढ़ की सहज गतिशीलता',
     minutes: '3 mins',
+    durationMins: 3,
+    breakType: 'posture_break',
     steps: [
       'Sit tall at the edge of your chair, feet flat. Place right hand on left knee and gently rotate torso left for 3 slow breaths, then switch.',
       'Stand up, place palms on lower hips, and gently lengthen upward toward the ceiling for 10 seconds.',
@@ -69,6 +87,8 @@ const POSTURE_GUIDES = [
     title: '20-20-20 Eye-Rest & Desk Ergonomics',
     hindi: 'आंखों और बैठने की सही मुद्रा',
     minutes: '2 mins',
+    durationMins: 2,
+    breakType: 'eye_rest',
     steps: [
       'Every 20 minutes of screen or PDF reading, look at an object 20 feet (~6 meters) away for at least 20 seconds and blink slowly.',
       'Keep screen top at or slightly below eye level, elbows near 90°, and feet resting flat on the floor or footrest.',
@@ -100,12 +120,28 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
   const today = getTodayDateStr();
   const vital = db.vitalPro;
 
-  // Movement break timer state
+  // Movement break timer state (strict state machine)
   const [breakType, setBreakType] = useState<PhysicalActivityType>('posture_break');
   const [breakDurationMins, setBreakDurationMins] = useState(4);
   const [breakSecondsLeft, setBreakSecondsLeft] = useState(4 * 60);
-  const [breakRunning, setBreakRunning] = useState(false);
+  const [breakElapsedSecs, setBreakElapsedSecs] = useState(0);
+  const [breakStatus, setBreakStatus] = useState<BreakSessionStatus>('idle');
   const [breakSavedNotice, setBreakSavedNotice] = useState('');
+  const [breakValidationMsg, setBreakValidationMsg] = useState('');
+  const [confirmManualBreak, setConfirmManualBreak] = useState(false);
+  const breakAutoLoggedRef = useRef(false);
+  const breakTimerCardRef = useRef<HTMLDivElement | null>(null);
+
+  const breakRunning = breakStatus === 'running';
+  const canLogTimedBreak =
+    breakStatus === 'completed' || breakElapsedSecs >= MIN_BREAK_ELAPSED_SECS;
+
+  const breakTitles: Record<string, string> = {
+    posture_break: 'Desk Posture & Mobility Break',
+    eye_rest: '20-20-20 Eye-Rest Break',
+    relaxation_break: 'Screen-Free Study Relaxation Break',
+  };
+  const activeBreakTitle = breakTitles[breakType] || 'Study Wellness Break';
 
   // Nutrition form state
   const [editingMealId, setEditingMealId] = useState<string | null>(null);
@@ -120,44 +156,111 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
   const [confirmDeleteMealId, setConfirmDeleteMealId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!breakRunning) return;
+    if (breakStatus !== 'running') return;
     const timer = window.setInterval(() => {
+      setBreakElapsedSecs((el) => el + 1);
       setBreakSecondsLeft((prev) => {
         if (prev <= 1) {
-          setBreakRunning(false);
+          setBreakStatus('completed');
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [breakRunning]);
+  }, [breakStatus]);
 
-  const logBreakActivity = (completedDurationMins: number) => {
-    const titles: Record<string, string> = {
-      posture_break: 'Desk Posture & Mobility Break',
-      eye_rest: '20-20-20 Eye-Rest Break',
-      relaxation_break: 'Screen-Free Study Relaxation Break',
+  const logBreakActivity = (completedDurationMins: number, mode: 'timed_complete' | 'timed_partial' | 'manual') => {
+    const noteMap: Record<typeof mode, string> = {
+      timed_complete: 'Completed timed Posture & Study Break session',
+      timed_partial: `Partial timed break (${Math.floor(breakElapsedSecs / 60)}m ${breakElapsedSecs % 60}s elapsed)`,
+      manual: '[Manual — No Timer] Logged without running break timer',
     };
     onSaveActivityLog({
       id: `act_${Date.now()}`,
       activityType: breakType,
-      title: titles[breakType] || 'Study Wellness Break',
+      title: activeBreakTitle,
       date: getTodayDateStr(),
       durationMinutes: Math.max(1, completedDurationMins),
       completedAt: new Date().toISOString(),
-      notes: 'Logged from Posture & Study Wellness Break Timer',
+      notes: noteMap[mode],
     });
-    setBreakSavedNotice('Break recorded locally.');
+    setBreakSavedNotice(
+      mode === 'manual' ? 'Manual break recorded (No Timer).' : 'Timed break recorded.'
+    );
+    setBreakValidationMsg('');
+    setConfirmManualBreak(false);
     setTimeout(() => setBreakSavedNotice(''), 3000);
   };
 
   useEffect(() => {
-    if (!breakRunning && breakSecondsLeft === 0) {
-      logBreakActivity(breakDurationMins);
-      setBreakSecondsLeft(breakDurationMins * 60);
+    if (breakStatus === 'completed' && !breakAutoLoggedRef.current) {
+      breakAutoLoggedRef.current = true;
+      void triggerNativeHaptic('MEDIUM');
+      logBreakActivity(breakDurationMins, 'timed_complete');
     }
-  }, [breakRunning, breakSecondsLeft]);
+  }, [breakStatus, breakDurationMins]);
+
+  const handleToggleBreakTimer = () => {
+    void triggerNativeHaptic('LIGHT');
+    setBreakValidationMsg('');
+    setConfirmManualBreak(false);
+    if (breakStatus === 'running') {
+      setBreakStatus('paused');
+    } else if (breakStatus === 'paused') {
+      setBreakStatus('running');
+    } else {
+      breakAutoLoggedRef.current = false;
+      setBreakSecondsLeft(breakDurationMins * 60);
+      setBreakElapsedSecs(0);
+      setBreakStatus('running');
+    }
+  };
+
+  const handleResetBreakTimer = () => {
+    setBreakStatus('idle');
+    setBreakSecondsLeft(breakDurationMins * 60);
+    setBreakElapsedSecs(0);
+    setBreakValidationMsg('');
+    setConfirmManualBreak(false);
+    breakAutoLoggedRef.current = false;
+  };
+
+  const handleCompleteTimedBreak = () => {
+    if (!canLogTimedBreak) {
+      setBreakValidationMsg(
+        `Start the timer for at least ${MIN_BREAK_ELAPSED_SECS}s to log a timed break, or use Manual (No Timer).`
+      );
+      return;
+    }
+    const mode = breakStatus === 'completed' ? 'timed_complete' : 'timed_partial';
+    const loggedMins =
+      mode === 'timed_complete'
+        ? breakDurationMins
+        : Math.max(1, Math.round(breakElapsedSecs / 60));
+    if (mode === 'timed_partial' || !breakAutoLoggedRef.current) {
+      breakAutoLoggedRef.current = true;
+      logBreakActivity(loggedMins, mode);
+    }
+    handleResetBreakTimer();
+  };
+
+  const handleQuickStartPostureGuide = (guide: (typeof POSTURE_GUIDES)[number]) => {
+    void triggerNativeHaptic('LIGHT');
+    breakAutoLoggedRef.current = false;
+    setBreakType(guide.breakType);
+    setBreakDurationMins(guide.durationMins);
+    setBreakSecondsLeft(guide.durationMins * 60);
+    setBreakElapsedSecs(0);
+    setBreakStatus('running');
+    setBreakValidationMsg('');
+    setConfirmManualBreak(false);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.setTimeout(() => {
+        breakTimerCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
 
   const handleSaveMeal = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +348,10 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Movement & Eye Break Timer */}
-            <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800/80 p-6 space-y-5">
+            <div
+              ref={breakTimerCardRef}
+              className="lg:col-span-6 scroll-mt-20 rounded-2xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800/80 p-5 sm:p-6 space-y-5"
+            >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Eye className="w-5 h-5 text-cyan-500" />
@@ -276,6 +382,11 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                       setBreakType(item.id);
                       setBreakDurationMins(item.defaultMins);
                       setBreakSecondsLeft(item.defaultMins * 60);
+                      setBreakElapsedSecs(0);
+                      setBreakStatus('idle');
+                      setBreakValidationMsg('');
+                      setConfirmManualBreak(false);
+                      breakAutoLoggedRef.current = false;
                     }}
                     className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-50 ${
                       breakType === item.id
@@ -288,10 +399,26 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                 ))}
               </div>
 
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 p-6 flex flex-col items-center space-y-4">
-                <div className="text-4xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                  {String(Math.floor(breakSecondsLeft / 60)).padStart(2, '0')}:
-                  {String(breakSecondsLeft % 60).padStart(2, '0')}
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col items-center space-y-4">
+                <div className="text-center">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+                    {breakStatus === 'running'
+                      ? 'In Progress'
+                      : breakStatus === 'paused'
+                      ? 'Paused'
+                      : breakStatus === 'completed'
+                      ? 'Completed'
+                      : 'Ready'}
+                  </span>
+                  <div className="text-4xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {String(Math.floor(breakSecondsLeft / 60)).padStart(2, '0')}:
+                    {String(breakSecondsLeft % 60).padStart(2, '0')}
+                  </div>
+                  {breakElapsedSecs > 0 && breakStatus !== 'completed' && (
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                      Elapsed: {Math.floor(breakElapsedSecs / 60)}m {breakElapsedSecs % 60}s
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap justify-center gap-2">
@@ -303,8 +430,12 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                       onClick={() => {
                         setBreakDurationMins(mins);
                         setBreakSecondsLeft(mins * 60);
+                        setBreakElapsedSecs(0);
+                        setBreakStatus('idle');
+                        setBreakValidationMsg('');
+                        breakAutoLoggedRef.current = false;
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
+                      className={`min-h-[40px] sm:min-h-[34px] px-3.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
                         breakDurationMins === mins
                           ? 'bg-blue-600 border-blue-600 text-white'
                           : 'bg-white dark:bg-[#101726] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
@@ -315,18 +446,19 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                   ))}
                 </div>
 
-                <div className="flex flex-wrap justify-center gap-2.5">
+                <div className="flex flex-wrap justify-center gap-2.5 w-full">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (breakSecondsLeft <= 0) setBreakSecondsLeft(breakDurationMins * 60);
-                      setBreakRunning(!breakRunning);
-                    }}
-                    className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white text-xs font-semibold inline-flex items-center gap-2"
+                    onClick={handleToggleBreakTimer}
+                    className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white text-xs font-semibold inline-flex items-center gap-2 active:scale-95"
                   >
                     {breakRunning ? (
                       <>
                         <Pause className="w-4 h-4" /> Pause
+                      </>
+                    ) : breakStatus === 'paused' ? (
+                      <>
+                        <Play className="w-4 h-4 fill-current" /> Resume
                       </>
                     ) : (
                       <>
@@ -336,31 +468,59 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBreakRunning(false);
-                      setBreakSecondsLeft(breakDurationMins * 60);
-                    }}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5"
+                    onClick={handleResetBreakTimer}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 active:scale-95"
                   >
                     <RotateCcw className="w-3.5 h-3.5" /> Reset
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBreakRunning(false);
-                      const elapsedMins = Math.max(
-                        1,
-                        Math.round((breakDurationMins * 60 - breakSecondsLeft) / 60) ||
-                          breakDurationMins
-                      );
-                      logBreakActivity(elapsedMins);
-                      setBreakSecondsLeft(breakDurationMins * 60);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    disabled={!canLogTimedBreak}
+                    onClick={handleCompleteTimedBreak}
+                    className="min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
                   >
                     <CheckCircle2 className="w-4 h-4" /> Complete &amp; Log
                   </button>
                 </div>
+
+                {!canLogTimedBreak && (
+                  <div className="w-full pt-2 border-t border-slate-200 dark:border-slate-800/80 flex flex-col items-center gap-2">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+                      {breakValidationMsg ||
+                        `Run timer for at least ${MIN_BREAK_ELAPSED_SECS}s to complete, or log separately:`}
+                    </p>
+                    {!confirmManualBreak ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmManualBreak(true)}
+                        className="min-h-[40px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-medium active:scale-95"
+                      >
+                        Manual Log (No Timer)
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                        <span>Log without running timer?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            logBreakActivity(breakDurationMins, 'manual');
+                            handleResetBreakTimer();
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-amber-600 text-white font-semibold"
+                        >
+                          Save Manual
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmManualBreak(false)}
+                          className="min-h-[36px] px-3 rounded-lg bg-white dark:bg-[#101726] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -449,44 +609,58 @@ export const PostureAndNutritionView: React.FC<PostureAndNutritionViewProps> = (
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-200 dark:divide-slate-800/80 max-h-40 overflow-y-auto text-xs">
-                    {recentStudyBreaks.slice(0, 8).map((item) => (
-                      <div key={item.id} className="py-2 flex items-center justify-between">
-                        <div>
-                          <span className="font-medium text-slate-900 dark:text-slate-100">
-                            {item.title}
-                          </span>
-                          <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">
-                            {item.date}
+                    {recentStudyBreaks.slice(0, 8).map((item) => {
+                      const isManual = item.notes?.includes('[Manual');
+                      return (
+                        <div key={item.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              {item.title}
+                            </span>
+                            {isManual && (
+                              <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                                Manual
+                              </span>
+                            )}
+                            <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">
+                              {item.date}
+                            </span>
+                          </div>
+                          <span className="font-mono text-cyan-600 dark:text-cyan-400 shrink-0">
+                            {item.durationMinutes}m
                           </span>
                         </div>
-                        <span className="font-mono text-cyan-600 dark:text-cyan-400">
-                          {item.durationMinutes}m
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Bilingual Neck, Shoulder, Back & Eye Care Guides */}
+          {/* Bilingual Neck, Shoulder, Back & Eye Care Guides with Quick-Start */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {POSTURE_GUIDES.map((g) => (
               <div
                 key={g.id}
                 className="rounded-2xl bg-white dark:bg-[#101726] border border-slate-200 dark:border-slate-800/80 p-5 space-y-3"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {g.title}
                     </h3>
                     <p className="text-xs text-cyan-600 dark:text-cyan-400 mt-0.5">{g.hindi}</p>
                   </div>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickStartPostureGuide(g)}
+                    aria-label={`Quick start ${g.title}`}
+                    className="min-h-[42px] px-3 rounded-xl bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-95"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
                     {g.minutes}
-                  </span>
+                  </button>
                 </div>
                 <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4 leading-relaxed">
                   {g.steps.map((st, idx) => (

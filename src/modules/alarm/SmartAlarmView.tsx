@@ -72,22 +72,34 @@ import {
 } from '../../core/alarmUtils';
 import { SleepNapPanel } from './SleepNapPanel';
 import {
+  AndroidAlarmReliabilityStatus,
   checkNativeNotificationPermission,
+  getAndroidAlarmReliabilityStatus,
   isNativeCapacitor,
+  openExactAlarmSettings,
   openFullScreenIntentSettings,
+  openOverlayPermissionSettings,
   requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
+  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
 import {
   CustomRingtoneMeta,
   deleteCustomRingtoneBlob,
+  getCustomRingtoneBlob,
   getTodayDateStr,
   listCustomRingtonesMeta,
   renameCustomRingtoneBlob,
   saveCustomRingtoneBlob,
 } from '../../core/storage';
-import { saveOrShareBlob } from '../../core/nativeAndroid';
+import {
+  persistCustomRingtoneToNative,
+  removeCustomRingtoneFromNative,
+  saveOrShareBlob,
+  validateNativeCustomRingtone,
+} from '../../core/nativeAndroid';
 import { FOCUS_PRO_ACCESS } from '../../core/focusProBackground';
+import { sleepAudioEngine } from '../../core/sleepAudioEngine';
 
 interface SnoozedAlarmItem {
   alarmId: string;
@@ -99,6 +111,7 @@ interface SnoozedAlarmItem {
 interface SmartAlarmViewProps {
   db: AppDatabaseState;
   ringingAlarm: AlarmConfiguration | null;
+  isPreviewRing?: boolean;
   snoozedAlarms?: SnoozedAlarmItem[];
   snoozeUsedByAlarmId?: Record<string, number>;
   activeNapEndsAtMs?: number | null;
@@ -231,6 +244,7 @@ function decodeQrFromImageElement(img: HTMLImageElement): string {
 export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   db,
   ringingAlarm,
+  isPreviewRing = false,
   snoozedAlarms = [],
   snoozeUsedByAlarmId = {},
   activeNapEndsAtMs = null,
@@ -278,11 +292,28 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     if (typeof Notification === 'undefined') return 'unsupported';
     return Notification.permission;
   });
+  const [reliabilityStatus, setReliabilityStatus] =
+    useState<AndroidAlarmReliabilityStatus | null>(null);
+  const [testAlarmNotice, setTestAlarmNotice] = useState('');
+  const refreshReliability = async () => {
+    if (!isNativeCapacitor()) return;
+    const [perm, rel] = await Promise.all([
+      checkNativeNotificationPermission(),
+      getAndroidAlarmReliabilityStatus(),
+    ]);
+    setNotifPermission(perm);
+    if (rel) setReliabilityStatus(rel);
+  };
   useEffect(() => {
     if (!isNativeCapacitor()) return;
-    void checkNativeNotificationPermission().then((res) => {
-      setNotifPermission(res);
-    });
+    void refreshReliability();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshReliability();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
   const [cameraPermissionState, setCameraPermissionState] = useState<string>('prompt');
 
@@ -298,6 +329,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const setupVideoRef = useRef<HTMLVideoElement | null>(null);
   const setupStreamRef = useRef<MediaStream | null>(null);
   const setupScanActiveRef = useRef(false);
+  const setupRafIdRef = useRef<number | null>(null);
+  const setupCamGenRef = useRef(0);
+  const ringCamGenRef = useRef(0);
+  const previewReqIdRef = useRef(0);
+  const previewTimerRef = useRef<number | null>(null);
+  const memoryHideTimerRef = useRef<number | null>(null);
+  const shakeCompletedRef = useRef(false);
+  const actionHandledForRingRef = useRef(false);
 
   // Live clock for Full-Screen Ringing UI and Next Alarm countdown
   const [now, setNow] = useState(() => new Date());
@@ -334,6 +373,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const [flowStep, setFlowStep] = useState<'ringing' | 'math' | 'memory' | 'typing' | 'shake' | 'qr'>('ringing');
   const [triggeredAtIso, setTriggeredAtIso] = useState('');
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [ringtoneFallbackWarning, setRingtoneFallbackWarning] = useState('');
   const [mathQuestions, setMathQuestions] = useState<MathQuestion[]>([]);
   const [mathIdx, setMathIdx] = useState(0);
   const [mathInput, setMathInput] = useState('');
@@ -360,6 +400,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ringStreamRef = useRef<MediaStream | null>(null);
   const ringScanActiveRef = useRef(false);
+  const ringRafIdRef = useRef<number | null>(null);
   const lastWrongScanToastRef = useRef(0);
 
   const supportsCameraQr =
@@ -384,9 +425,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       .catch(() => setEditorQrPreviewUrl(''));
   }, [editingAlarm?.registeredQrPayload]);
 
-  // Stop playback & cameras on unmount
+  // Stop playback, timers & cameras on unmount
   useEffect(() => {
     return () => {
+      if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
+      if (memoryHideTimerRef.current !== null) clearTimeout(memoryHideTimerRef.current);
       alarmAudioEngine.stopAll();
       stopRingCamera();
       stopSetupCamera();
@@ -394,7 +437,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   }, []);
 
   const stopSetupCamera = () => {
+    setupCamGenRef.current += 1;
     setupScanActiveRef.current = false;
+    if (setupRafIdRef.current !== null) {
+      cancelAnimationFrame(setupRafIdRef.current);
+      setupRafIdRef.current = null;
+    }
     setSetupCameraActive(false);
     if (setupStreamRef.current) {
       setupStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -406,7 +454,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   };
 
   const stopRingCamera = () => {
+    ringCamGenRef.current += 1;
     ringScanActiveRef.current = false;
+    if (ringRafIdRef.current !== null) {
+      cancelAnimationFrame(ringRafIdRef.current);
+      ringRafIdRef.current = null;
+    }
     setCameraActive(false);
     if (ringStreamRef.current) {
       ringStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -419,11 +472,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
 
   // Active Ringing Audio + Vibration + Screen Wake Lock + Auto-Miss (3 min)
   useEffect(() => {
+    let cancelled = false;
     let wakeLockSentinel: { release?: () => Promise<void> } | null = null;
     let missTimeout: number | null = null;
     let autoCamTimeout: number | null = null;
 
     if (ringingAlarm) {
+      stopSetupCamera();
+      sleepAudioEngine.stop();
       const isQrOnlyDismiss =
         resolveAlarmDismissMethod(ringingAlarm) === 'qr' &&
         !ringingAlarm.enableMathChallenge &&
@@ -437,7 +493,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       setTypingError('');
       setShakeCount(0);
 
-      setTriggeredAtIso(new Date().toISOString());
+      const startedAtIso = new Date().toISOString();
+      actionHandledForRingRef.current = false;
+      shakeCompletedRef.current = false;
+      if (memoryHideTimerRef.current !== null) {
+        clearTimeout(memoryHideTimerRef.current);
+        memoryHideTimerRef.current = null;
+      }
+      setTriggeredAtIso(startedAtIso);
       setFlowStep(isQrOnlyDismiss ? 'qr' : 'ringing');
       setMathQuestions(generateMathQuestions(ringingAlarm.difficulty));
       setMathIdx(0);
@@ -468,9 +531,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           alertMode: ringingAlarm.alertMode ?? 'sound_vibration',
           customRingtoneId: ringingAlarm.customRingtoneId,
           loop: ringingAlarm.ringUntilAction !== false,
+          onCustomFallback: (reason) => setRingtoneFallbackWarning(reason),
         })
         .then((res) => {
+          if (cancelled) return;
           setAutoplayBlocked(res.blockedByAutoplay);
+          setRingtoneFallbackWarning(
+            res.customFallbackUsed ? res.customFallbackReason || 'Custom ringtone unavailable — using fallback alarm tone.' : ''
+          );
         });
 
       const navAny = navigator as Navigator & {
@@ -480,33 +548,49 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         navAny.wakeLock
           .request('screen')
           .then((sentinel) => {
+            if (cancelled) {
+              sentinel.release?.().catch(() => {});
+              return;
+            }
             wakeLockSentinel = sentinel;
           })
           .catch(() => {});
       }
 
       missTimeout = window.setTimeout(() => {
+        if (actionHandledForRingRef.current) return;
+        actionHandledForRingRef.current = true;
         alarmAudioEngine.stopAll();
         stopRingCamera();
-        onDismissAlarm({
-          alarmId: ringingAlarm.id,
-          alarmLabel: ringingAlarm.label,
-          triggeredAt: new Date(Date.now() - 180_000).toISOString(),
-          dismissedAt: new Date().toISOString(),
-          triggeredDate: getTodayDateStr(),
-          mathScore: 'Missed',
-          memoryLevelReached: 0,
-          qrVerified: false,
-          outcome: 'missed',
-        });
+        onDismissAlarm(
+          {
+            alarmId: ringingAlarm.id,
+            alarmLabel: ringingAlarm.label,
+            triggeredAt: startedAtIso,
+            dismissedAt: new Date().toISOString(),
+            triggeredDate: getTodayDateStr(),
+            mathScore: 'Missed',
+            memoryLevelReached: 0,
+            qrVerified: false,
+            outcome: 'missed',
+          },
+          ringingAlarm
+        );
       }, 180_000);
     } else {
+      actionHandledForRingRef.current = false;
+      if (memoryHideTimerRef.current !== null) {
+        clearTimeout(memoryHideTimerRef.current);
+        memoryHideTimerRef.current = null;
+      }
       alarmAudioEngine.stopAll();
       setAutoplayBlocked(false);
+      setRingtoneFallbackWarning('');
       stopRingCamera();
     }
 
     return () => {
+      cancelled = true;
       if (autoCamTimeout !== null) clearTimeout(autoCamTimeout);
       if (missTimeout !== null) clearTimeout(missTimeout);
       if (wakeLockSentinel?.release) {
@@ -535,6 +619,13 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       Boolean(targetCustomId) &&
       previewingCustomId === targetCustomId;
 
+    if (previewTimerRef.current !== null) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+
+    const myPreviewReqId = ++previewReqIdRef.current;
+
     if (
       (soundId !== 'custom_audio' && previewingSoundId === soundId) ||
       isSameCustom
@@ -547,20 +638,33 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
 
     setPreviewingSoundId(soundId);
     setPreviewingCustomId(soundId === 'custom_audio' ? targetCustomId || null : null);
-    await alarmAudioEngine.preview({
+    const res = await alarmAudioEngine.preview({
       soundId,
       volumePercent: opts?.volumePercent ?? editingAlarm?.volumePercent ?? 90,
       highVolumeBoost: opts?.highVolumeBoost ?? editingAlarm?.highVolumeBoost ?? true,
       vibration: opts?.vibration ?? editingAlarm?.vibration ?? true,
       vibrationMode: opts?.vibrationMode ?? editingAlarm?.vibrationMode ?? 'strong',
-      alertMode: 'sound_vibration',
+      alertMode: opts?.alertMode ?? 'sound_vibration',
       customRingtoneId: targetCustomId,
+      onCustomFallback: (reason) => {
+        if (previewReqIdRef.current === myPreviewReqId) {
+          setCustomUploadStatus(reason);
+        }
+      },
     });
-    window.setTimeout(() => {
+    if (previewReqIdRef.current !== myPreviewReqId) return;
+    if (res.customFallbackUsed && res.customFallbackReason) {
+      setCustomUploadStatus(res.customFallbackReason);
+    } else if (res.blockedByAutoplay) {
+      setCustomUploadStatus('Audio playback was blocked by browser policy. Tap Play again.');
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      if (previewReqIdRef.current !== myPreviewReqId) return;
       setPreviewingSoundId((curr) => (curr === soundId ? null : curr));
       if (soundId === 'custom_audio' && targetCustomId) {
         setPreviewingCustomId((curr) => (curr === targetCustomId ? null : curr));
       }
+      previewTimerRef.current = null;
     }, 2200);
   };
 
@@ -594,6 +698,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         sizeBytes: file.size,
         addedAt: new Date().toISOString(),
       });
+      const nativePath = await persistCustomRingtoneToNative(
+        ringtoneId,
+        file.type || 'audio/mpeg',
+        data,
+        file.name
+      );
       await refreshCustomLibrary();
       setEditingAlarm({
         ...editingAlarm,
@@ -601,8 +711,15 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         alertMode: 'sound_vibration',
         customRingtoneId: ringtoneId,
         customRingtoneName: cleanName,
+        customRingtoneNativePath: nativePath || undefined,
       });
-      setCustomUploadStatus(`Added to Custom Library: ${cleanName}`);
+      setCustomUploadStatus(
+        nativePath
+          ? `Added & synced for lock-screen alarm: ${cleanName}`
+          : isNativeCapacitor()
+          ? `Saved "${cleanName}" locally, but lock-screen file sync failed — phone may fall back if screen is off.`
+          : `Added to Custom Library: ${cleanName}`
+      );
     } catch {
       setCustomUploadStatus('Could not store audio file locally.');
     }
@@ -639,6 +756,15 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         setPreviewingCustomId(null);
         setPreviewingSoundId(null);
       }
+      const linkedPaths = db.alarms
+        .filter((a) => a.customRingtoneId === ringtoneId && a.customRingtoneNativePath)
+        .map((a) => a.customRingtoneNativePath as string);
+      if (editingAlarm?.customRingtoneId === ringtoneId && editingAlarm.customRingtoneNativePath) {
+        linkedPaths.push(editingAlarm.customRingtoneNativePath);
+      }
+      for (const p of new Set(linkedPaths)) {
+        await removeCustomRingtoneFromNative(p);
+      }
       await deleteCustomRingtoneBlob(ringtoneId);
       await refreshCustomLibrary();
       if (editingAlarm && editingAlarm.customRingtoneId === ringtoneId) {
@@ -650,6 +776,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               : editingAlarm.soundId,
           customRingtoneId: undefined,
           customRingtoneName: undefined,
+          customRingtoneNativePath: undefined,
         });
       }
       db.alarms
@@ -661,6 +788,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               a.soundId === 'custom_audio' ? 'vip_golden_horizon' : a.soundId,
             customRingtoneId: undefined,
             customRingtoneName: undefined,
+            customRingtoneNativePath: undefined,
           })
         );
       setCustomUploadStatus('Removed custom sound from local library.');
@@ -681,14 +809,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         ...a,
         soundId: editingAlarm.soundId,
         alertMode: editingAlarm.alertMode ?? 'sound_vibration',
+        vibration: editingAlarm.alertMode === 'vibration_only' ? true : a.vibration,
         customRingtoneId:
           editingAlarm.soundId === 'custom_audio'
             ? editingAlarm.customRingtoneId
-            : a.customRingtoneId,
+            : undefined,
         customRingtoneName:
           editingAlarm.soundId === 'custom_audio'
             ? editingAlarm.customRingtoneName
-            : a.customRingtoneName,
+            : undefined,
+        customRingtoneNativePath:
+          editingAlarm.soundId === 'custom_audio'
+            ? editingAlarm.customRingtoneNativePath
+            : undefined,
       });
     });
     setApplyAllToneStatus(
@@ -787,6 +920,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       return;
     }
     stopSetupCamera();
+    const camGen = setupCamGenRef.current;
     setQrSetupMode(purpose);
     setQrSetupStatus({
       tone: 'neutral',
@@ -800,12 +934,17 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       });
+      if (setupCamGenRef.current !== camGen) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       setCameraPermissionState('granted');
       setupStreamRef.current = stream;
       setupScanActiveRef.current = true;
       setSetupCameraActive(true);
 
       setTimeout(() => {
+        if (setupCamGenRef.current !== camGen) return;
         if (setupVideoRef.current) {
           setupVideoRef.current.srcObject = stream;
           setupVideoRef.current.play().catch(() => {});
@@ -870,10 +1009,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             }
           }
         }
-        requestAnimationFrame(scanFrame);
+        setupRafIdRef.current = requestAnimationFrame(scanFrame);
       };
-      requestAnimationFrame(scanFrame);
+      setupRafIdRef.current = requestAnimationFrame(scanFrame);
     } catch {
+      if (setupCamGenRef.current !== camGen) return;
       setCameraPermissionState('denied');
       stopSetupCamera();
       setQrSetupStatus({
@@ -964,13 +1104,27 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   // ============================================================================
   // RINGING FLOW + QR DISMISS VERIFICATION (KEEP SOUND & VIBRATION ACTIVE!)
   // ============================================================================
+  const handleSnoozeClick = (alarm: AlarmConfiguration, minutes: SnoozeMinutesOption) => {
+    if (actionHandledForRingRef.current) return;
+    actionHandledForRingRef.current = true;
+    alarmAudioEngine.stopAll();
+    stopRingCamera();
+    if (isPreviewRing) {
+      setDismissSuccessBanner(`Preview snoozed (${minutes}m — not scheduled).`);
+    }
+    onSnoozeAlarm(alarm, minutes);
+  };
+
   const finishAlarmFlow = (outcome: AlarmHistory['outcome']) => {
-    if (!ringingAlarm) return;
+    if (!ringingAlarm || actionHandledForRingRef.current) return;
+    actionHandledForRingRef.current = true;
     const active = ringingAlarm;
     const isQrAlarm = resolveAlarmDismissMethod(active) === 'qr';
     alarmAudioEngine.stopAll();
     stopRingCamera();
-    if (outcome === 'completed') {
+    if (isPreviewRing) {
+      setDismissSuccessBanner(`Preview finished for "${active.label}".`);
+    } else if (outcome === 'completed') {
       const checkMin = active.wakeUpCheckMinutes ?? 0;
       setDismissSuccessBanner(
         checkMin > 0
@@ -1049,6 +1203,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     if (!ringingAlarm || flowStep !== 'shake') return;
     const target = ringingAlarm.shakeTargetCount ?? 20;
     const onMotion = (e: DeviceMotionEvent) => {
+      if (shakeCompletedRef.current) return;
       const acc = e.accelerationIncludingGravity || e.acceleration;
       if (!acc) return;
       const mag = Math.sqrt(
@@ -1059,7 +1214,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         if (nowTs - lastShakeAtRef.current > 240) {
           lastShakeAtRef.current = nowTs;
           setShakeCount((prev) => {
-            const next = prev + 1;
+            const next = Math.min(prev + 1, target);
             if (typeof navigator !== 'undefined' && navigator.vibrate) {
               try {
                 navigator.vibrate(40);
@@ -1067,29 +1222,31 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 // ignore
               }
             }
-            if (next >= target) {
-              window.setTimeout(() => advanceAfterStep('shake'), 120);
-            }
-            return Math.min(next, target);
+            return next;
           });
         }
       }
     };
     window.addEventListener('devicemotion', onMotion);
     return () => window.removeEventListener('devicemotion', onMotion);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ringingAlarm, flowStep]);
 
-  const handleManualShakeTap = () => {
-    if (!ringingAlarm) return;
+  // Advance Shake mission exactly once when target count is reached
+  useEffect(() => {
+    if (!ringingAlarm || flowStep !== 'shake' || shakeCompletedRef.current) return;
     const target = ringingAlarm.shakeTargetCount ?? 20;
-    setShakeCount((prev) => {
-      const next = prev + 1;
-      if (next >= target) {
-        window.setTimeout(() => advanceAfterStep('shake'), 100);
-      }
-      return Math.min(next, target);
-    });
+    if (shakeCount >= target) {
+      shakeCompletedRef.current = true;
+      const t = window.setTimeout(() => advanceAfterStep('shake'), 120);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shakeCount, flowStep, ringingAlarm]);
+
+  const handleManualShakeTap = () => {
+    if (!ringingAlarm || shakeCompletedRef.current) return;
+    const target = ringingAlarm.shakeTargetCount ?? 20;
+    setShakeCount((prev) => Math.min(prev + 1, target));
   };
 
   const handleSubmitTyping = (e: React.FormEvent) => {
@@ -1105,13 +1262,20 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   };
 
   const startMemoryRound = (round: number, difficulty: ChallengeDifficulty) => {
+    if (memoryHideTimerRef.current !== null) {
+      clearTimeout(memoryHideTimerRef.current);
+      memoryHideTimerRef.current = null;
+    }
     const baseLen = difficulty === 'Easy' ? 4 : difficulty === 'Medium' ? 5 : 6;
     const seq = generateMemorySequence(baseLen + (round - 1));
     setMemorySeq(seq);
     setMemoryVisible(true);
     setMemoryInput('');
     setMemoryError('');
-    setTimeout(() => setMemoryVisible(false), 2800);
+    memoryHideTimerRef.current = window.setTimeout(() => {
+      setMemoryVisible(false);
+      memoryHideTimerRef.current = null;
+    }, 2800);
   };
 
   const handleSubmitMath = (e: React.FormEvent) => {
@@ -1161,6 +1325,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     }
 
     stopRingCamera();
+    const camGen = ringCamGenRef.current;
     setCameraPermissionDenied(false);
     setQrStatusTone('neutral');
     setQrStatusMsg('Requesting camera access... Alarm keeps ringing until valid QR match.');
@@ -1169,6 +1334,10 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       });
+      if (ringCamGenRef.current !== camGen) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       setCameraPermissionState('granted');
       ringStreamRef.current = stream;
       ringScanActiveRef.current = true;
@@ -1177,6 +1346,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       setQrStatusMsg('Point camera at the QR code linked to this alarm...');
 
       setTimeout(() => {
+        if (ringCamGenRef.current !== camGen) return;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
@@ -1209,10 +1379,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             }
           }
         }
-        requestAnimationFrame(scanLoop);
+        ringRafIdRef.current = requestAnimationFrame(scanLoop);
       };
-      requestAnimationFrame(scanLoop);
+      ringRafIdRef.current = requestAnimationFrame(scanLoop);
     } catch {
+      if (ringCamGenRef.current !== camGen) return;
       setCameraPermissionState('denied');
       setCameraPermissionDenied(true);
       stopRingCamera();
@@ -1325,8 +1496,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     });
   };
 
-  const handleSaveEditorAlarm = () => {
+  const handleSaveEditorAlarm = async () => {
     if (!editingAlarm) return;
+    if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test((editingAlarm.time || '').trim())) {
+      setEditorError('Please enter a valid alarm time (HH:MM).');
+      return;
+    }
     const isQr = editingAlarm.dismissMethod === 'qr';
     if (isQr && (!editingAlarm.registeredQrPayload.trim() || !editingAlarm.qrSetupCompleted)) {
       setQrSetupOpen(true);
@@ -1336,8 +1511,46 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       return;
     }
 
+    let nextSoundId = editingAlarm.soundId;
+    let nextNativePath = editingAlarm.customRingtoneNativePath;
+    let warningNote = '';
+
+    if (editingAlarm.soundId === 'custom_audio' && editingAlarm.alertMode !== 'vibration_only') {
+      const check = await alarmAudioEngine.validateCustomRingtone(editingAlarm.customRingtoneId);
+      if (!check.ok) {
+        nextSoundId = 'urgent_beacon';
+        nextNativePath = undefined;
+        warningNote = `${check.reason || 'Custom ringtone missing.'} Switched safely to Digital Siren Beacon fallback.`;
+      } else if (editingAlarm.customRingtoneId) {
+        const nativeOk = nextNativePath
+          ? await validateNativeCustomRingtone(nextNativePath)
+          : false;
+        if (!nativeOk) {
+          try {
+            const stored = await getCustomRingtoneBlob(editingAlarm.customRingtoneId);
+            if (stored?.data) {
+              const synced = await persistCustomRingtoneToNative(
+                stored.id,
+                stored.mimeType,
+                stored.data,
+                stored.name
+              );
+              nextNativePath = synced || undefined;
+            }
+          } catch {
+            // Keep JS fallback warning if native file sync fails
+          }
+        }
+      }
+    }
+
     const normalized: AlarmConfiguration = {
       ...editingAlarm,
+      soundId: nextSoundId,
+      customRingtoneId: nextSoundId === 'custom_audio' ? editingAlarm.customRingtoneId : undefined,
+      customRingtoneName:
+        nextSoundId === 'custom_audio' ? editingAlarm.customRingtoneName : undefined,
+      customRingtoneNativePath: nextSoundId === 'custom_audio' ? nextNativePath : undefined,
       label: editingAlarm.label.trim() || 'Smart Alarm',
       enableQrChallenge: isQr,
       challengesEnabled:
@@ -1350,9 +1563,29 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         editingAlarm.alertMode === 'vibration_only' ? true : editingAlarm.vibration,
     };
 
+    if (previewTimerRef.current !== null) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     alarmAudioEngine.stopAll();
     stopSetupCamera();
     setPreviewingSoundId(null);
+    setPreviewingCustomId(null);
+    if (warningNote) {
+      setCustomUploadStatus(warningNote);
+      setLastDismissedFocusOffer(null);
+      setDismissSuccessBanner(warningNote);
+    } else if (
+      normalized.soundId === 'custom_audio' &&
+      normalized.alertMode !== 'vibration_only' &&
+      isNativeCapacitor() &&
+      !normalized.customRingtoneNativePath
+    ) {
+      setLastDismissedFocusOffer(null);
+      setDismissSuccessBanner(
+        `Alarm saved, but custom tone "${normalized.customRingtoneName || 'audio'}" could not sync for lock-screen playback.`
+      );
+    }
     onSaveAlarm(normalized);
     setEditingAlarm(null);
   };
@@ -1552,7 +1785,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 <span className="alarm-sonar-ring absolute inset-0 rounded-full bg-[#00D68F]" />
                 <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-[#00D68F]" />
               </span>
-              LEARVEXA Smart Alarm · Ringing
+              {isPreviewRing ? 'LEARVEXA Smart Alarm · Preview' : 'LEARVEXA Smart Alarm · Ringing'}
             </p>
             <h2 className="text-lg sm:text-xl font-semibold text-[#F5F7F7] truncate">
               {ringingAlarm.label}
@@ -1626,6 +1859,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 </div>
               )}
 
+              {ringtoneFallbackWarning && alertMode !== 'vibration_only' && (
+                <div className="w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2 text-xs text-amber-300 text-left">
+                  {ringtoneFallbackWarning}
+                </div>
+              )}
+
               {autoplayBlocked && alertMode !== 'vibration_only' && (
                 <button
                   type="button"
@@ -1641,8 +1880,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         alertMode,
                         customRingtoneId: ringingAlarm.customRingtoneId,
                         loop: ringingAlarm.ringUntilAction !== false,
+                        onCustomFallback: (reason) => setRingtoneFallbackWarning(reason),
                       })
-                      .then((res) => setAutoplayBlocked(res.blockedByAutoplay));
+                      .then((res) => {
+                        setAutoplayBlocked(res.blockedByAutoplay);
+                        if (res.customFallbackUsed && res.customFallbackReason) {
+                          setRingtoneFallbackWarning(res.customFallbackReason);
+                        }
+                      });
                   }}
                   className="w-full min-h-[44px] rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-400 inline-flex items-center justify-center gap-2"
                 >
@@ -1683,7 +1928,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                           <button
                             key={mins}
                             type="button"
-                            onClick={() => onSnoozeAlarm(ringingAlarm, mins)}
+                            onClick={() => handleSnoozeClick(ringingAlarm, mins)}
                             className={`min-h-[48px] rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
                               mins === snoozeDuration
                                 ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
@@ -1895,6 +2140,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 Scan the QR code registered for <strong className="text-[#F5F7F7]">{ringingAlarm.label}</strong>. The alarm will keep ringing until the matching QR code is verified.
               </p>
 
+              {ringtoneFallbackWarning && alertMode !== 'vibration_only' && (
+                <div className="w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2 text-xs text-amber-300 text-left">
+                  {ringtoneFallbackWarning}
+                </div>
+              )}
+
               {autoplayBlocked && alertMode !== 'vibration_only' && (
                 <button
                   type="button"
@@ -1910,8 +2161,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         alertMode,
                         customRingtoneId: ringingAlarm.customRingtoneId,
                         loop: ringingAlarm.ringUntilAction !== false,
+                        onCustomFallback: (reason) => setRingtoneFallbackWarning(reason),
                       })
-                      .then((res) => setAutoplayBlocked(res.blockedByAutoplay));
+                      .then((res) => {
+                        setAutoplayBlocked(res.blockedByAutoplay);
+                        if (res.customFallbackUsed && res.customFallbackReason) {
+                          setRingtoneFallbackWarning(res.customFallbackReason);
+                        }
+                      });
                   }}
                   className="w-full min-h-[42px] rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-400 inline-flex items-center justify-center gap-2"
                 >
@@ -1981,20 +2238,39 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 </div>
               )}
 
-              {snoozeAllowed && (
-                <div className="pt-2 border-t border-white/[0.06] grid grid-cols-3 gap-2">
-                  {SNOOZE_OPTIONS.map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => onSnoozeAlarm(ringingAlarm, mins)}
-                      className="min-h-[40px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-semibold text-[#438BFF]"
-                    >
-                      Snooze {mins}m
-                    </button>
-                  ))}
-                </div>
-              )}
+              {snoozeAllowed && (() => {
+                const maxCap = ringingAlarm.maxSnoozeCount ?? 0;
+                const used = snoozeUsedByAlarmId[ringingAlarm.id] ?? 0;
+                const exhausted = maxCap > 0 && used >= maxCap;
+                if (exhausted) {
+                  return (
+                    <p className="pt-2 border-t border-white/[0.06] text-xs font-semibold text-amber-400 text-center">
+                      Snooze limit reached ({used}/{maxCap})
+                    </p>
+                  );
+                }
+                return (
+                  <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {SNOOZE_OPTIONS.map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => handleSnoozeClick(ringingAlarm, mins)}
+                          className="min-h-[40px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-semibold text-[#438BFF]"
+                        >
+                          Snooze {mins}m
+                        </button>
+                      ))}
+                    </div>
+                    {maxCap > 0 && (
+                      <p className="text-[11px] text-[#929B9B] text-center">
+                        Snoozes left: {maxCap - used}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -2034,7 +2310,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             <button
               type="button"
               onClick={() => setAlarmViewTab('alarms')}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
                 alarmViewTab === 'alarms'
                   ? 'bg-[#00D68F] text-[#050607]'
                   : 'text-[#929B9B] hover:text-[#F5F7F7]'
@@ -2045,7 +2321,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             <button
               type="button"
               onClick={() => setAlarmViewTab('sleep')}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
                 alarmViewTab === 'sleep'
                   ? 'bg-[#00D68F] text-[#050607]'
                   : 'text-[#929B9B] hover:text-[#F5F7F7]'
@@ -2085,7 +2361,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   setDismissSuccessBanner('');
                   onStartFocusAfterAlarm(offer.minutes, offer.label);
                 }}
-                className="min-h-[32px] px-3 rounded-lg bg-[#00D68F] text-[#050607] font-semibold inline-flex items-center gap-1"
+                className="min-h-[40px] sm:min-h-[32px] px-3 rounded-lg bg-[#00D68F] text-[#050607] font-semibold inline-flex items-center gap-1"
               >
                 <Target className="w-3.5 h-3.5" />
                 Start {lastDismissedFocusOffer.minutes}m Focus
@@ -2148,6 +2424,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               qrSetupCompleted: false,
             };
             onSaveAlarm(newAlarm);
+            setLastDismissedFocusOffer(null);
             setDismissSuccessBanner(`Alarm set for ${timeHHMM} (${label})`);
             setAlarmViewTab('alarms');
           }}
@@ -2167,10 +2444,101 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           <button
             type="button"
             onClick={handleRequestNotifications}
-            className="min-h-[34px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] font-semibold shrink-0"
+            className="min-h-[40px] sm:min-h-[34px] px-3.5 rounded-lg bg-[#00D68F] text-[#050607] font-semibold shrink-0"
           >
             Allow
           </button>
+        </div>
+      )}
+
+      {/* Native Android Lock-Screen Reliability Controls (only visible in Android app) */}
+      {isNativeCapacitor() && reliabilityStatus && (
+        <div className="rounded-xl bg-[#121719] border border-white/[0.08] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#F5F7F7]">
+              <ShieldCheck className="w-4 h-4 text-[#00D68F] shrink-0" />
+              Lock-Screen Alarm Reliability
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                setTestAlarmNotice('Scheduling 5s lock-screen test...');
+                const ok = await scheduleTestAlarmNotification(5);
+                setTestAlarmNotice(
+                  ok
+                    ? 'Test alarm set for 5s — lock your screen now to verify ringing.'
+                    : 'Could not schedule test alarm. Check notifications & exact alarm permissions.'
+                );
+                window.setTimeout(() => setTestAlarmNotice(''), 6000);
+              }}
+              className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] shrink-0"
+            >
+              Test Lock-Screen (5s)
+            </button>
+          </div>
+          {testAlarmNotice && (
+            <p className="text-xs text-[#00D68F]">{testAlarmNotice}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {!reliabilityStatus.canScheduleExactAlarms && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await openExactAlarmSettings();
+                  void refreshReliability();
+                }}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
+              >
+                Allow Exact Alarms
+              </button>
+            )}
+            {!reliabilityStatus.fullScreenIntentAllowed && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await openFullScreenIntentSettings();
+                  void refreshReliability();
+                }}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
+              >
+                Enable Full-Screen Alarm
+              </button>
+            )}
+            {!reliabilityStatus.ignoringBatteryOptimizations && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await requestIgnoreBatteryOptimizations();
+                  void refreshReliability();
+                }}
+                className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-1.5"
+              >
+                <BatteryCharging className="w-3.5 h-3.5 text-[#00D68F]" />
+                Disable Battery Kill
+              </button>
+            )}
+            {!reliabilityStatus.canDrawOverlays && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await openOverlayPermissionSettings();
+                  void refreshReliability();
+                }}
+                className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+              >
+                Allow Lock-Screen Overlay
+              </button>
+            )}
+            {reliabilityStatus.notificationsEnabled &&
+              reliabilityStatus.fullScreenIntentAllowed &&
+              reliabilityStatus.canScheduleExactAlarms &&
+              reliabilityStatus.ignoringBatteryOptimizations && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#00D68F]">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Ready for background &amp; lock-screen ringing
+                </span>
+              )}
+          </div>
         </div>
       )}
 
@@ -2231,7 +2599,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onCancelSnooze(s.alarmId)}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400 shrink-0"
+                          className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400 shrink-0"
                         >
                           Cancel
                         </button>
@@ -2368,7 +2736,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setEditingAlarm({ ...editingAlarm, label: preset })}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
                       editingAlarm.label === preset
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
@@ -2389,7 +2757,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingAlarm({ ...editingAlarm, repeatDays: [] })}
-                  className={`min-h-[34px] px-2.5 rounded-lg text-xs border ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs border ${
                     editingAlarm.repeatDays.length === 0
                       ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -2402,7 +2770,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   onClick={() =>
                     setEditingAlarm({ ...editingAlarm, repeatDays: [...ALL_DAYS] })
                   }
-                  className={`min-h-[34px] px-2.5 rounded-lg text-xs border ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs border ${
                     editingAlarm.repeatDays.length === 7
                       ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -2418,7 +2786,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       repeatDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
                     })
                   }
-                  className="min-h-[34px] px-2.5 rounded-lg text-xs border bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]"
+                  className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs border bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]"
                 >
                   Weekdays
                 </button>
@@ -2497,7 +2865,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         challengesEnabled:
                           isQr ||
                           editingAlarm.enableMathChallenge ||
-                          editingAlarm.enableMemoryChallenge,
+                          editingAlarm.enableMemoryChallenge ||
+                          Boolean(editingAlarm.enableTypingChallenge) ||
+                          Boolean(editingAlarm.enableShakeChallenge),
                       });
                       if (isQr && !alreadyLinked) {
                         setQrSetupStatus({
@@ -2757,7 +3127,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                       `learvexa-printable-qr-${editingAlarm.id}.png`
                                     )
                                   }
-                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#00D68F] inline-flex items-center gap-1"
+                                  className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#00D68F] inline-flex items-center gap-1"
                                 >
                                   <Download className="w-3 h-3" />
                                   Download PNG
@@ -2765,7 +3135,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={handleUseGeneratedQrDirectly}
-                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] font-semibold"
+                                  className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/40 text-[#00D68F] font-semibold"
                                 >
                                   Link This QR
                                 </button>
@@ -3234,12 +3604,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                 autoFocus
                                 maxLength={60}
                                 aria-label="Rename custom sound"
-                                className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-[#00D68F]/50 text-xs text-[#F5F7F7] focus:outline-none"
+                                className="flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-[#00D68F]/50 text-xs text-[#F5F7F7] focus:outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => void handleRenameCustomSound(item.id)}
-                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#00D68F] text-[#050607] flex items-center justify-center shrink-0"
+                                className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#00D68F] text-[#050607] flex items-center justify-center shrink-0"
                                 aria-label="Save new name"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -3247,7 +3617,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setRenamingCustomId(null)}
-                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] flex items-center justify-center shrink-0"
+                                className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] flex items-center justify-center shrink-0"
                                 aria-label="Cancel rename"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -3257,15 +3627,39 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             <>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={async () => {
+                                  const isNative = isNativeCapacitor();
+                                  let syncedPath: string | undefined;
+                                  try {
+                                    const stored = await getCustomRingtoneBlob(item.id);
+                                    if (stored?.data) {
+                                      syncedPath =
+                                        (await persistCustomRingtoneToNative(
+                                          stored.id,
+                                          stored.mimeType,
+                                          stored.data,
+                                          stored.name
+                                        )) || undefined;
+                                    }
+                                  } catch {
+                                    // Non-fatal on web
+                                  }
+                                  if (isNative && !syncedPath) {
+                                    setCustomUploadStatus(
+                                      `Selected "${item.name}", but lock-screen file sync failed.`
+                                    );
+                                  } else {
+                                    setCustomUploadStatus('');
+                                  }
                                   setEditingAlarm({
                                     ...editingAlarm,
                                     soundId: 'custom_audio',
                                     alertMode: 'sound_vibration',
                                     customRingtoneId: item.id,
                                     customRingtoneName: item.name,
-                                  })
-                                }
+                                    customRingtoneNativePath: syncedPath,
+                                  });
+                                }}
                                 className="text-left min-w-0 flex-1"
                               >
                                 <div className="text-xs font-semibold text-[#F5F7F7] truncate">
@@ -3285,14 +3679,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteCustomSound(item.id)}
-                                      className="min-h-[34px] px-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-[11px] font-semibold text-red-400"
+                                      className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-[11px] font-semibold text-red-400"
                                     >
                                       Delete
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setConfirmDeleteCustomId(null)}
-                                      className="min-h-[34px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#929B9B]"
+                                      className="min-h-[40px] sm:min-h-[34px] px-2 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[11px] text-[#929B9B]"
                                     >
                                       Cancel
                                     </button>
@@ -3306,7 +3700,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                           customRingtoneId: item.id,
                                         })
                                       }
-                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F]"
+                                      className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F]"
                                       aria-label={`Preview ${item.name}`}
                                     >
                                       {isPreviewing ? (
@@ -3322,7 +3716,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                         setRenameCustomDraft(item.name);
                                         setConfirmDeleteCustomId(null);
                                       }}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
+                                      className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
                                       aria-label={`Rename ${item.name}`}
                                     >
                                       <Pencil className="w-3.5 h-3.5" />
@@ -3333,7 +3727,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                         setConfirmDeleteCustomId(item.id);
                                         setRenamingCustomId(null);
                                       }}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-red-400"
+                                      className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-red-400"
                                       aria-label={`Delete ${item.name}`}
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -3586,7 +3980,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         onClick={() =>
                           setEditingAlarm({ ...editingAlarm, snoozeMinutes: mins })
                         }
-                        className={`min-h-[34px] px-2.5 rounded-lg font-mono text-xs border disabled:opacity-40 ${
+                        className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg font-mono text-xs border disabled:opacity-40 ${
                           (editingAlarm.snoozeMinutes ?? 5) === mins
                             ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                             : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -3611,7 +4005,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                           onClick={() =>
                             setEditingAlarm({ ...editingAlarm, maxSnoozeCount: cap })
                           }
-                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border disabled:opacity-40 ${
+                          className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg font-mono text-xs border disabled:opacity-40 ${
                             (editingAlarm.maxSnoozeCount ?? 0) === cap
                               ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
                               : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -3641,7 +4035,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                           onClick={() =>
                             setEditingAlarm({ ...editingAlarm, wakeUpCheckMinutes: m })
                           }
-                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
+                          className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
                             (editingAlarm.wakeUpCheckMinutes ?? 0) === m
                               ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                               : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -3671,7 +4065,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                           onClick={() =>
                             setEditingAlarm({ ...editingAlarm, focusOnDismissMinutes: m })
                           }
-                          className={`min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
+                          className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg font-mono text-xs border ${
                             (editingAlarm.focusOnDismissMinutes ?? 0) === m
                               ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                               : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -3944,7 +4338,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSelectEditAlarm(a)}
-                          className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50 shrink-0"
+                          className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50 shrink-0"
                         >
                           Edit QR
                         </button>
@@ -3963,7 +4357,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                 <button
                   type="button"
                   onClick={handleRequestCameraPermissionCheck}
-                  className="min-h-[34px] px-3.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[#438BFF] font-semibold shrink-0"
+                  className="min-h-[40px] sm:min-h-[34px] px-3.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[#438BFF] font-semibold shrink-0"
                 >
                   Allow
                 </button>

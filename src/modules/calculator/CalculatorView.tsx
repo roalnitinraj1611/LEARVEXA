@@ -237,7 +237,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyResult}
-                className="min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-xs text-[#F5F7F7] hover:border-[#00D68F] inline-flex items-center gap-1.5"
+                className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-xs text-[#F5F7F7] hover:border-[#00D68F] inline-flex items-center gap-1.5"
               >
                 {copied ? (
                   <>
@@ -353,7 +353,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
             <button
               type="button"
               onClick={() => appendToken('-')}
-              className="min-h-[54px] rounded-xl bg-[#171D20] border border-white/[0.1] text-lg font-mono text-[#00D68F] hover:border-[#00D68F]/50"
+              className="min-h-[54px] rounded-xl bg-[#171D20] border border-white/[0.1] text-lg font-mono text-[#00D68F] hover:border-[#00D68F]/50 active:scale-95 transition-transform"
             >
               −
             </button>
@@ -363,7 +363,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
                 key={d}
                 type="button"
                 onClick={() => appendToken(d)}
-                className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20]"
+                className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20] active:scale-95 transition-transform"
               >
                 {d}
               </button>
@@ -371,7 +371,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
             <button
               type="button"
               onClick={() => appendToken('+')}
-              className="min-h-[54px] rounded-xl bg-[#171D20] border border-white/[0.1] text-lg font-mono text-[#00D68F] hover:border-[#00D68F]/50"
+              className="min-h-[54px] rounded-xl bg-[#171D20] border border-white/[0.1] text-lg font-mono text-[#00D68F] hover:border-[#00D68F]/50 active:scale-95 transition-transform"
             >
               +
             </button>
@@ -379,21 +379,21 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
             <button
               type="button"
               onClick={() => appendToken('0')}
-              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20]"
+              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20] active:scale-95 transition-transform"
             >
               0
             </button>
             <button
               type="button"
               onClick={() => appendToken('.')}
-              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20]"
+              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-lg font-mono font-semibold text-[#F5F7F7] hover:bg-[#171D20] active:scale-95 transition-transform"
             >
               .
             </button>
             <button
               type="button"
               onClick={handleDelete}
-              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] flex items-center justify-center"
+              className="min-h-[54px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] flex items-center justify-center active:scale-95 transition-transform"
               aria-label="Delete last input"
             >
               <Delete className="w-5 h-5" />
@@ -401,7 +401,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({
             <button
               type="button"
               onClick={handleEvaluate}
-              className="min-h-[54px] rounded-xl bg-[#00D68F] text-[#050607] text-xl font-bold hover:bg-[#00C07F]"
+              className="min-h-[54px] rounded-xl bg-[#00D68F] text-[#050607] text-xl font-bold hover:bg-[#00C07F] active:scale-95 transition-transform"
               aria-label="Equals"
             >
               =

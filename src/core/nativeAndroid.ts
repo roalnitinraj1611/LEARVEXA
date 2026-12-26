@@ -40,6 +40,14 @@ interface FilesystemPlugin {
     directory: 'DOCUMENTS' | 'CACHE' | 'DATA' | 'EXTERNAL_STORAGE';
     recursive?: boolean;
   }) => Promise<{ uri: string }>;
+  stat?: (options: {
+    path: string;
+    directory: 'DOCUMENTS' | 'CACHE' | 'DATA' | 'EXTERNAL_STORAGE';
+  }) => Promise<{ size?: number; uri?: string }>;
+  deleteFile?: (options: {
+    path: string;
+    directory: 'DOCUMENTS' | 'CACHE' | 'DATA' | 'EXTERNAL_STORAGE';
+  }) => Promise<void>;
 }
 
 interface SharePlugin {
@@ -106,12 +114,12 @@ export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   }
 }
 
-/** Fade out the native Android launch splash screen smoothly once React is ready */
+/** Immediately hide the native Android launch splash wrapper so only the branded LEARVEXA splash displays */
 export async function hideNativeSplashScreen(): Promise<void> {
   const splash = getPlugins()?.SplashScreen;
   if (!splash) return;
   try {
-    await splash.hide({ fadeOutDuration: 220 });
+    await splash.hide({ fadeOutDuration: 0 });
   } catch {
     // Ignore
   }
@@ -398,6 +406,74 @@ export async function saveOrShareBlob(
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
   return { saved: true, shared: false };
+}
+
+function mimeToAudioExt(mimeType: string, fallbackName = ''): string {
+  const lower = (mimeType || '').toLowerCase();
+  if (lower.includes('wav')) return 'wav';
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return 'm4a';
+  if (lower.includes('webm')) return 'webm';
+  const match = fallbackName.toLowerCase().match(/\.(mp3|wav|ogg|m4a|aac|webm)$/);
+  return match ? match[1] : 'mp3';
+}
+
+/**
+ * Copy a custom alarm audio buffer into Capacitor app-private DATA storage so the native
+ * Android LearvexaAlarmService can play the exact custom ringtone when the screen is ON or OFF.
+ * Returns the resolved file:// URI (or native path) on Android, or null on web.
+ */
+export async function persistCustomRingtoneToNative(
+  ringtoneId: string,
+  mimeType: string,
+  data: ArrayBuffer,
+  originalName?: string
+): Promise<string | null> {
+  const fs = getPlugins()?.Filesystem;
+  if (!fs || !ringtoneId || !data || data.byteLength === 0) return null;
+  try {
+    const ext = mimeToAudioExt(mimeType, originalName);
+    const relPath = `learvexa_ringtones/${ringtoneId}.${ext}`;
+    const base64Data = await blobToBase64(new Blob([data], { type: mimeType || 'audio/mpeg' }));
+    const res = await fs.writeFile({
+      path: relPath,
+      data: base64Data,
+      directory: 'DATA',
+      recursive: true,
+    });
+    return res?.uri || relPath;
+  } catch {
+    return null;
+  }
+}
+
+/** Validate that a persisted native custom ringtone file still exists and is non-empty */
+export async function validateNativeCustomRingtone(uriOrPath?: string): Promise<boolean> {
+  if (!uriOrPath) return false;
+  const fs = getPlugins()?.Filesystem;
+  if (!fs?.stat) return true;
+  try {
+    const relMatch = uriOrPath.match(/learvexa_ringtones\/[^/?#]+/);
+    if (!relMatch) return true;
+    const info = await fs.stat({ path: relMatch[0], directory: 'DATA' });
+    return Boolean(info && (info.size === undefined || info.size > 0));
+  } catch {
+    return false;
+  }
+}
+
+/** Delete a persisted native custom ringtone file when removed from the library */
+export async function removeCustomRingtoneFromNative(uriOrPath?: string): Promise<void> {
+  if (!uriOrPath) return;
+  const fs = getPlugins()?.Filesystem;
+  if (!fs?.deleteFile) return;
+  try {
+    const relMatch = uriOrPath.match(/learvexa_ringtones\/[^/?#]+/);
+    if (!relMatch) return;
+    await fs.deleteFile({ path: relMatch[0], directory: 'DATA' });
+  } catch {
+    // Ignore missing file errors
+  }
 }
 
 /** Check whether Android Fingerprint / Face Biometric unlock is available on this device */

@@ -221,7 +221,7 @@ export const ExamTrackerPanel: React.FC<ExamTrackerPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onViewDetails(exam)}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1"
+                      className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 inline-flex items-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5 text-[#00D68F]" />
                       Details
@@ -229,7 +229,7 @@ export const ExamTrackerPanel: React.FC<ExamTrackerPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditExam(exam)}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#438BFF]/50 inline-flex items-center gap-1"
+                      className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:border-[#438BFF]/50 inline-flex items-center gap-1"
                     >
                       <Edit3 className="w-3.5 h-3.5 text-[#438BFF]" />
                       Edit
@@ -238,7 +238,7 @@ export const ExamTrackerPanel: React.FC<ExamTrackerPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onMarkCompleted(exam)}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#00D68F] inline-flex items-center gap-1"
+                        className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#00D68F] inline-flex items-center gap-1"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Complete
@@ -254,14 +254,14 @@ export const ExamTrackerPanel: React.FC<ExamTrackerPanelProps> = ({
                           onDeleteExam(exam.id);
                           setConfirmDeleteId(null);
                         }}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-red-500 text-white text-xs font-semibold"
+                        className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-red-500 text-white text-xs font-semibold"
                       >
                         Confirm
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[34px] px-2 rounded-lg bg-[#0D1012] text-xs text-[#929B9B]"
+                        className="min-h-[40px] sm:min-h-[34px] px-2 rounded-lg bg-[#0D1012] text-xs text-[#929B9B]"
                       >
                         Cancel
                       </button>
@@ -271,7 +271,7 @@ export const ExamTrackerPanel: React.FC<ExamTrackerPanelProps> = ({
                       type="button"
                       onClick={() => setConfirmDeleteId(exam.id)}
                       aria-label={`Delete ${exam.examName}`}
-                      className="min-h-[34px] px-2.5 rounded-lg text-[#929B9B] hover:text-red-400"
+                      className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-[#929B9B] hover:text-red-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

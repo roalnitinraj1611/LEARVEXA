@@ -429,14 +429,14 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('vital-studio')}
-                className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-cyan-500/40 text-cyan-400 font-medium whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-cyan-500/40 text-cyan-400 font-medium whitespace-nowrap"
               >
                 Desk Yoga / Break
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('vital-health')}
-                className="min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] font-medium whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] font-medium whitespace-nowrap"
               >
                 Log Water
               </button>
@@ -776,7 +776,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                 key={scope}
                 type="button"
                 onClick={() => setReportScope(scope)}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-medium capitalize ${
+                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium capitalize ${
                   reportScope === scope
                     ? 'bg-[#00D68F] text-[#050607]'
                     : 'text-[#929B9B] hover:text-[#F5F7F7]'

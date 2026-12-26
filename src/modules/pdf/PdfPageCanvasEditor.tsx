@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, Type, ChevronLeft, ChevronRight } from 'lucide-react';
 import { PdfAnnotationTool, PdfPageAnnotation } from '../../core/types';
 
+export type PdfReadingTheme = 'original' | 'sepia' | 'night';
+
 interface PdfPageCanvasEditorProps {
   pdfCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   renderTick: number;
@@ -15,6 +17,14 @@ interface PdfPageCanvasEditorProps {
   canPrev?: boolean;
   canNext?: boolean;
   focusLockEmbedded?: boolean;
+  zoomScale?: number;
+  displayWidth?: number;
+  displayHeight?: number;
+  readingTheme?: PdfReadingTheme;
+  onZoomChange?: (nextZoom: number) => void;
+  onLiveZoomPreview?: (previewZoom: number | null) => void;
+  onDoubleTapZoom?: () => void;
+  onToggleControls?: () => void;
 }
 
 function getStrokeWidthInRef(
@@ -220,13 +230,32 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
   canPrev = false,
   canNext = false,
   focusLockEmbedded = false,
+  zoomScale = 1,
+  displayWidth,
+  displayHeight,
+  readingTheme = 'original',
+  onZoomChange,
+  onLiveZoomPreview,
+  onDoubleTapZoom,
+  onToggleControls,
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const [draftAnn, setDraftAnn] = useState<PdfPageAnnotation | null>(null);
   const isDrawingRef = useRef(false);
   const erasedInDragRef = useRef(false);
   const workingListRef = useRef<PdfPageAnnotation[]>(annotations);
   const touchSwipeRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    lastRatio: number;
+    active: boolean;
+  } | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const pendingPinchResetRef = useRef(false);
+  const lastTouchEndMsRef = useRef(0);
 
   // Text input popover state
   const [pendingTextPos, setPendingTextPos] = useState<{ x: number; y: number } | null>(
@@ -256,6 +285,26 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
     const listToDraw = draftAnn ? [...annotations, draftAnn] : annotations;
     drawAnnotationList(ctx, w, h, listToDraw);
   }, [pdfCanvasRef, renderTick, annotations, draftAnn]);
+
+  // Clear temporary GPU pinch transform once the crisp re-rendered canvas arrives
+  useEffect(() => {
+    if (!pendingPinchResetRef.current) return;
+    pendingPinchResetRef.current = false;
+    const el = stageRef.current;
+    if (el) {
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.transformOrigin = '';
+    }
+  }, [renderTick, zoomScale]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
 
   const getNormalizedCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const el = overlayRef.current;
@@ -438,42 +487,220 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (activeTool !== 'hand' || e.touches.length !== 1) {
+    if (activeTool !== 'hand') {
       touchSwipeRef.current = null;
       return;
     }
-    const t = e.touches[0];
-    touchSwipeRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+
+    if (e.touches.length === 2 && onZoomChange) {
+      // Cancel pending single tap / swipe when 2-finger pinch begins
+      touchSwipeRef.current = null;
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      const dist = Math.max(20, Math.hypot(dx, dy));
+      pinchRef.current = {
+        startDist: dist,
+        startZoom: zoomScale,
+        lastRatio: 1,
+        active: true,
+      };
+      if (stageRef.current) {
+        stageRef.current.style.transition = 'none';
+        stageRef.current.style.transformOrigin = 'center center';
+      }
+      return;
+    }
+
+    if (e.touches.length === 1 && !pinchRef.current?.active) {
+      const t = e.touches[0];
+      touchSwipeRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const pinch = pinchRef.current;
+    if (!pinch?.active || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const dx = e.touches[1].clientX - e.touches[0].clientX;
+    const dy = e.touches[1].clientY - e.touches[0].clientY;
+    const dist = Math.max(20, Math.hypot(dx, dy));
+    const rawZoom = Math.min(3.0, Math.max(0.6, pinch.startZoom * (dist / pinch.startDist)));
+    const visualRatio = rawZoom / Math.max(0.1, pinch.startZoom);
+    pinch.lastRatio = rawZoom;
+    if (stageRef.current) {
+      stageRef.current.style.transform = `translate3d(0,0,0) scale(${visualRatio.toFixed(3)})`;
+    }
+    onLiveZoomPreview?.(rawZoom);
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    lastTouchEndMsRef.current = Date.now();
+    const pinch = pinchRef.current;
+    if (pinch?.active) {
+      if (e.touches.length < 2) {
+        const committed = Math.min(3.0, Math.max(0.6, +pinch.lastRatio.toFixed(2)));
+        pinchRef.current = null;
+        onLiveZoomPreview?.(null);
+        if (Math.abs(committed - zoomScale) >= 0.04 && onZoomChange) {
+          pendingPinchResetRef.current = true;
+          onZoomChange(committed);
+          // Safety fallback reset if scale didn't change canvas tick
+          window.setTimeout(() => {
+            if (pendingPinchResetRef.current && stageRef.current) {
+              pendingPinchResetRef.current = false;
+              stageRef.current.style.transform = '';
+              stageRef.current.style.transition = '';
+            }
+          }, 260);
+        } else if (stageRef.current) {
+          stageRef.current.style.transform = '';
+          stageRef.current.style.transition = '';
+        }
+      }
+      touchSwipeRef.current = null;
+      return;
+    }
+
     const start = touchSwipeRef.current;
     touchSwipeRef.current = null;
     if (!start || activeTool !== 'hand' || e.changedTouches.length !== 1) return;
+
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
     const dt = Date.now() - start.time;
-    if (dt < 700 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+    const dist = Math.hypot(dx, dy);
+
+    // Horizontal swipe page-turn only when page is near fit-width (don't interfere with zoomed panning)
+    if (
+      zoomScale <= 1.08 &&
+      dt < 650 &&
+      Math.abs(dx) >= 48 &&
+      Math.abs(dx) > Math.abs(dy) * 1.35
+    ) {
       if (dx < 0 && canNext && onNextPage) {
         onNextPage();
       } else if (dx > 0 && canPrev && onPrevPage) {
         onPrevPage();
       }
+      return;
+    }
+
+    // Tap detection (double-tap zoom vs single-tap edge-page / toggle controls)
+    if (dt < 260 && dist < 14) {
+      const now = Date.now();
+      const prevTap = lastTapRef.current;
+      if (prevTap && now - prevTap.time < 280 && Math.hypot(t.clientX - prevTap.x, t.clientY - prevTap.y) < 32) {
+        lastTapRef.current = null;
+        if (singleTapTimerRef.current !== null) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        onDoubleTapZoom?.();
+        return;
+      }
+
+      lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+      const rect = stageRef.current?.getBoundingClientRect();
+      const relX = rect && rect.width > 0 ? (t.clientX - rect.left) / rect.width : 0.5;
+      singleTapTimerRef.current = window.setTimeout(() => {
+        singleTapTimerRef.current = null;
+        // Edge-tap paging only on phone/narrow view when not zoomed in
+        if (zoomScale <= 1.08 && relX < 0.16 && canPrev && onPrevPage) {
+          onPrevPage();
+        } else if (zoomScale <= 1.08 && relX > 0.84 && canNext && onNextPage) {
+          onNextPage();
+        } else {
+          onToggleControls?.();
+        }
+      }, 240);
     }
   };
 
+  const handleTouchCancel = () => {
+    touchSwipeRef.current = null;
+    if (pinchRef.current?.active) {
+      pinchRef.current = null;
+      onLiveZoomPreview?.(null);
+      if (stageRef.current) {
+        stageRef.current.style.transform = '';
+        stageRef.current.style.transition = '';
+      }
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!(e.ctrlKey || e.metaKey) || !onZoomChange) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.15 : -0.15;
+    onZoomChange(Math.min(3.0, Math.max(0.6, +(zoomScale + delta).toFixed(2))));
+  };
+
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Handle desktop mouse clicks (touch taps are already handled via handleTouchEnd)
+    if (activeTool !== 'hand') return;
+    if (Date.now() - lastTouchEndMsRef.current < 450) return;
+    if ((e.nativeEvent as PointerEvent)?.pointerType === 'touch') return;
+    if (e.target !== stageRef.current && e.target !== pdfCanvasRef.current) return;
+    onToggleControls?.();
+  };
+
+  const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (activeTool !== 'hand') return;
+    if (Date.now() - lastTouchEndMsRef.current < 450) return;
+    if (e.target !== stageRef.current && e.target !== pdfCanvasRef.current) return;
+    onDoubleTapZoom?.();
+  };
+
+  const themeFilterClass =
+    readingTheme === 'sepia'
+      ? 'sepia-[.38] contrast-[0.96] brightness-[0.96]'
+      : readingTheme === 'night'
+      ? 'invert-[0.92] hue-rotate-180 contrast-[0.95]'
+      : '';
+
+  const hasExplicitSize =
+    typeof displayWidth === 'number' &&
+    displayWidth > 0 &&
+    typeof displayHeight === 'number' &&
+    displayHeight > 0;
+
   return (
     <div
+      ref={stageRef}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`relative inline-block max-w-full group select-none ${
-        activeTool === 'hand' ? 'touch-pan-y' : ''
+      onTouchCancel={handleTouchCancel}
+      onWheel={handleWheel}
+      onClick={handleStageClick}
+      onDoubleClick={handleStageDoubleClick}
+      style={
+        hasExplicitSize
+          ? { width: `${displayWidth}px`, height: `${displayHeight}px` }
+          : undefined
+      }
+      className={`relative inline-block shrink-0 group select-none will-change-transform ${
+        activeTool === 'hand' ? 'touch-pan-x touch-pan-y' : ''
       }`}
     >
       <canvas
         ref={pdfCanvasRef}
-        className="block rounded-lg shadow-lg max-w-full h-auto"
+        style={
+          hasExplicitSize
+            ? { width: `${displayWidth}px`, height: `${displayHeight}px` }
+            : undefined
+        }
+        className={`block rounded-lg shadow-2xl transition-[filter] duration-200 ${
+          hasExplicitSize ? '' : 'max-w-full h-auto'
+        } ${themeFilterClass}`}
       />
       <canvas
         ref={overlayRef}
@@ -493,26 +720,32 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
       />
 
       {/* PC Mouse Click Edge Zones + Hover Chevrons when in Read mode */}
-      {activeTool === 'hand' && canPrev && onPrevPage && (
+      {activeTool === 'hand' && canPrev && onPrevPage && zoomScale <= 1.08 && (
         <button
           type="button"
-          onClick={onPrevPage}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPrevPage();
+          }}
           aria-label="Previous page"
           title="Previous page (Click left side or press ←)"
-          className="hidden sm:flex absolute inset-y-0 left-0 w-[14%] z-10 items-center justify-start pl-2.5 cursor-pointer bg-gradient-to-r from-black/15 to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-l-lg"
+          className="hidden sm:flex absolute inset-y-0 left-0 w-[12%] z-10 items-center justify-start pl-2.5 cursor-pointer bg-gradient-to-r from-black/15 to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-l-lg"
         >
           <span className="w-10 h-10 rounded-full bg-[#0D1012]/85 border border-white/15 text-[#F5F7F7] flex items-center justify-center shadow-lg">
             <ChevronLeft className="w-5 h-5" />
           </span>
         </button>
       )}
-      {activeTool === 'hand' && canNext && onNextPage && (
+      {activeTool === 'hand' && canNext && onNextPage && zoomScale <= 1.08 && (
         <button
           type="button"
-          onClick={onNextPage}
+          onClick={(e) => {
+            e.stopPropagation();
+            onNextPage();
+          }}
           aria-label="Next page"
           title="Next page (Click right side or press →)"
-          className="hidden sm:flex absolute inset-y-0 right-0 w-[14%] z-10 items-center justify-end pr-2.5 cursor-pointer bg-gradient-to-l from-black/15 to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-r-lg"
+          className="hidden sm:flex absolute inset-y-0 right-0 w-[12%] z-10 items-center justify-end pr-2.5 cursor-pointer bg-gradient-to-l from-black/15 to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-r-lg"
         >
           <span className="w-10 h-10 rounded-full bg-[#0D1012]/85 border border-white/15 text-[#F5F7F7] flex items-center justify-center shadow-lg">
             <ChevronRight className="w-5 h-5" />

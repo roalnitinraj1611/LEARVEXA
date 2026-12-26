@@ -660,11 +660,11 @@ export const CalcSpeedPracticeRunner: React.FC<CalcSpeedPracticeRunnerProps> = (
             <span className="capitalize text-[#929B9B]">{currentQuestion.difficulty}</span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setAutoNext((v) => !v)}
-              className={`min-h-[32px] px-2 rounded-lg text-[10px] font-semibold border ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg text-[11px] sm:text-[10px] font-semibold border active:scale-95 transition-transform ${
                 autoNext
                   ? 'bg-[#00D68F]/15 border-[#00D68F]/40 text-[#00D68F]'
                   : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -675,7 +675,7 @@ export const CalcSpeedPracticeRunner: React.FC<CalcSpeedPracticeRunnerProps> = (
             <button
               type="button"
               onClick={() => onToggleBookmark(currentQuestion)}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-white/[0.06]"
+              className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center hover:bg-white/[0.06] active:scale-95 transition-transform"
               aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark question'}
             >
               <BookmarkIcon bookmarked={bookmarked} />

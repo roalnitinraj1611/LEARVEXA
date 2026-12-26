@@ -800,7 +800,7 @@ export const VitalCommandCenterView: React.FC<VitalCommandCenterViewProps> = ({
                     key={opt.key}
                     type="button"
                     onClick={() => togglePreferredMetric(opt.key)}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
                       active
                         ? 'bg-blue-600/15 border-blue-500 text-blue-600 dark:text-cyan-300'
                         : 'bg-slate-50 dark:bg-[#0B111E] border-slate-200 dark:border-slate-800 text-slate-500'
@@ -847,7 +847,7 @@ export const VitalCommandCenterView: React.FC<VitalCommandCenterViewProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleWidget(w.id)}
-                    className={`min-h-[32px] px-2.5 rounded-lg border inline-flex items-center gap-1 font-medium ${
+                    className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg border inline-flex items-center gap-1 font-medium ${
                       w.visible
                         ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
                         : 'bg-white dark:bg-[#101726] border-slate-200 dark:border-slate-800 text-slate-500'

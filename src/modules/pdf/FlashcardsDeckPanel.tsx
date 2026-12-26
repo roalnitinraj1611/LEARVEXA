@@ -450,7 +450,7 @@ export const FlashcardsDeckPanel: React.FC<FlashcardsDeckPanelProps> = ({
             key={item.id}
             type="button"
             onClick={() => setStatusFilter(item.id)}
-            className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
               statusFilter === item.id
                 ? item.id === 'due'
                   ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF] font-semibold'
@@ -653,7 +653,7 @@ export const FlashcardsDeckPanel: React.FC<FlashcardsDeckPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditForm(card)}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
+                        className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
                         aria-label="Edit flashcard"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -661,7 +661,7 @@ export const FlashcardsDeckPanel: React.FC<FlashcardsDeckPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onDeleteFlashcard(card.id)}
-                        className="min-h-[34px] min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-red-400"
+                        className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-red-400"
                         aria-label="Delete flashcard"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

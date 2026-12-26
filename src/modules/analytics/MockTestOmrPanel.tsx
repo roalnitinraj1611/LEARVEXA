@@ -501,7 +501,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
           {selected &&
             (strictBubbleLock ? (
               <span
-                className="min-h-[36px] min-w-[32px] rounded-lg flex items-center justify-center text-[#00D68F]"
+                className="min-h-[36px] min-w-[40px] sm:min-w-[32px] rounded-lg flex items-center justify-center text-[#00D68F]"
                 title="Locked (Strict OMR mode)"
                 aria-label={`Q${qNum} locked`}
               >
@@ -517,7 +517,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     return next;
                   })
                 }
-                className="min-h-[36px] min-w-[32px] rounded-lg flex items-center justify-center text-[#929B9B] hover:text-red-400"
+                className="min-h-[36px] min-w-[40px] sm:min-w-[32px] rounded-lg flex items-center justify-center text-[#929B9B] hover:text-red-400"
                 aria-label={`Clear Q${qNum}`}
               >
                 <X className="w-3.5 h-3.5" />
@@ -604,7 +604,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                   key={f}
                   type="button"
                   onClick={() => setOmrFilter(f)}
-                  className={`min-h-[32px] px-2.5 rounded-lg text-[11px] capitalize border ${
+                  className={`min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg text-[11px] capitalize border ${
                     omrFilter === f
                       ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF] font-semibold'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -622,7 +622,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSectionId('all')}
-                className={`min-h-[32px] px-3 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs sm:text-[11px] font-medium border whitespace-nowrap shrink-0 active:scale-95 transition-transform ${
                   activeSectionId === 'all'
                     ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F] font-semibold'
                     : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -641,7 +641,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     key={sec.id}
                     type="button"
                     onClick={() => setActiveSectionId(sec.id)}
-                    className={`min-h-[32px] px-3 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs sm:text-[11px] font-medium border whitespace-nowrap shrink-0 active:scale-95 transition-transform ${
                       isSelected
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F] font-semibold'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -658,7 +658,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveRangePage(0)}
-                  className={`min-h-[32px] px-3 rounded-lg text-[11px] font-mono border whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs sm:text-[11px] font-mono border whitespace-nowrap shrink-0 active:scale-95 transition-transform ${
                     activeRangePage === 0
                       ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F] font-semibold'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -675,7 +675,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                       key={pageNum}
                       type="button"
                       onClick={() => setActiveRangePage(pageNum)}
-                      className={`min-h-[32px] px-3 rounded-lg text-[11px] font-mono border whitespace-nowrap shrink-0 ${
+                      className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs sm:text-[11px] font-mono border whitespace-nowrap shrink-0 active:scale-95 transition-transform ${
                         activeRangePage === pageNum
                           ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF] font-semibold'
                           : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1212,7 +1212,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     key={v}
                     type="button"
                     onClick={() => setMarksPerCorrect(v)}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-mono border ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs font-mono border ${
                       marksPerCorrect === v
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F] font-semibold'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1244,7 +1244,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     key={v}
                     type="button"
                     onClick={() => setNegativeMarksPerWrong(v)}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-mono border ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs font-mono border ${
                       negativeMarksPerWrong === v
                         ? 'bg-red-500/15 border-red-500 text-red-400 font-semibold'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
@@ -1291,7 +1291,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                     setSections(createEvenSections(totalQuestions, 2));
                   }
                 }}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border ${
+                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-lg text-xs font-semibold border ${
                   useSections
                     ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                     : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -1312,7 +1312,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                         onClick={() =>
                           setSections(createEvenSections(totalQuestions, parts))
                         }
-                        className="min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7]"
+                        className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#929B9B] hover:text-[#F5F7F7]"
                       >
                         Split {parts}×
                       </button>
@@ -1332,7 +1332,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                           },
                         ])
                       }
-                      className="min-h-[32px] px-2.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[11px] font-medium text-[#438BFF] inline-flex items-center gap-1"
+                      className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#438BFF]/15 border border-[#438BFF]/40 text-[11px] font-medium text-[#438BFF] inline-flex items-center gap-1"
                     >
                       <Plus className="w-3 h-3" /> Add Section
                     </button>
@@ -1528,7 +1528,7 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                       share: true,
                     });
                   }}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-medium text-[#F5F7F7] inline-flex items-center gap-1"
+                  className="min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] hover:border-[#00D68F]/50 text-[11px] font-medium text-[#F5F7F7] inline-flex items-center gap-1"
                 >
                   <Download className="w-3 h-3 text-[#00D68F]" />
                   CSV
@@ -1621,14 +1621,14 @@ export const MockTestOmrPanel: React.FC<MockTestOmrPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => applyRetakeFromHistory(item)}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#F5F7F7] hover:border-[#00D68F]"
+                          className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] text-[#F5F7F7] hover:border-[#00D68F]"
                         >
                           Reuse
                         </button>
                         <button
                           type="button"
                           onClick={() => onDeleteMockTest(item.id)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-red-400"
+                          className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center text-[#929B9B] hover:text-red-400"
                           aria-label="Delete mock test attempt"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

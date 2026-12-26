@@ -14,9 +14,13 @@
   },
   "plugins": {
     "SplashScreen": {
-      "launchShowDuration": 250,
+      "launchShowDuration": 0,
       "launchAutoHide": true,
+      "fadeOutDuration": 0,
       "backgroundColor": "#06080B",
+      "androidScaleType": "CENTER_CROP",
+      "splashFullScreen": false,
+      "splashImmersive": false,
       "showSpinner": false
     },
     "LocalNotifications": {

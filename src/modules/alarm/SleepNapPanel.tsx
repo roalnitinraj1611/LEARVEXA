@@ -44,11 +44,14 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
   const [soundEndsAtMs, setSoundEndsAtMs] = useState<number | null>(null);
 
   useEffect(() => {
+    const hasFastTimer = Boolean(activeNapEndsAtMs || soundEndsAtMs);
+    const delayMs = hasFastTimer ? 1000 : 30_000;
+    setNowMs(Date.now());
     const t = window.setInterval(() => {
       setNowMs(Date.now());
-    }, 1000);
+    }, delayMs);
     return () => window.clearInterval(t);
-  }, []);
+  }, [activeNapEndsAtMs, soundEndsAtMs]);
 
   // Auto fade-out ambient sleep sound when timer hits 0
   useEffect(() => {
@@ -102,7 +105,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
             <button
               type="button"
               onClick={onCancelPowerNap}
-              className="min-h-[32px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-red-400 inline-flex items-center gap-1"
+              className="min-h-[40px] sm:min-h-[32px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-red-400 active:scale-95 inline-flex items-center gap-1"
             >
               <X className="w-3.5 h-3.5" />
               Stop
@@ -152,7 +155,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
             <button
               type="button"
               onClick={() => setCycleMode('sleep_now')}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs font-semibold active:scale-95 transition-all ${
                 cycleMode === 'sleep_now'
                   ? 'bg-[#00D68F] text-[#050607]'
                   : 'text-[#929B9B] hover:text-[#F5F7F7]'
@@ -163,7 +166,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
             <button
               type="button"
               onClick={() => setCycleMode('wake_at')}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] sm:min-h-[32px] px-3.5 rounded-lg text-xs font-semibold active:scale-95 transition-all ${
                 cycleMode === 'wake_at'
                   ? 'bg-[#00D68F] text-[#050607]'
                   : 'text-[#929B9B] hover:text-[#F5F7F7]'
@@ -194,7 +197,9 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
               onClick={() =>
                 onQuickCreateAlarm(
                   cycleMode === 'sleep_now' ? opt.timeHHMM : targetWakeHHMM,
-                  cycleMode === 'sleep_now' ? `Wake (${opt.hoursLabel})` : 'Wake Up'
+                  cycleMode === 'sleep_now'
+                    ? `Wake (${opt.hoursLabel})`
+                    : `Wake (${opt.hoursLabel})`
                 )
               }
               className={`rounded-xl border p-3.5 text-left transition-colors active:scale-95 ${
@@ -213,7 +218,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
                 {opt.displayTime}
               </div>
               <div className="mt-1 text-[11px] font-medium text-[#00D68F]">
-                {cycleMode === 'sleep_now' ? 'Set alarm' : 'Bedtime'}
+                {cycleMode === 'sleep_now' ? 'Set alarm' : `Set ${targetWakeHHMM} wake`}
               </div>
             </button>
           ))}
@@ -292,7 +297,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
                       setSoundEndsAtMs(m > 0 ? Date.now() + m * 60_000 : null);
                     }
                   }}
-                  className={`flex-1 min-h-[34px] rounded-lg text-[11px] font-semibold font-mono border ${
+                  className={`flex-1 min-h-[42px] sm:min-h-[34px] rounded-lg text-xs sm:text-[11px] font-semibold font-mono border active:scale-95 transition-transform ${
                     soundTimerMins === m
                       ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'

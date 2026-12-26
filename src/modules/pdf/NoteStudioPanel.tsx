@@ -698,7 +698,7 @@ export const NoteStudioPanel: React.FC<NoteStudioPanelProps> = ({
         <button
           type="button"
           onClick={handleCreateNewNote}
-          className="min-h-[34px] px-3 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] inline-flex items-center gap-1"
+          className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] inline-flex items-center gap-1"
         >
           <Plus className="w-3.5 h-3.5" />
           New Note

@@ -818,7 +818,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                     type="button"
                     disabled={selectedPageIdx === 0}
                     onClick={() => setSelectedPageIdx((i) => Math.max(0, i - 1))}
-                    className="min-h-[34px] min-w-[34px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#F5F7F7] disabled:opacity-30"
+                    className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#F5F7F7] disabled:opacity-30"
                     aria-label="Previous page"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -827,7 +827,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                     type="button"
                     disabled={selectedPageIdx >= pages.length - 1}
                     onClick={() => setSelectedPageIdx((i) => Math.min(pages.length - 1, i + 1))}
-                    className="min-h-[34px] min-w-[34px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#F5F7F7] disabled:opacity-30"
+                    className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#F5F7F7] disabled:opacity-30"
                     aria-label="Next page"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -1109,7 +1109,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                             e.stopPropagation();
                             handleMovePage(idx, -1);
                           }}
-                          className="flex-1 min-h-[28px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7] disabled:opacity-25"
+                          className="flex-1 min-h-[40px] sm:min-h-[28px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7] disabled:opacity-25"
                           aria-label={`Move page ${idx + 1} earlier`}
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
@@ -1121,7 +1121,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                             e.stopPropagation();
                             handleMovePage(idx, 1);
                           }}
-                          className="flex-1 min-h-[28px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7] disabled:opacity-25"
+                          className="flex-1 min-h-[40px] sm:min-h-[28px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7] disabled:opacity-25"
                           aria-label={`Move page ${idx + 1} later`}
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -1354,7 +1354,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                         type="button"
                         disabled={exportPreviewPageIdx === 0}
                         onClick={() => setExportPreviewPageIdx((i) => Math.max(0, i - 1))}
-                        className="min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-30"
+                        className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-30"
                       >
                         Prev
                       </button>
@@ -1367,7 +1367,7 @@ export const ScannerWorkspaceView: React.FC<ScannerWorkspaceViewProps> = ({
                         onClick={() =>
                           setExportPreviewPageIdx((i) => Math.min(pages.length - 1, i + 1))
                         }
-                        className="min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-30"
+                        className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[#F5F7F7] disabled:opacity-30"
                       >
                         Next
                       </button>

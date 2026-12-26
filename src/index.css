@@ -64,8 +64,10 @@
   }
 
   .overflow-x-auto,
+  .overflow-y-auto,
   .overflow-auto {
     overscroll-behavior-x: contain;
+    overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -77,6 +79,14 @@
   select,
   textarea {
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  button,
+  nav,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   @media (max-width: 767px) {

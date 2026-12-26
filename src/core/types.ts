@@ -213,6 +213,7 @@ export interface AlarmConfiguration {
   ringUntilAction?: boolean;
   customRingtoneId?: string;
   customRingtoneName?: string;
+  customRingtoneNativePath?: string;
   backupAlarmEnabled: boolean;
   backupDelayMinutes: number;
   registeredQrPayload: string;

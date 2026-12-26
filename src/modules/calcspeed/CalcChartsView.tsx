@@ -295,7 +295,7 @@ export const CalcChartsView: React.FC<CalcChartsViewProps> = ({
                       setSqSearch('');
                       setRevealedKeys(new Set());
                     }}
-                    className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold ${
                       sqRangeId === r.id && !sqSearch
                         ? 'bg-[#00D68F] border-[#00D68F] text-black'
                         : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
@@ -313,7 +313,7 @@ export const CalcChartsView: React.FC<CalcChartsViewProps> = ({
                   value={sqSearch}
                   onChange={(e) => setSqSearch(e.target.value)}
                   placeholder="Jump 1–100"
-                  className="w-32 min-h-[34px] pl-8 pr-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] placeholder:text-[#929B9B]/70 focus:outline-none focus:border-[#00D68F]"
+                  className="w-32 min-h-[40px] sm:min-h-[34px] pl-8 pr-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] placeholder:text-[#929B9B]/70 focus:outline-none focus:border-[#00D68F]"
                 />
               </div>
             </div>
@@ -406,7 +406,7 @@ export const CalcChartsView: React.FC<CalcChartsViewProps> = ({
                     setCbRangeId(r.id);
                     setRevealedKeys(new Set());
                   }}
-                  className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold ${
                     cbRangeId === r.id
                       ? 'bg-[#00D68F] border-[#00D68F] text-black'
                       : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'

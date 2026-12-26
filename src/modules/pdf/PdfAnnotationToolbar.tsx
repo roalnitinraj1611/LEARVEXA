@@ -180,7 +180,7 @@ export const PdfAnnotationToolbar: React.FC<PdfAnnotationToolbarProps> = ({
                 key={sz.id}
                 type="button"
                 onClick={() => onSelectStrokeSize(sz.id)}
-                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium ${
+                className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium ${
                   strokeSize === sz.id
                     ? 'bg-[#121719] text-[#00D68F] font-semibold'
                     : 'text-[#929B9B]'
