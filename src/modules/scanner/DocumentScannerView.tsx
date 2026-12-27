@@ -20,6 +20,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { PDFDocumentRecord } from '../../core/types';
+import { SetupModal } from '../../components/SetupModal';
 import {
   FOLDER_COLORS,
   SCANNER_SORT_OPTIONS,
@@ -661,51 +662,69 @@ export const DocumentScannerView: React.FC<DocumentScannerViewProps> = ({
         </button>
       </div>
 
-      {/* Inline Create Folder Form */}
-      {showFolderForm && (
-        <form
-          onSubmit={handleCreateFolder}
-          className="rounded-2xl bg-[#121719] border border-white/[0.08] p-3.5 flex flex-wrap items-center gap-3"
-        >
-          <input
-            type="text"
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            placeholder="Folder name (e.g. Certificates, Notes, IDs)"
-            autoFocus
-            className="flex-1 min-w-[200px] min-h-[40px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
-          />
-          <div className="flex items-center gap-1.5">
-            {FOLDER_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setNewFolderColor(c)}
-                className={`w-6 h-6 rounded-full border-2 ${
-                  newFolderColor === c ? 'border-white scale-110' : 'border-transparent'
-                }`}
-                style={{ backgroundColor: c }}
-                aria-label={`Pick color ${c}`}
-              />
-            ))}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="min-h-[40px] px-4 rounded-xl bg-[#00D68F] text-black text-xs font-bold"
-            >
-              Create
-            </button>
+      {/* Create Folder Popup */}
+      <SetupModal
+        open={showFolderForm}
+        title="Create New Folder"
+        subtitle="Organize your scanned documents by category"
+        onClose={() => setShowFolderForm(false)}
+        onSubmit={handleCreateFolder}
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowFolderForm(false)}
-              className="min-h-[40px] px-3 rounded-xl bg-[#0D1012] text-[#929B9B] text-xs"
+              className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] text-xs font-semibold"
             >
               Cancel
             </button>
+            <button
+              type="submit"
+              className="min-h-[42px] px-5 rounded-xl bg-[#00D68F] text-black text-xs font-bold hover:bg-[#00D68F]/90"
+            >
+              Create Folder
+            </button>
           </div>
-        </form>
-      )}
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-[#929B9B]">
+              Folder Name
+            </label>
+            <input
+              type="text"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="e.g. Certificates, Notes, IDs"
+              autoFocus
+              className="w-full min-h-[42px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-sm text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-[#929B9B]">
+              Folder Color
+            </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {FOLDER_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setNewFolderColor(c)}
+                  className={`w-8 h-8 rounded-full border-2 transition-transform ${
+                    newFolderColor === c
+                      ? 'border-white scale-110'
+                      : 'border-transparent hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: c }}
+                  aria-label={`Pick color ${c}`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </SetupModal>
 
       {/* Search & Sort Bar */}
       <div className="flex flex-col sm:flex-row gap-2.5">

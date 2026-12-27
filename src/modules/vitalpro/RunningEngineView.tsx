@@ -22,6 +22,7 @@ import {
   formatPace,
   formatRunDuration,
 } from '../../core/vitalEngine';
+import { SetupModal } from '../../components/SetupModal';
 
 interface RunningEngineViewProps {
   db: AppDatabaseState;
@@ -481,99 +482,88 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
         </div>
       )}
 
-      {/* Manual Run/Walk Entry Form */}
-      {showManualForm && (
-        <form
-          onSubmit={handleSaveManual}
-          className="rounded-2xl bg-white dark:bg-[#101726] border border-blue-500/40 p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Manual Workout Entry
-            </h2>
+      {/* Manual Run/Walk Entry Popup */}
+      <SetupModal
+        open={showManualForm}
+        title="Manual Workout Entry"
+        subtitle="Log a run or walk without live GPS"
+        onClose={() => setShowManualForm(false)}
+        onSubmit={handleSaveManual}
+        maxWidthClass="max-w-lg"
+        footer={
+          <div className="flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={() => setShowManualForm(false)}
-              className="text-xs text-slate-500 dark:text-slate-400"
+              className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
             >
               Cancel
             </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-            <div>
-              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                Activity
-              </label>
-              <select
-                value={manualMode}
-                onChange={(e) => setManualMode(e.target.value as 'running' | 'walking')}
-                className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100"
-              >
-                <option value="running">Running</option>
-                <option value="walking">Walking</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                Date
-              </label>
-              <input
-                type="date"
-                value={manualDate}
-                onChange={(e) => setManualDate(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-3 text-xs font-mono text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                Distance (km)
-              </label>
-              <input
-                type="number"
-                step="0.05"
-                min="0"
-                max="100"
-                value={manualKm}
-                onChange={(e) => setManualKm(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-3 text-xs font-mono text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                Duration (mins)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="600"
-                value={manualMinutes}
-                onChange={(e) => setManualMinutes(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-3 text-xs font-mono text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                Notes
-              </label>
-              <input
-                type="text"
-                value={manualNotes}
-                onChange={(e) => setManualNotes(e.target.value)}
-                placeholder="Track / Park / Walk"
-                className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-          <div className="flex justify-end">
             <button
               type="submit"
-              className="min-h-[40px] px-5 rounded-xl bg-blue-600 text-white text-xs font-semibold"
+              className="min-h-[42px] flex-1 sm:flex-none px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
             >
               Save Manual Entry
             </button>
           </div>
-        </form>
-      )}
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-[#929B9B] mb-1">Activity</label>
+            <select
+              value={manualMode}
+              onChange={(e) => setManualMode(e.target.value as 'running' | 'walking')}
+              className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+            >
+              <option value="running">Running</option>
+              <option value="walking">Walking</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs text-[#929B9B] mb-1">Date</label>
+            <input
+              type="date"
+              value={manualDate}
+              onChange={(e) => setManualDate(e.target.value)}
+              className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[#929B9B] mb-1">Distance (km)</label>
+            <input
+              type="number"
+              step="0.05"
+              min="0"
+              max="100"
+              value={manualKm}
+              onChange={(e) => setManualKm(e.target.value)}
+              className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-[#929B9B] mb-1">Duration (mins)</label>
+            <input
+              type="number"
+              min="1"
+              max="600"
+              value={manualMinutes}
+              onChange={(e) => setManualMinutes(e.target.value)}
+              className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+            />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-[#929B9B] mb-1">Notes</label>
+          <input
+            type="text"
+            value={manualNotes}
+            onChange={(e) => setManualNotes(e.target.value)}
+            placeholder="Track / Park / Walk"
+            className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+          />
+        </div>
+      </SetupModal>
 
       {/* Live GPS Session Console + Route Map */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

@@ -23,9 +23,27 @@ class SleepAudioEngine {
   private lfoOsc: OscillatorNode | null = null;
   private fadeTimer: number | null = null;
   private activeSound: SleepSoundId | null = null;
+  private stopListeners = new Set<() => void>();
 
   public getActiveSound(): SleepSoundId | null {
     return this.activeSound;
+  }
+
+  public subscribeStop(listener: () => void): () => void {
+    this.stopListeners.add(listener);
+    return () => {
+      this.stopListeners.delete(listener);
+    };
+  }
+
+  private notifyStopped(): void {
+    this.stopListeners.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // Ignore subscriber errors
+      }
+    });
   }
 
   public start(soundId: SleepSoundId, volume = 0.55): void {
@@ -37,6 +55,9 @@ class SleepAudioEngine {
 
     const ctx = new AudioCtx();
     this.ctx = ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
 
     const sampleRate = ctx.sampleRate;
     const bufferLen = sampleRate * 4;
@@ -125,19 +146,24 @@ class SleepAudioEngine {
   }
 
   public fadeOutAndStop(durationMs = 2000): void {
-    if (!this.ctx || !this.masterGain) {
+    if (!this.ctx || !this.masterGain || this.ctx.state === 'closed') {
       this.stop();
       return;
     }
     if (this.fadeTimer) window.clearTimeout(this.fadeTimer);
-    const now = this.ctx.currentTime;
-    this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setValueAtTime(Math.max(0.001, this.masterGain.gain.value), now);
-    this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationMs / 1000);
-    this.fadeTimer = window.setTimeout(() => this.stop(), durationMs + 100);
+    try {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(Math.max(0.001, this.masterGain.gain.value), now);
+      this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationMs / 1000);
+      this.fadeTimer = window.setTimeout(() => this.stop(), durationMs + 100);
+    } catch {
+      this.stop();
+    }
   }
 
   public stop(): void {
+    const wasActive = this.activeSound !== null;
     if (this.fadeTimer) {
       window.clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
@@ -167,6 +193,9 @@ class SleepAudioEngine {
     this.sourceNode = null;
     this.lfoOsc = null;
     this.activeSound = null;
+    if (wasActive) {
+      this.notifyStopped();
+    }
   }
 }
 

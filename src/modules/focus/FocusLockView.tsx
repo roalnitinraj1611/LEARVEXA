@@ -35,6 +35,7 @@ import {
   Subject,
 } from '../../core/types';
 import { formatMinutesAsHours } from '../../core/storage';
+import { SetupModal } from '../../components/SetupModal';
 import {
   computeWindowDurationMinutes,
   focusCompletionRingEngine,
@@ -1488,151 +1489,155 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               </button>
             </div>
 
-            {showScheduleModal && (
-              <form
-                onSubmit={handleSaveNewSchedule}
-                className="rounded-xl bg-[#0D1012] border border-[#00D68F]/35 p-4 space-y-3"
-              >
-                <input
-                  type="text"
-                  value={schedTitle}
-                  onChange={(e) => setSchedTitle(e.target.value)}
-                  placeholder="Schedule title (e.g., Morning Deep Work)"
-                  className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-                />
-                <div className="space-y-2.5">
-                  <FocusTimePicker
-                    label="Start Time"
-                    value={schedStart}
-                    onChange={setSchedStart}
-                    compact
-                    accent="blue"
-                    headerAction={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nowHHMM = getCurrentHHMM();
-                          setSchedStart(nowHHMM);
-                        }}
-                        className="min-h-[24px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
-                      >
-                        Now
-                      </button>
-                    }
-                  />
-                  <FocusTimePicker
-                    label="End Time"
-                    value={schedEnd}
-                    onChange={setSchedEnd}
-                    compact
-                    accent="emerald"
-                    headerAction={
-                      <div className="flex items-center gap-1">
-                        {[30, 60, 120].map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() =>
-                              setSchedEnd(addMinutesToHHMM(schedStart, m))
-                            }
-                            className="min-h-[24px] px-1.5 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-mono text-[#929B9B] hover:text-[#00D68F]"
-                          >
-                            +{m >= 60 ? `${m / 60}h` : `${m}m`}
-                          </button>
-                        ))}
-                      </div>
-                    }
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <select
-                    value={schedSubjectId}
-                    onChange={(e) => setSchedSubjectId(e.target.value)}
-                    className="min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
-                  >
-                    <option value="general">General Study</option>
-                    {db.subjects.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={schedMode}
-                    onChange={(e) => setSchedMode(e.target.value as FocusModeType)}
-                    className="min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
-                  >
-                    <option value="Strict">Strict App Lock</option>
-                    <option value="DedicatedKiosk">Kiosk Deep Lock</option>
-                  </select>
-                </div>
-                <input
-                  type="text"
-                  value={schedTarget}
-                  onChange={(e) => setSchedTarget(e.target.value)}
-                  placeholder="Study target for this locked block"
-                  className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSchedDays([])}
-                    className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] border ${
-                      schedDays.length === 0
-                        ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                        : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
-                    }`}
-                  >
-                    Daily
-                  </button>
-                  {WEEK_DAYS.map((d) => {
-                    const active = schedDays.includes(d);
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() =>
-                          setSchedDays((prev) =>
-                            active ? prev.filter((x) => x !== d) : [...prev, d]
-                          )
-                        }
-                        className={`min-h-[40px] sm:min-h-[30px] px-2 rounded-lg text-[11px] border ${
-                          active
-                            ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
-                            : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
-                        }`}
-                      >
-                        {d}
-                      </button>
-                    );
-                  })}
-                </div>
-                <label className="flex items-center justify-between text-xs text-[#929B9B]">
-                  <span>Allow In-Lock PDF Reader</span>
-                  <input
-                    type="checkbox"
-                    checked={schedAllowPdf}
-                    onChange={(e) => setSchedAllowPdf(e.target.checked)}
-                    className="accent-[#00D68F]"
-                  />
-                </label>
-                <div className="flex justify-end gap-2 pt-1">
+            <SetupModal
+              open={showScheduleModal}
+              title="Add Auto-Lock Schedule"
+              subtitle="Automatically lock LEARVEXA during this daily window"
+              onClose={() => setShowScheduleModal(false)}
+              onSubmit={handleSaveNewSchedule}
+              maxWidthClass="max-w-lg"
+              footer={
+                <div className="flex items-center justify-between gap-2.5">
                   <button
                     type="button"
                     onClick={() => setShowScheduleModal(false)}
-                    className="min-h-[36px] px-3 rounded-lg bg-[#121719] text-xs text-[#929B9B]"
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[36px] px-4 rounded-lg bg-[#00D68F] text-[#050607] text-xs font-semibold"
+                    className="min-h-[42px] flex-1 sm:flex-none px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
                   >
                     Save Auto-Lock
                   </button>
                 </div>
-              </form>
-            )}
+              }
+            >
+              <input
+                type="text"
+                value={schedTitle}
+                onChange={(e) => setSchedTitle(e.target.value)}
+                placeholder="Schedule title (e.g., Morning Deep Work)"
+                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+              />
+              <div className="space-y-2.5">
+                <FocusTimePicker
+                  label="Start Time"
+                  value={schedStart}
+                  onChange={setSchedStart}
+                  compact
+                  accent="blue"
+                  headerAction={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nowHHMM = getCurrentHHMM();
+                        setSchedStart(nowHHMM);
+                      }}
+                      className="min-h-[24px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
+                    >
+                      Now
+                    </button>
+                  }
+                />
+                <FocusTimePicker
+                  label="End Time"
+                  value={schedEnd}
+                  onChange={setSchedEnd}
+                  compact
+                  accent="emerald"
+                  headerAction={
+                    <div className="flex items-center gap-1">
+                      {[30, 60, 120].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            setSchedEnd(addMinutesToHHMM(schedStart, m))
+                          }
+                          className="min-h-[24px] px-1.5 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-mono text-[#929B9B] hover:text-[#00D68F]"
+                        >
+                          +{m >= 60 ? `${m / 60}h` : `${m}m`}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={schedSubjectId}
+                  onChange={(e) => setSchedSubjectId(e.target.value)}
+                  className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
+                >
+                  <option value="general">General Study</option>
+                  {db.subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={schedMode}
+                  onChange={(e) => setSchedMode(e.target.value as FocusModeType)}
+                  className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
+                >
+                  <option value="Strict">Strict App Lock</option>
+                  <option value="DedicatedKiosk">Kiosk Deep Lock</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                value={schedTarget}
+                onChange={(e) => setSchedTarget(e.target.value)}
+                placeholder="Study target for this locked block"
+                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSchedDays([])}
+                  className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] border ${
+                    schedDays.length === 0
+                      ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                      : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+                  }`}
+                >
+                  Daily
+                </button>
+                {WEEK_DAYS.map((d) => {
+                  const active = schedDays.includes(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() =>
+                        setSchedDays((prev) =>
+                          active ? prev.filter((x) => x !== d) : [...prev, d]
+                        )
+                      }
+                      className={`min-h-[40px] sm:min-h-[30px] px-2 rounded-lg text-[11px] border ${
+                        active
+                          ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                          : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+                      }`}
+                    >
+                      {d}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="flex items-center justify-between text-xs text-[#929B9B]">
+                <span>Allow In-Lock PDF Reader</span>
+                <input
+                  type="checkbox"
+                  checked={schedAllowPdf}
+                  onChange={(e) => setSchedAllowPdf(e.target.checked)}
+                  className="accent-[#00D68F]"
+                />
+              </label>
+            </SetupModal>
 
             {(db.focusSchedules || []).length === 0 ? (
               <p className="text-xs text-[#929B9B] py-2">

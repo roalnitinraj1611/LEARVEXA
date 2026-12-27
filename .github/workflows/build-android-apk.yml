@@ -1517,6 +1517,7 @@ jobs:
                       boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                       boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
 
+                      if (!snoozeEnabled) return;
                       clearTriggerDebounce(baseId);
                       clearActiveAlarm(context);
                       long nextMs = System.currentTimeMillis() + (snoozeMins * 60_000L);
@@ -2245,6 +2246,8 @@ jobs:
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.view.Gravity;
           import android.view.View;
           import android.view.Window;
@@ -2283,6 +2286,8 @@ jobs:
               private boolean gradualVolume = false;
               private boolean isSnooze = false;
               private boolean actionHandled = false;
+              private final Handler fallbackHandler = new Handler(Looper.getMainLooper());
+              private Runnable fallbackCheckRunnable = null;
 
               private void readAlarmExtras(Intent intent) {
                   if (intent == null) return;
@@ -2522,18 +2527,26 @@ jobs:
                   subLp.topMargin = dp(6);
                   card.addView(subView, subLp);
 
-                  if (LearvexaAlarmService.didUseCustomFallback()) {
-                      TextView warnView = new TextView(this);
-                      warnView.setText("Custom ringtone unavailable — playing fallback alarm tone.");
-                      warnView.setTextColor(Color.parseColor("#FBBF24"));
-                      warnView.setTextSize(12);
-                      warnView.setGravity(Gravity.CENTER);
-                      LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                      );
-                      wLp.topMargin = dp(10);
-                      card.addView(warnView, wLp);
+                  TextView warnView = new TextView(this);
+                  warnView.setText("Custom ringtone unavailable — playing fallback alarm tone.");
+                  warnView.setTextColor(Color.parseColor("#FBBF24"));
+                  warnView.setTextSize(12);
+                  warnView.setGravity(Gravity.CENTER);
+                  warnView.setVisibility(LearvexaAlarmService.didUseCustomFallback() ? View.VISIBLE : View.GONE);
+                  LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  );
+                  wLp.topMargin = dp(10);
+                  card.addView(warnView, wLp);
+                  if (fallbackCheckRunnable != null) {
+                      fallbackHandler.removeCallbacks(fallbackCheckRunnable);
                   }
+                  fallbackCheckRunnable = () -> {
+                      if (!isFinishing() && !isDestroyed() && LearvexaAlarmService.didUseCustomFallback()) {
+                          warnView.setVisibility(View.VISIBLE);
+                      }
+                  };
+                  fallbackHandler.postDelayed(fallbackCheckRunnable, 750L);
 
                   root.addView(card, cardLp);
 
@@ -2624,6 +2637,7 @@ jobs:
                       return;
                   }
 
+                  LearvexaAlarmReceiver.clearTriggerDebounce(baseId);
                   LearvexaAlarmReceiver.clearActiveAlarm(this);
                   LearvexaAlarmReceiver.removeNativeSnooze(this, baseId);
                   LearvexaAlarmReceiver.disableOneTimeAlarmInStoredJson(this, baseId);
@@ -2637,9 +2651,10 @@ jobs:
               private void handleSnoozeAction() {
                   if (actionHandled || !snoozeEnabled) return;
                   actionHandled = true;
-                  LearvexaAlarmReceiver.clearActiveAlarm(this);
                   String baseId = LearvexaAlarmReceiver.normalizeBaseAlarmId(alarmId);
                   String cleanLbl = LearvexaAlarmReceiver.cleanAlarmLabel(label);
+                  LearvexaAlarmReceiver.clearTriggerDebounce(baseId);
+                  LearvexaAlarmReceiver.clearActiveAlarm(this);
                   long nextMs = System.currentTimeMillis() + (snoozeMinutes * 60_000L);
                   Calendar nextCal = Calendar.getInstance();
                   nextCal.setTimeInMillis(nextMs);
@@ -2686,6 +2701,10 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  if (fallbackCheckRunnable != null) {
+                      fallbackHandler.removeCallbacks(fallbackCheckRunnable);
+                      fallbackCheckRunnable = null;
+                  }
                   if (activeInstance == this) {
                       activeInstance = null;
                   }

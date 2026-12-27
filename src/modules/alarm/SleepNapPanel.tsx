@@ -53,6 +53,14 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
     return () => window.clearInterval(t);
   }, [activeNapEndsAtMs, soundEndsAtMs]);
 
+  // Keep UI in sync if an alarm interrupts ambient sleep sound globally
+  useEffect(() => {
+    return sleepAudioEngine.subscribeStop(() => {
+      setActiveSound(null);
+      setSoundEndsAtMs(null);
+    });
+  }, []);
+
   // Auto fade-out ambient sleep sound when timer hits 0
   useEffect(() => {
     if (!soundEndsAtMs || !activeSound) return;
@@ -194,14 +202,17 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
             <button
               key={opt.cycles}
               type="button"
-              onClick={() =>
-                onQuickCreateAlarm(
-                  cycleMode === 'sleep_now' ? opt.timeHHMM : targetWakeHHMM,
-                  cycleMode === 'sleep_now'
-                    ? `Wake (${opt.hoursLabel})`
-                    : `Wake (${opt.hoursLabel})`
+              onClick={() => {
+                const safeWakeHHMM = /^([01]\d|2[0-3]):([0-5]\d)$/.test(
+                  (targetWakeHHMM || '').trim()
                 )
-              }
+                  ? targetWakeHHMM.trim()
+                  : '06:00';
+                onQuickCreateAlarm(
+                  cycleMode === 'sleep_now' ? opt.timeHHMM : safeWakeHHMM,
+                  `Wake (${opt.hoursLabel})`
+                );
+              }}
               className={`rounded-xl border p-3.5 text-left transition-colors active:scale-95 ${
                 opt.cycles === 5
                   ? 'bg-[#00D68F]/10 border-[#00D68F]/45'
@@ -218,7 +229,13 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
                 {opt.displayTime}
               </div>
               <div className="mt-1 text-[11px] font-medium text-[#00D68F]">
-                {cycleMode === 'sleep_now' ? 'Set alarm' : `Set ${targetWakeHHMM} wake`}
+                {cycleMode === 'sleep_now'
+                  ? 'Set alarm'
+                  : `Set ${
+                      /^([01]\d|2[0-3]):([0-5]\d)$/.test((targetWakeHHMM || '').trim())
+                        ? targetWakeHHMM.trim()
+                        : '06:00'
+                    } wake`}
               </div>
             </button>
           ))}

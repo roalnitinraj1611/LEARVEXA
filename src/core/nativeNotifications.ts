@@ -1,5 +1,6 @@
 import { ActiveFocusState, AlarmConfiguration, DayOfWeek } from './types';
 import { getRingtoneInfo } from './alarmAudioEngine';
+import { parseCustomDateTriggerMs } from './alarmUtils';
 
 export type NativeChannelId =
   | 'learvexa_alarms_v1'
@@ -399,14 +400,26 @@ export async function syncNativeAlarmSchedules(
 
       const payload: NativeAlarmPayload[] = [];
       if (notificationsEnabled) {
+        const nowScheduleMs = Date.now();
         for (const alarm of alarms) {
           if (!alarm.enabled) continue;
+          if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test((alarm.time || '').trim())) continue;
+          let customTriggerAtMs: number | undefined;
+          if (alarm.customDate) {
+            const parsedMs = parseCustomDateTriggerMs(alarm.customDate, alarm.time);
+            if (parsedMs === null || parsedMs <= nowScheduleMs + 500) continue;
+            customTriggerAtMs = parsedMs;
+          }
           const toneInfo = getRingtoneInfo(alarm.soundId, alarm.customRingtoneName);
           payload.push({
             id: alarm.id,
             label: alarm.label || 'Smart Alarm',
             time: alarm.time,
-            repeatDays: Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [],
+            repeatDays: alarm.customDate
+              ? []
+              : Array.isArray(alarm.repeatDays)
+              ? alarm.repeatDays
+              : [],
             challengesEnabled: Boolean(alarm.challengesEnabled),
             snoozeEnabled: alarm.snoozeEnabled !== false,
             snoozeMinutes: Math.max(1, Number(alarm.snoozeMinutes) || 5),
@@ -422,12 +435,14 @@ export async function syncNativeAlarmSchedules(
             volumePercent: alarm.volumePercent ?? 90,
             highVolumeBoost: alarm.highVolumeBoost ?? true,
             gradualVolume: alarm.gradualVolume ?? false,
+            ...(customTriggerAtMs ? { triggerAtMs: customTriggerAtMs } : {}),
           });
         }
         const nowMs = Date.now();
         for (const snooze of snoozedAlarms) {
           if (snooze.wakeAtMs <= nowMs + 500) continue;
           const matched = alarms.find((a) => a.id === snooze.alarmId);
+          if (matched && !matched.enabled) continue;
           const wakeDate = new Date(snooze.wakeAtMs);
           const wakeHHMM = `${String(wakeDate.getHours()).padStart(2, '0')}:${String(
             wakeDate.getMinutes()
@@ -529,7 +544,26 @@ export async function syncNativeAlarmSchedules(
         ? `Scheduled for ${alarm.time}. Open LEARVEXA to solve the wake challenge & stop.`
         : `Scheduled for ${alarm.time}. Tap to open LEARVEXA alarm.`;
 
-      if (alarm.repeatDays.length > 0) {
+      if (alarm.customDate) {
+        const customMs = parseCustomDateTriggerMs(alarm.customDate, alarm.time);
+        if (customMs === null || customMs <= nowMs + 1000) continue;
+        const id = hashToNotifId(`alarm_${alarm.id}_date`, 1000, 700000000);
+        nextIds.push(id);
+        toSchedule.push({
+          id,
+          title: `LEARVEXA Alarm · ${alarm.label}`,
+          body,
+          largeBody: body,
+          channelId: 'learvexa_alarms_v1',
+          sound: 'default',
+          autoCancel: true,
+          extra: { kind: 'alarm', alarmId: alarm.id },
+          schedule: {
+            at: new Date(customMs),
+            allowWhileIdle: true,
+          },
+        });
+      } else if (alarm.repeatDays.length > 0) {
         for (const day of alarm.repeatDays) {
           const weekday = DAY_TO_CAPACITOR_WEEKDAY[day];
           if (!weekday) continue;

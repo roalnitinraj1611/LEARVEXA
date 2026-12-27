@@ -1,4 +1,10 @@
-import { AlarmConfiguration, ChallengeDifficulty, DayOfWeek } from './types';
+import {
+  AlarmCategory,
+  AlarmChallengeKey,
+  AlarmConfiguration,
+  ChallengeDifficulty,
+  DayOfWeek,
+} from './types';
 
 export const ALARM_LABEL_PRESETS = [
   'Wake Up',
@@ -8,6 +14,95 @@ export const ALARM_LABEL_PRESETS = [
   'Morning Mock',
   'Night Recall',
 ];
+
+export const ALARM_CATEGORY_OPTIONS: Array<{
+  id: AlarmCategory;
+  label: string;
+  defaultTime: string;
+}> = [
+  { id: 'wake_up', label: 'Wake Up', defaultTime: '06:00' },
+  { id: 'study_start', label: 'Study Start', defaultTime: '07:00' },
+  { id: 'library', label: 'Library', defaultTime: '09:00' },
+  { id: 'revision', label: 'Revision', defaultTime: '18:00' },
+  { id: 'mock_test', label: 'Mock Test', defaultTime: '10:00' },
+  { id: 'break', label: 'Break', defaultTime: '13:00' },
+  { id: 'water', label: 'Water', defaultTime: '11:00' },
+  { id: 'exercise', label: 'Exercise', defaultTime: '06:30' },
+  { id: 'sleep', label: 'Sleep', defaultTime: '22:30' },
+  { id: 'exam', label: 'Exam', defaultTime: '08:00' },
+];
+
+export function getAlarmCategoryLabel(cat?: AlarmCategory): string {
+  return ALARM_CATEGORY_OPTIONS.find((c) => c.id === cat)?.label || 'Wake Up';
+}
+
+export const MEMORY_SYMBOL_CHARS = ['◆', '▲', '●', '★', '■', '♥', '♦', '♣'] as const;
+
+export function generateSymbolSequence(length: number): string {
+  let out = '';
+  for (let i = 0; i < Math.max(3, length); i++) {
+    out += MEMORY_SYMBOL_CHARS[Math.floor(Math.random() * MEMORY_SYMBOL_CHARS.length)];
+  }
+  return out;
+}
+
+export function getEnabledChallengeOrder(alarm: AlarmConfiguration): AlarmChallengeKey[] {
+  const isQrAlarm = resolveAlarmDismissMethod(alarm) === 'qr';
+  const enabled: AlarmChallengeKey[] = [];
+  if (alarm.challengesEnabled) {
+    if (alarm.enableMathChallenge) enabled.push('math');
+    if (alarm.enableMemoryChallenge) enabled.push('memory');
+    if (alarm.enableTypingChallenge) enabled.push('typing');
+    if (alarm.enableShakeChallenge) enabled.push('shake');
+    if (alarm.enableStepChallenge) enabled.push('step');
+  }
+  if (isQrAlarm) enabled.push('qr');
+  if (!alarm.challengeOrder || alarm.challengeOrder.length === 0) return enabled;
+  const ordered: AlarmChallengeKey[] = [];
+  for (const key of alarm.challengeOrder) {
+    if (enabled.includes(key) && !ordered.includes(key)) {
+      ordered.push(key);
+    }
+  }
+  for (const key of enabled) {
+    if (!ordered.includes(key)) ordered.push(key);
+  }
+  return ordered;
+}
+
+export function parseCustomDateTriggerMs(customDate?: string, timeHHMM?: string): number | null {
+  if (!customDate || !timeHHMM) return null;
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(customDate.trim());
+  const tm = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeHHMM.trim());
+  if (!dm || !tm) return null;
+  const dt = new Date(
+    Number(dm[1]),
+    Number(dm[2]) - 1,
+    Number(dm[3]),
+    Number(tm[1]),
+    Number(tm[2]),
+    0,
+    0
+  );
+  const ms = dt.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export const DEFAULT_ALARM_PRO_SETTINGS = {
+  defaultCategory: 'wake_up' as AlarmCategory,
+  defaultSoundId: 'classic_twin_bell' as const,
+  defaultVolumePercent: 95,
+  defaultVibrationMode: 'strong' as const,
+  defaultSnoozeMinutes: 5,
+  defaultMaxSnoozeCount: 0,
+  defaultDifficulty: 'Medium' as ChallengeDifficulty,
+  defaultMemoryMode: 'numbers' as const,
+  defaultStepTargetCount: 20,
+  defaultShakeTargetCount: 20,
+  defaultShakeSensitivity: 'medium' as const,
+  defaultFlashlightEnabled: false,
+  defaultGradualAfterSnooze: true,
+};
 
 const JS_DAY_TO_DOW: DayOfWeek[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -32,6 +127,16 @@ export function getNextAlarmOccurrence(
     if (!timeMatch) continue;
     const hh = Number(timeMatch[1]);
     const mm = Number(timeMatch[2]);
+
+    if (alarm.customDate) {
+      const customMs = parseCustomDateTriggerMs(alarm.customDate, alarm.time);
+      if (customMs !== null && customMs > now.getTime()) {
+        if (!best || customMs < best.triggerDate.getTime()) {
+          best = { alarm, triggerDate: new Date(customMs) };
+        }
+      }
+      continue;
+    }
 
     for (let offsetDays = 0; offsetDays <= 7; offsetDays++) {
       const candidate = new Date(
@@ -156,7 +261,8 @@ export function hasAnyAlarmMission(alarm: AlarmConfiguration): boolean {
       alarm.enableMathChallenge ||
         alarm.enableMemoryChallenge ||
         alarm.enableTypingChallenge ||
-        alarm.enableShakeChallenge
+        alarm.enableShakeChallenge ||
+        alarm.enableStepChallenge
     );
   return hasToggleMission || resolveAlarmDismissMethod(alarm) === 'qr';
 }

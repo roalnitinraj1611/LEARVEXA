@@ -327,8 +327,23 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
         highVolumeBoost: a.highVolumeBoost ?? true,
         gradualVolume: a.gradualVolume ?? false,
         snoozeEnabled: a.snoozeEnabled ?? true,
-        snoozeMinutes: a.snoozeMinutes === 10 || a.snoozeMinutes === 15 ? a.snoozeMinutes : 5,
+        snoozeMinutes:
+          typeof a.snoozeMinutes === 'number' &&
+          Number.isFinite(a.snoozeMinutes) &&
+          a.snoozeMinutes >= 1 &&
+          a.snoozeMinutes <= 60
+            ? Math.round(a.snoozeMinutes)
+            : 5,
         ringUntilAction: a.ringUntilAction ?? true,
+        memoryMode: a.memoryMode === 'symbols' ? 'symbols' : 'numbers',
+        shakeSensitivity:
+          a.shakeSensitivity === 'low' || a.shakeSensitivity === 'high'
+            ? a.shakeSensitivity
+            : 'medium',
+        stepTargetCount:
+          typeof a.stepTargetCount === 'number' && a.stepTargetCount >= 5
+            ? Math.min(500, Math.round(a.stepTargetCount))
+            : 20,
       };
     }),
     timetable: cleanTimetable,

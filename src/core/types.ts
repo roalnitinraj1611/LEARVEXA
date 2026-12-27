@@ -177,10 +177,52 @@ export type AlarmSoundId =
   | 'mountain_stream_rise'
   | 'custom_audio';
 
-export type SnoozeMinutesOption = 5 | 10 | 15;
+export type SnoozeMinutesOption = number;
 export type AlarmDismissMethod = 'normal' | 'qr';
 export type AlarmVibrationMode = 'strong' | 'continuous' | 'pulse';
 export type AlarmAlertMode = 'sound_vibration' | 'vibration_only';
+export type AlarmShakeSensitivity = 'low' | 'medium' | 'high';
+export type AlarmMemoryMode = 'numbers' | 'symbols';
+export type AlarmChallengeKey = 'math' | 'memory' | 'typing' | 'shake' | 'step' | 'qr';
+export type AlarmCategory =
+  | 'wake_up'
+  | 'study_start'
+  | 'library'
+  | 'revision'
+  | 'mock_test'
+  | 'break'
+  | 'water'
+  | 'exercise'
+  | 'sleep'
+  | 'exam';
+
+export interface MorningMissionTask {
+  id: string;
+  title: string;
+  timeHHMM: string;
+  note?: string;
+}
+
+export interface MorningMissionDayLog {
+  date: string; // YYYY-MM-DD
+  completedTaskIds: string[];
+}
+
+export interface AlarmProSettings {
+  defaultCategory: AlarmCategory;
+  defaultSoundId: AlarmSoundId;
+  defaultVolumePercent: number;
+  defaultVibrationMode: AlarmVibrationMode;
+  defaultSnoozeMinutes: number;
+  defaultMaxSnoozeCount: number;
+  defaultDifficulty: ChallengeDifficulty;
+  defaultMemoryMode: AlarmMemoryMode;
+  defaultStepTargetCount: number;
+  defaultShakeTargetCount: number;
+  defaultShakeSensitivity: AlarmShakeSensitivity;
+  defaultFlashlightEnabled: boolean;
+  defaultGradualAfterSnooze: boolean;
+}
 
 // 5. AlarmConfiguration
 export interface AlarmConfiguration {
@@ -189,14 +231,22 @@ export interface AlarmConfiguration {
   time: string; // HH:mm
   enabled: boolean;
   repeatDays: DayOfWeek[];
+  customDate?: string; // YYYY-MM-DD optional exact date one-time alarm
+  category?: AlarmCategory;
+  notes?: string;
   dismissMethod?: AlarmDismissMethod;
   challengesEnabled: boolean;
   enableMathChallenge: boolean;
   enableMemoryChallenge: boolean;
+  memoryMode?: AlarmMemoryMode;
   enableTypingChallenge?: boolean;
   enableShakeChallenge?: boolean;
-  shakeTargetCount?: number; // e.g. 15, 25, 40
+  shakeTargetCount?: number; // e.g. 5, 10, 20, 30 or custom
+  shakeSensitivity?: AlarmShakeSensitivity;
+  enableStepChallenge?: boolean;
+  stepTargetCount?: number; // e.g. 10, 20, 30, 50, 100 or custom
   enableQrChallenge: boolean;
+  challengeOrder?: AlarmChallengeKey[];
   difficulty: ChallengeDifficulty;
   soundId: AlarmSoundId;
   vibration: boolean;
@@ -205,9 +255,11 @@ export interface AlarmConfiguration {
   volumePercent?: number; // 10 - 100
   highVolumeBoost?: boolean;
   gradualVolume?: boolean;
+  gradualAfterSnooze?: boolean;
+  flashlightEnabled?: boolean;
   snoozeEnabled?: boolean;
   snoozeMinutes?: SnoozeMinutesOption;
-  maxSnoozeCount?: number; // 0 = no limit, 1..5 = strict cap
+  maxSnoozeCount?: number; // 0 = no limit, 1..10 = strict cap
   wakeUpCheckMinutes?: 0 | 2 | 5; // 0 = off, else confirm awake or alarm re-rings
   focusOnDismissMinutes?: 0 | 25 | 45 | 60; // Regain-style instant focus launch after dismiss
   ringUntilAction?: boolean;
@@ -218,6 +270,7 @@ export interface AlarmConfiguration {
   backupDelayMinutes: number;
   registeredQrPayload: string;
   qrSetupCompleted?: boolean;
+  sourceTimetableId?: string;
   isSampleData?: boolean;
 }
 
@@ -248,6 +301,7 @@ export interface PDFDocumentRecord {
   addedAt: string;
   lastOpenedAt: string;
   hasLocalBlob: boolean;
+  docFormat?: 'pdf' | 'pptx' | 'epub';
 }
 
 export type PdfAnnotationTool =
@@ -959,6 +1013,9 @@ export interface AppDatabaseState {
   exams: ExamRecord[];
   vitalPro: VitalProState;
   focusSchedules: ScheduledFocusRule[];
+  morningMissionTasks?: MorningMissionTask[];
+  morningMissionLogs?: MorningMissionDayLog[];
+  alarmProSettings?: AlarmProSettings;
   preferences: {
     showSampleBaseline: boolean;
     focusAllowPauseInNormal: boolean;

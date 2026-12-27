@@ -31,7 +31,9 @@ import {
   ActiveFocusState,
   AlarmConfiguration,
   AlarmHistory,
+  AlarmProSettings,
   AppDatabaseState,
+  MorningMissionTask,
   AttendanceSettings,
   CalculationHistoryItem,
   DashboardCardId,
@@ -274,8 +276,18 @@ export default function App() {
     try {
       const raw = localStorage.getItem(SNOOZE_STORAGE_KEY);
       if (!raw) return [];
-      const parsed = JSON.parse(raw) as SnoozedAlarmEntry[];
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const minMs = Date.now() - 10 * 60_000;
+      return parsed.filter(
+        (s): s is SnoozedAlarmEntry =>
+          Boolean(s) &&
+          typeof s.alarmId === 'string' &&
+          s.alarmId.length > 0 &&
+          typeof s.wakeAtMs === 'number' &&
+          Number.isFinite(s.wakeAtMs) &&
+          s.wakeAtMs > minMs
+      );
     } catch {
       return [];
     }
@@ -548,7 +560,7 @@ export default function App() {
           alarms:
             dismissedIds.size > 0
               ? prev.alarms.map((a) =>
-                  dismissedIds.has(a.id) && a.repeatDays.length === 0
+                  dismissedIds.has(a.id) && (a.repeatDays.length === 0 || Boolean(a.customDate))
                     ? { ...a, enabled: false }
                     : a
                 )
@@ -1177,7 +1189,11 @@ export default function App() {
         const missedEntries: AlarmHistory[] = [];
         for (const alarm of prev.alarms) {
           if (!alarm.enabled) continue;
-          if (alarm.repeatDays.length > 0 && !alarm.repeatDays.includes(todayDay)) continue;
+          if (alarm.customDate) {
+            if (alarm.customDate !== today) continue;
+          } else if (alarm.repeatDays.length > 0 && !alarm.repeatDays.includes(todayDay)) {
+            continue;
+          }
 
           const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((alarm.time || '').trim());
           if (!timeMatch) continue;
@@ -1324,7 +1340,11 @@ export default function App() {
 
       const due = db.alarms.find((a) => {
         if (!a.enabled || a.time !== hhmm) return false;
-        if (a.repeatDays.length > 0 && !a.repeatDays.includes(todayDay)) return false;
+        if (a.customDate) {
+          if (a.customDate !== todayDate) return false;
+        } else if (a.repeatDays.length > 0 && !a.repeatDays.includes(todayDay)) {
+          return false;
+        }
         return !triggeredAlarmKeysRef.current.has(`${todayDate}_${hhmm}_${a.id}`);
       });
 
@@ -2179,6 +2199,8 @@ export default function App() {
                 void stopNativeActiveAlarm();
               }}
               onStartFocusAfterAlarm={(minutes, label) => {
+                setWakeUpCheckPending(null);
+                setMorningBrief(null);
                 handleStartFocusSession({
                   subjectId: db.subjects[0]?.id || '',
                   studyTarget: `${label} Session`,
@@ -2258,13 +2280,16 @@ export default function App() {
                 const isNapTimer =
                   sourceAlarm?.id === 'nap_timer' ||
                   historyEntry.alarmId === 'nap_timer';
+                if (isNapTimer) {
+                  setActiveNapEndsAtMs(null);
+                }
                 setDb((prev) => {
                   const target = isNapTimer
                     ? undefined
                     : prev.alarms.find((a) => a.id === historyEntry.alarmId);
                   const shouldAutoDisableOneTime =
                     target &&
-                    target.repeatDays.length === 0 &&
+                    (target.repeatDays.length === 0 || Boolean(target.customDate)) &&
                     (historyEntry.outcome === 'completed' ||
                       historyEntry.outcome === 'emergency_dismissed');
                   return {
@@ -2325,6 +2350,38 @@ export default function App() {
                 void stopNativeActiveAlarm();
                 setIsPreviewRing(false);
                 setRingingAlarm(null);
+              }}
+              onSaveMorningMissionTasks={(tasks: MorningMissionTask[]) => {
+                setDb((prev) => ({ ...prev, morningMissionTasks: tasks }));
+              }}
+              onToggleMorningMissionTaskToday={(taskId: string) => {
+                const today = getTodayDateStr();
+                setDb((prev) => {
+                  const logs = prev.morningMissionLogs || [];
+                  const existing = logs.find((l) => l.date === today);
+                  if (!existing) {
+                    return {
+                      ...prev,
+                      morningMissionLogs: [
+                        { date: today, completedTaskIds: [taskId] },
+                        ...logs,
+                      ],
+                    };
+                  }
+                  const hasTask = existing.completedTaskIds.includes(taskId);
+                  const nextIds = hasTask
+                    ? existing.completedTaskIds.filter((id) => id !== taskId)
+                    : [...existing.completedTaskIds, taskId];
+                  return {
+                    ...prev,
+                    morningMissionLogs: logs.map((l) =>
+                      l.date === today ? { ...l, completedTaskIds: nextIds } : l
+                    ),
+                  };
+                });
+              }}
+              onSaveAlarmProSettings={(alarmProSettings: AlarmProSettings) => {
+                setDb((prev) => ({ ...prev, alarmProSettings }));
               }}
               onSaveAlarm={(alarm) => {
                 // Allow a newly saved/updated alarm to ring if scheduled for the current minute

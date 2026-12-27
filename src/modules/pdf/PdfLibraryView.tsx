@@ -30,6 +30,11 @@ import {
   Sun,
   Moon,
   BookOpen,
+  AlignLeft,
+  Crop,
+  Smartphone,
+  Eye,
+  Ruler,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -54,7 +59,21 @@ import {
   PdfReadingTheme,
 } from './PdfPageCanvasEditor';
 import { PdfCoverThumbnail } from './PdfCoverThumbnail';
-import { saveOrShareBlob, setKeepScreenOn } from '../../core/nativeAndroid';
+import { PdfReflowReader } from './PdfReflowReader';
+import { StructuredDocReader } from './StructuredDocReader';
+import {
+  ParsedStructuredDocument,
+  detectDocumentFormat,
+  getDocumentMimeType,
+  isValidZipHeader,
+  parseEpubDocument,
+  parsePptxDocument,
+} from './documentArchiveParser';
+import {
+  saveOrShareBlob,
+  setKeepScreenOn,
+  setNativeScreenOrientation,
+} from '../../core/nativeAndroid';
 import { exportAnnotatedPdfBytes } from './pdfExportAnnotations';
 import { printPdfBytesSafely } from '../../core/pdfPrintHelper';
 
@@ -66,8 +85,165 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 
 const PDF_THEME_PREF_KEY = 'learvexa_pdf_theme_v1';
 const PDF_VIEW_PREF_KEY = 'learvexa_pdf_library_view_v1';
+const PDF_READER_PREFS_KEY = 'learvexa_pdf_reader_prefs_v1';
 
 type LibrarySortMode = 'recent' | 'title' | 'progress' | 'size';
+type OrientationPref = 'auto' | 'portrait' | 'landscape';
+type FormatFilter = 'all' | 'pdf' | 'pptx' | 'epub';
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getUnitLabels(fmt: 'pdf' | 'pptx' | 'epub') {
+  if (fmt === 'pptx') return { singular: 'Slide', plural: 'Slides', short: 's.' };
+  if (fmt === 'epub') return { singular: 'Chapter', plural: 'Chapters', short: 'ch.' };
+  return { singular: 'Page', plural: 'Pages', short: 'p.' };
+}
+
+interface StoredReaderPrefs {
+  autoCropMargins: boolean;
+  brightness: number;
+  warmth: number;
+  keepAwake: boolean;
+  readingRuler: boolean;
+  rulerYPercent: number;
+  reflowFontSize: number;
+  reflowLineHeight: number;
+  ttsSpeed: number;
+  ttsAutoAdvance: boolean;
+}
+
+const DEFAULT_READER_PREFS: StoredReaderPrefs = {
+  autoCropMargins: false,
+  brightness: 100,
+  warmth: 0,
+  keepAwake: true,
+  readingRuler: false,
+  rulerYPercent: 42,
+  reflowFontSize: 17,
+  reflowLineHeight: 1.65,
+  ttsSpeed: 1,
+  ttsAutoAdvance: true,
+};
+
+function readStoredReaderPrefs(): StoredReaderPrefs {
+  try {
+    const raw = localStorage.getItem(PDF_READER_PREFS_KEY);
+    if (!raw) return DEFAULT_READER_PREFS;
+    const parsed = JSON.parse(raw) as Partial<StoredReaderPrefs>;
+    return {
+      autoCropMargins: Boolean(parsed.autoCropMargins),
+      brightness:
+        typeof parsed.brightness === 'number'
+          ? Math.min(100, Math.max(50, parsed.brightness))
+          : 100,
+      warmth:
+        typeof parsed.warmth === 'number'
+          ? Math.min(60, Math.max(0, parsed.warmth))
+          : 0,
+      keepAwake: typeof parsed.keepAwake === 'boolean' ? parsed.keepAwake : true,
+      readingRuler: Boolean(parsed.readingRuler),
+      rulerYPercent:
+        typeof parsed.rulerYPercent === 'number'
+          ? Math.min(85, Math.max(12, parsed.rulerYPercent))
+          : 42,
+      reflowFontSize:
+        typeof parsed.reflowFontSize === 'number'
+          ? Math.min(28, Math.max(14, parsed.reflowFontSize))
+          : 17,
+      reflowLineHeight:
+        typeof parsed.reflowLineHeight === 'number'
+          ? Math.min(2.0, Math.max(1.4, parsed.reflowLineHeight))
+          : 1.65,
+      ttsSpeed:
+        typeof parsed.ttsSpeed === 'number' && parsed.ttsSpeed >= 0.75 && parsed.ttsSpeed <= 2
+          ? parsed.ttsSpeed
+          : 1,
+      ttsAutoAdvance:
+        typeof parsed.ttsAutoAdvance === 'boolean' ? parsed.ttsAutoAdvance : true,
+    };
+  } catch {
+    return DEFAULT_READER_PREFS;
+  }
+}
+
+function detectSafeContentCropBox(
+  sourceCanvas: HTMLCanvasElement
+): { sx: number; sy: number; sw: number; sh: number } | null {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  if (w < 40 || h < 40) return null;
+
+  const sampleW = Math.min(220, w);
+  const scale = sampleW / w;
+  const sampleH = Math.max(20, Math.round(h * scale));
+
+  const probe = document.createElement('canvas');
+  probe.width = sampleW;
+  probe.height = sampleH;
+  const pCtx = probe.getContext('2d', { willReadFrequently: true });
+  if (!pCtx) return null;
+  pCtx.drawImage(sourceCanvas, 0, 0, sampleW, sampleH);
+
+  let data: Uint8ClampedArray;
+  try {
+    data = pCtx.getImageData(0, 0, sampleW, sampleH).data;
+  } catch {
+    return null;
+  }
+
+  let minX = sampleW;
+  let minY = sampleH;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < sampleH; y++) {
+    const rowOff = y * sampleW * 4;
+    for (let x = 0; x < sampleW; x++) {
+      const i = rowOff + x * 4;
+      const a = data[i + 3];
+      if (a < 20) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      // Treat near-white pixels as outer margin
+      if (r < 242 || g < 242 || b < 242) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) return null;
+
+  const padX = Math.max(2, Math.round(sampleW * 0.025));
+  const padY = Math.max(2, Math.round(sampleH * 0.02));
+  const cx0 = Math.max(0, minX - padX);
+  const cy0 = Math.max(0, minY - padY);
+  const cx1 = Math.min(sampleW, maxX + 1 + padX);
+  const cy1 = Math.min(sampleH, maxY + 1 + padY);
+
+  const cwRatio = (cx1 - cx0) / sampleW;
+  const chRatio = (cy1 - cy0) / sampleH;
+
+  // Skip crop if margins are already tiny or content looks suspiciously empty
+  if (cwRatio < 0.32 || chRatio < 0.25) return null;
+  if (cwRatio > 0.94 && chRatio > 0.94) return null;
+
+  return {
+    sx: Math.round(cx0 / scale),
+    sy: Math.round(cy0 / scale),
+    sw: Math.max(20, Math.round((cx1 - cx0) / scale)),
+    sh: Math.max(20, Math.round((cy1 - cy0) / scale)),
+  };
+}
 
 function readStoredTheme(): PdfReadingTheme {
   try {
@@ -131,6 +307,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   // Reader State
   const [activeDoc, setActiveDoc] = useState<PDFDocumentRecord | null>(null);
   const [pdfProxy, setPdfProxy] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
+  const [structuredDoc, setStructuredDoc] = useState<ParsedStructuredDocument | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   // Relative zoom multiplier: 1.0 = crisp Fit-to-Width on the active device
   const [zoomScale, setZoomScale] = useState(1.0);
@@ -141,6 +318,9 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     typeof window !== 'undefined' ? window.innerWidth : 400
   );
   const [readingTheme, setReadingTheme] = useState<PdfReadingTheme>(readStoredTheme);
+  const [readerMode, setReaderMode] = useState<'pdf' | 'reflow'>('pdf');
+  const [readerPrefs, setReaderPrefs] = useState<StoredReaderPrefs>(readStoredReaderPrefs);
+  const [orientationPref, setOrientationPref] = useState<OrientationPref>('auto');
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showJumpModal, setShowJumpModal] = useState(false);
@@ -156,9 +336,12 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   const [zenReadMode, setZenReadMode] = useState(false);
   const [docTextQuery, setDocTextQuery] = useState('');
   const [textMatches, setTextMatches] = useState<Array<{ page: number; excerpt: string }>>([]);
+  const [hasSearchedDoc, setHasSearchedDoc] = useState(false);
   const [searchingDoc, setSearchingDoc] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
 
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -195,6 +378,23 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     }
   };
 
+  const updateReaderPrefs = useCallback((patch: Partial<StoredReaderPrefs>) => {
+    setReaderPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(PDF_READER_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSetOrientation = useCallback((next: OrientationPref) => {
+    setOrientationPref(next);
+    void setNativeScreenOrientation(next);
+  }, []);
+
   const flashZoomBadge = useCallback(() => {
     setShowZoomBadge(true);
     if (zoomBadgeTimerRef.current !== null) {
@@ -221,17 +421,29 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   // Close 3-dot card menu when clicking anywhere outside
   useEffect(() => {
     if (!openCardMenuId) return;
-    const onOutside = () => setOpenCardMenuId(null);
+    const onOutside = () => {
+      setOpenCardMenuId(null);
+      setConfirmDeleteDocId(null);
+    };
     window.addEventListener('click', onOutside);
     return () => window.removeEventListener('click', onOutside);
   }, [openCardMenuId]);
 
-  // Keep screen awake while actively reading a PDF document
+  // Keep screen awake while actively reading a PDF document (respects user toggle)
   useEffect(() => {
     if (!activeDoc) return;
-    void setKeepScreenOn(true);
+    void setKeepScreenOn(readerPrefs.keepAwake);
     return () => {
       void setKeepScreenOn(false);
+    };
+  }, [activeDoc?.id, readerPrefs.keepAwake]);
+
+  // Reset orientation lock cleanly when exiting reader or unmounting
+  useEffect(() => {
+    if (!activeDoc) return;
+    return () => {
+      void setNativeScreenOrientation('auto');
+      setOrientationPref('auto');
     };
   }, [activeDoc?.id]);
 
@@ -259,7 +471,9 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           if (prev) void prev.cleanup().catch(() => {});
           return null;
         });
+        setStructuredDoc(null);
         setZenReadMode(false);
+        setReaderMode('pdf');
         setControlsVisible(true);
         setZoomScale(1.0);
         setScrubPage(null);
@@ -344,7 +558,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
   // PC Keyboard Navigation (ArrowLeft/Right, PageUp/Down, +/-/0 zoom, Escape)
   useEffect(() => {
-    if (!activeDoc || !pdfProxy) return;
+    const maxPages = pdfProxy?.numPages ?? structuredDoc?.sections.length ?? 0;
+    if (!activeDoc || maxPages === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -358,17 +573,17 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
-        setCurrentPage((p) => Math.min(pdfProxy.numPages, p + 1));
+        setCurrentPage((p) => Math.min(maxPages, p + 1));
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         setCurrentPage((p) => Math.max(1, p - 1));
-      } else if (e.key === '+' || e.key === '=') {
+      } else if (pdfProxy && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
         applyZoom(zoomScale + 0.15);
-      } else if (e.key === '-' || e.key === '_') {
+      } else if (pdfProxy && (e.key === '-' || e.key === '_')) {
         e.preventDefault();
         applyZoom(zoomScale - 0.15);
-      } else if (e.key === '0') {
+      } else if (pdfProxy && e.key === '0') {
         e.preventDefault();
         applyZoom(1.0);
       } else if (e.key === 'Escape') {
@@ -389,6 +604,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   }, [
     activeDoc,
     pdfProxy,
+    structuredDoc,
     showSidebarTools,
     showMoreMenu,
     showJumpModal,
@@ -405,46 +621,108 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
     try {
       for (const file of Array.from(files)) {
-        if (
-          file.type !== 'application/pdf' &&
-          !file.name.toLowerCase().endsWith('.pdf')
-        ) {
-          setImportError(`Skipped "${file.name}": only valid PDF files are accepted.`);
+        const lowerName = file.name.toLowerCase();
+        if (lowerName.endsWith('.ppt') && !lowerName.endsWith('.pptx')) {
+          setImportError(
+            `"${file.name}" uses the old binary .ppt format. Please save it as .pptx or .pdf and import again.`
+          );
           continue;
         }
+
+        const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+        const isPptx = lowerName.endsWith('.pptx');
+        const isEpub = lowerName.endsWith('.epub');
+
+        if (!isPdf && !isPptx && !isEpub) {
+          setImportError(
+            `Skipped "${file.name}": only .pdf, .pptx, and .epub files are supported.`
+          );
+          continue;
+        }
+
         const buffer = await file.arrayBuffer();
-        const headerBytes = new Uint8Array(buffer.slice(0, 5));
-        const headerStr = String.fromCharCode(...headerBytes);
-        if (!headerStr.startsWith('%PDF-')) {
-          setImportError(`"${file.name}" failed local PDF header validation.`);
-          continue;
-        }
-
-        const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
-        const doc = await loadingTask.promise;
-        const totalPages = doc.numPages;
-        await doc.cleanup().catch(() => {});
-        await loadingTask.destroy().catch(() => {});
-        const docId = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-        await savePdfBlob(docId, buffer);
-
         const nowIso = new Date().toISOString();
-        onAddPdfDocument({
-          id: docId,
-          title: file.name.replace(/\.pdf$/i, ''),
-          fileName: file.name,
-          fileSizeBytes: file.size,
-          subjectId: importSubjectId,
-          totalPages,
-          addedAt: nowIso,
-          lastOpenedAt: nowIso,
-          hasLocalBlob: true,
-        });
+
+        if (isPdf) {
+          const headerBytes = new Uint8Array(buffer.slice(0, 5));
+          const headerStr = String.fromCharCode(...headerBytes);
+          if (!headerStr.startsWith('%PDF-')) {
+            setImportError(`"${file.name}" failed local PDF header validation.`);
+            continue;
+          }
+
+          const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
+          const doc = await loadingTask.promise;
+          const totalPages = doc.numPages;
+          await doc.cleanup().catch(() => {});
+          await loadingTask.destroy().catch(() => {});
+          const docId = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+          await savePdfBlob(docId, buffer);
+
+          onAddPdfDocument({
+            id: docId,
+            title: file.name.replace(/\.pdf$/i, ''),
+            fileName: file.name,
+            fileSizeBytes: file.size,
+            subjectId: importSubjectId,
+            totalPages,
+            addedAt: nowIso,
+            lastOpenedAt: nowIso,
+            hasLocalBlob: true,
+            docFormat: 'pdf',
+          });
+        } else if (isPptx) {
+          if (!isValidZipHeader(buffer)) {
+            setImportError(`"${file.name}" failed local .pptx validation.`);
+            continue;
+          }
+          const parsed = await parsePptxDocument(
+            buffer.slice(0),
+            file.name.replace(/\.pptx$/i, '')
+          );
+          const docId = `pptx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          await savePdfBlob(docId, buffer);
+          onAddPdfDocument({
+            id: docId,
+            title: parsed.title,
+            fileName: file.name,
+            fileSizeBytes: file.size,
+            subjectId: importSubjectId,
+            totalPages: Math.max(1, parsed.sections.length),
+            addedAt: nowIso,
+            lastOpenedAt: nowIso,
+            hasLocalBlob: true,
+            docFormat: 'pptx',
+          });
+        } else if (isEpub) {
+          if (!isValidZipHeader(buffer)) {
+            setImportError(`"${file.name}" failed local .epub validation.`);
+            continue;
+          }
+          const parsed = await parseEpubDocument(
+            buffer.slice(0),
+            file.name.replace(/\.epub$/i, '')
+          );
+          const docId = `epub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          await savePdfBlob(docId, buffer);
+          onAddPdfDocument({
+            id: docId,
+            title: parsed.title,
+            fileName: file.name,
+            fileSizeBytes: file.size,
+            subjectId: importSubjectId,
+            totalPages: Math.max(1, parsed.sections.length),
+            addedAt: nowIso,
+            lastOpenedAt: nowIso,
+            hasLocalBlob: true,
+            docFormat: 'epub',
+          });
+        }
       }
     } catch (err) {
       setImportError(
-        err instanceof Error ? err.message : 'Failed to import local PDF file.'
+        err instanceof Error ? err.message : 'Failed to import local document.'
       );
     } finally {
       setIsImporting(false);
@@ -458,36 +736,85 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       if (prev) void prev.cleanup().catch(() => {});
       return null;
     });
+    setStructuredDoc(null);
     setActiveTool('hand');
     setShowEditToolbar(false);
     setShowSidebarTools(false);
     setShowMoreMenu(false);
     setShowJumpModal(false);
     setZenReadMode(false);
+    setReaderMode('pdf');
     setControlsVisible(true);
     setZoomScale(1.0);
     setScrubPage(null);
     setDisplaySize({ w: 0, h: 0 });
+    setDocTextQuery('');
+    setTextMatches([]);
+    setHasSearchedDoc(false);
+    setHighlightInput('');
+    setNoteInput('');
+    setPageTextExcerpt('');
+    void setKeepScreenOn(false);
+    void setNativeScreenOrientation('auto');
+    setOrientationPref('auto');
   }, []);
 
   const openReader = async (docRecord: PDFDocumentRecord) => {
     setReaderError('');
     setOpenCardMenuId(null);
+    setConfirmDeleteDocId(null);
+    setDocTextQuery('');
+    setTextMatches([]);
+    setHasSearchedDoc(false);
+    setHighlightInput('');
+    setNoteInput('');
+    setPageTextExcerpt('');
+    const fmt = detectDocumentFormat(docRecord.fileName, docRecord.docFormat);
     try {
       const blobBuffer = await getPdfBlob(docRecord.id);
       if (!blobBuffer) {
         setReaderError(
-          'This PDF file is not available on this device. Please re-import it.'
+          'This file is not available on this device. Please re-import it.'
         );
         return;
       }
-      const loaded = await pdfjsLib.getDocument({ data: blobBuffer.slice(0) }).promise;
       const savedProgress = db.pdfProgress[docRecord.id];
+
+      if (fmt === 'pptx' || fmt === 'epub') {
+        const parsed =
+          fmt === 'pptx'
+            ? await parsePptxDocument(blobBuffer.slice(0), docRecord.title)
+            : await parseEpubDocument(blobBuffer.slice(0), docRecord.title);
+        const startPage = Math.min(
+          Math.max(1, parsed.sections.length),
+          Math.max(1, savedProgress?.lastReadPage || 1)
+        );
+        lastSavedPageRef.current = `${docRecord.id}:${startPage}`;
+        setPdfProxy((prev) => {
+          if (prev) void prev.cleanup().catch(() => {});
+          return null;
+        });
+        setStructuredDoc(parsed);
+        setActiveDoc(docRecord);
+        setCurrentPage(startPage);
+        setPageTextExcerpt(
+          (parsed.sections[startPage - 1]?.plainText || '').slice(0, 320)
+        );
+        setZoomScale(1.0);
+        setControlsVisible(true);
+        setShowMoreMenu(false);
+        setShowJumpModal(false);
+        setZenReadMode(typeof window !== 'undefined' && window.innerWidth < 768);
+        return;
+      }
+
+      const loaded = await pdfjsLib.getDocument({ data: blobBuffer.slice(0) }).promise;
       const startPage = Math.min(
         loaded.numPages,
         Math.max(1, savedProgress?.lastReadPage || 1)
       );
       lastSavedPageRef.current = `${docRecord.id}:${startPage}`;
+      setStructuredDoc(null);
       setPdfProxy((prev) => {
         if (prev) void prev.cleanup().catch(() => {});
         return loaded;
@@ -502,16 +829,16 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       setZenReadMode(typeof window !== 'undefined' && window.innerWidth < 768);
     } catch (err) {
       setReaderError(
-        err instanceof Error ? err.message : 'Unable to open local PDF document.'
+        err instanceof Error ? err.message : 'Unable to open local document.'
       );
     }
   };
 
-  // Render active page crisply at Fit-to-Width * zoomScale * HiDPI DPR
+  // Render active page crisply at Fit-to-Width * zoomScale * HiDPI DPR (with optional safe Auto Margin Crop)
   useEffect(() => {
     let cancelled = false;
     async function render() {
-      if (!pdfProxy || !canvasRef.current || !activeDoc) return;
+      if (!pdfProxy || !canvasRef.current || !activeDoc || readerMode !== 'pdf') return;
       try {
         const page = await pdfProxy.getPage(currentPage);
         if (cancelled) return;
@@ -524,25 +851,72 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
         const cssScale = fitScale * zoomScale;
         const displayViewport = page.getViewport({ scale: cssScale });
-        const cssW = Math.max(1, Math.round(displayViewport.width));
-        const cssH = Math.max(1, Math.round(displayViewport.height));
+        const rawCssW = Math.max(1, Math.round(displayViewport.width));
+        const rawCssH = Math.max(1, Math.round(displayViewport.height));
 
         // Clamp DPR cleanly so high-zoom renders stay fast & memory-safe on low-end Android phones
         const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-        const maxSafeDpr = cssW * cssH > 2_500_000 ? 1 : Math.min(rawDpr, 2);
+        const maxSafeDpr = rawCssW * rawCssH > 2_500_000 ? 1 : Math.min(rawDpr, 2);
         const renderViewport = page.getViewport({ scale: cssScale * maxSafeDpr });
 
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-        canvas.width = Math.max(1, Math.floor(renderViewport.width));
-        canvas.height = Math.max(1, Math.floor(renderViewport.height));
 
-        setDisplaySize((prev) =>
-          prev.w === cssW && prev.h === cssH ? prev : { w: cssW, h: cssH }
-        );
+        const useMarginCrop = readerPrefs.autoCropMargins && !showEditToolbar;
+        if (useMarginCrop) {
+          const tempCanvas = document.createElement('canvas');
+          tempCanvas.width = Math.max(1, Math.floor(renderViewport.width));
+          tempCanvas.height = Math.max(1, Math.floor(renderViewport.height));
+          const tCtx = tempCanvas.getContext('2d');
+          if (!tCtx) return;
 
-        await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+          await page.render({ canvasContext: tCtx, viewport: renderViewport, canvas: tempCanvas })
+            .promise;
+          if (cancelled) return;
+
+          const crop = detectSafeContentCropBox(tempCanvas);
+          if (crop) {
+            const zoomedCssW = rawCssW;
+            const zoomedCssH = Math.max(1, Math.round((crop.sh / crop.sw) * zoomedCssW));
+            const outDpr = zoomedCssW * zoomedCssH > 2_500_000 ? 1 : Math.min(rawDpr, 2);
+            canvas.width = Math.max(1, Math.floor(zoomedCssW * outDpr));
+            canvas.height = Math.max(1, Math.floor(zoomedCssH * outDpr));
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(
+              tempCanvas,
+              crop.sx,
+              crop.sy,
+              crop.sw,
+              crop.sh,
+              0,
+              0,
+              canvas.width,
+              canvas.height
+            );
+            setDisplaySize((prev) =>
+              prev.w === zoomedCssW && prev.h === zoomedCssH ? prev : { w: zoomedCssW, h: zoomedCssH }
+            );
+          } else {
+            canvas.width = tempCanvas.width;
+            canvas.height = tempCanvas.height;
+            ctx.drawImage(tempCanvas, 0, 0);
+            setDisplaySize((prev) =>
+              prev.w === rawCssW && prev.h === rawCssH ? prev : { w: rawCssW, h: rawCssH }
+            );
+          }
+        } else {
+          canvas.width = Math.max(1, Math.floor(renderViewport.width));
+          canvas.height = Math.max(1, Math.floor(renderViewport.height));
+
+          setDisplaySize((prev) =>
+            prev.w === rawCssW && prev.h === rawCssH ? prev : { w: rawCssW, h: rawCssH }
+          );
+
+          await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+        }
+
         if (!cancelled) {
           setCanvasRenderTick((t) => t + 1);
         }
@@ -563,11 +937,25 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [pdfProxy, currentPage, zoomScale, containerWidth, activeDoc?.id]);
+  }, [
+    pdfProxy,
+    currentPage,
+    zoomScale,
+    containerWidth,
+    activeDoc?.id,
+    readerMode,
+    readerPrefs.autoCropMargins,
+    showEditToolbar,
+  ]);
 
-  // Persist last-read page cleanly ONLY when page/doc changes (decoupled from zoom & fullscreen)
+  // Persist last-read page/slide/chapter cleanly ONLY when page/doc changes
   useEffect(() => {
-    if (!activeDoc || !pdfProxy) return;
+    if (!activeDoc || (!pdfProxy && !structuredDoc)) return;
+    if (structuredDoc) {
+      setPageTextExcerpt(
+        (structuredDoc.sections[currentPage - 1]?.plainText || '').slice(0, 320)
+      );
+    }
     const key = `${activeDoc.id}:${currentPage}`;
     if (lastSavedPageRef.current === key) return;
     lastSavedPageRef.current = key;
@@ -593,7 +981,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       },
       isNewPageAdvance ? 1 : 0
     );
-  }, [activeDoc, pdfProxy, currentPage, onUpdatePdfProgress]);
+  }, [activeDoc, pdfProxy, structuredDoc, currentPage, onUpdatePdfProgress]);
 
   // Reset horizontal scroll neatly to top-left when flipping pages while zoomed near fit-width
   useEffect(() => {
@@ -661,6 +1049,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
   const handleRemoveDocument = async (docId: string) => {
     setOpenCardMenuId(null);
+    setConfirmDeleteDocId(null);
     await deletePdfBlob(docId).catch(() => {});
     onDeletePdfDocument(docId);
     if (activeDoc?.id === docId) {
@@ -670,14 +1059,34 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
   const handleSearchInsidePdf = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pdfProxy || !docTextQuery.trim()) {
+    if ((!pdfProxy && !structuredDoc) || !docTextQuery.trim()) {
       setTextMatches([]);
+      setHasSearchedDoc(false);
       return;
     }
     setSearchingDoc(true);
+    setHasSearchedDoc(true);
     const q = docTextQuery.trim().toLowerCase();
     const hits: Array<{ page: number; excerpt: string }> = [];
     try {
+      if (structuredDoc) {
+        for (const section of structuredDoc.sections) {
+          const fullText = section.plainText || '';
+          const idx = fullText.toLowerCase().indexOf(q);
+          if (idx >= 0) {
+            const start = Math.max(0, idx - 35);
+            const end = Math.min(fullText.length, idx + q.length + 55);
+            hits.push({
+              page: section.index,
+              excerpt: fullText.slice(start, end).trim(),
+            });
+          }
+        }
+        setTextMatches(hits);
+        return;
+      }
+
+      if (!pdfProxy) return;
       for (let p = 1; p <= pdfProxy.numPages; p++) {
         const page = await pdfProxy.getPage(p);
         const content = await page.getTextContent();
@@ -701,11 +1110,13 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     setOpenCardMenuId(null);
     const buf = await getPdfBlob(doc.id);
     if (!buf) {
-      setReaderError('Local PDF binary missing.');
+      setReaderError('Local document file missing.');
       return;
     }
+    const fmt = detectDocumentFormat(doc.fileName, doc.docFormat);
+    const mime = getDocumentMimeType(fmt);
 
-    if (action === 'print') {
+    if (action === 'print' && fmt === 'pdf') {
       const annotationsMap = db.pdfProgress[doc.id]?.annotations || {};
       const hasMarks = Object.values(annotationsMap).some((arr) => arr && arr.length > 0);
       const printableBytes = hasMarks
@@ -727,7 +1138,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       return;
     }
 
-    const blob = new Blob([buf], { type: 'application/pdf' });
+    const blob = new Blob([buf], { type: mime });
     await saveOrShareBlob(blob, doc.fileName, {
       title: doc.title,
       share: true,
@@ -881,15 +1292,31 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     }
   };
 
+  const availableFormats = useMemo(() => {
+    const set = new Set<'pdf' | 'pptx' | 'epub'>();
+    for (const d of db.pdfDocuments) {
+      set.add(detectDocumentFormat(d.fileName, d.docFormat));
+    }
+    return set;
+  }, [db.pdfDocuments]);
+
+  const hasGeneralDocs = useMemo(
+    () => db.pdfDocuments.some((d) => !d.subjectId || d.subjectId === 'general'),
+    [db.pdfDocuments]
+  );
+
   const filteredDocs = useMemo(() => {
     const list = db.pdfDocuments.filter((doc) => {
+      const fmt = detectDocumentFormat(doc.fileName, doc.docFormat);
+      const matchesFormat = formatFilter === 'all' || fmt === formatFilter;
+      const docSubject = doc.subjectId || 'general';
       const matchesSubject =
-        selectedSubjectFilter === 'all' || doc.subjectId === selectedSubjectFilter;
+        selectedSubjectFilter === 'all' || docSubject === selectedSubjectFilter;
       const matchesSearch =
         !searchQuery.trim() ||
         doc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         doc.fileName.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesSubject && matchesSearch;
+      return matchesFormat && matchesSubject && matchesSearch;
     });
 
     const sorted = [...list];
@@ -907,7 +1334,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       sorted.sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
     }
     return sorted;
-  }, [db.pdfDocuments, db.pdfProgress, selectedSubjectFilter, searchQuery, sortMode]);
+  }, [db.pdfDocuments, db.pdfProgress, formatFilter, selectedSubjectFilter, searchQuery, sortMode]);
 
   const continueDoc = useMemo(() => {
     if (db.pdfDocuments.length === 0) return null;
@@ -917,9 +1344,12 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   }, [db.pdfDocuments]);
 
   // =========================================================================
-  // ACTIVE IMMERSIVE PDF READER VIEW
+  // ACTIVE IMMERSIVE DOCUMENT READER VIEW (PDF + PPTX + EPUB)
   // =========================================================================
-  if (activeDoc && pdfProxy) {
+  if (activeDoc && (pdfProxy || structuredDoc)) {
+    const isStructured = Boolean(structuredDoc);
+    const activeFmt = detectDocumentFormat(activeDoc.fileName, activeDoc.docFormat);
+    const activeUnits = getUnitLabels(activeFmt);
     const progress = db.pdfProgress[activeDoc.id];
     const isBookmarked = progress?.bookmarks.includes(currentPage) ?? false;
     const docNotes = db.studyNotes.filter((n) => n.documentId === activeDoc.id);
@@ -944,6 +1374,13 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
     const handleToggleEditToolbar = () => {
       setShowMoreMenu(false);
+      if (readerMode === 'reflow') {
+        setReaderMode('pdf');
+        setShowEditToolbar(true);
+        setActiveTool('pen');
+        setControlsVisible(true);
+        return;
+      }
       setShowEditToolbar((prev) => {
         const next = !prev;
         if (!next) {
@@ -980,7 +1417,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         : 'bg-[#090C0E]';
 
     const bottomScrubBar = (
-      <div className="w-full max-w-2xl rounded-2xl bg-[#121719]/92 backdrop-blur-md border border-white/[0.12] px-3 sm:px-3.5 py-2 shadow-2xl flex items-center gap-2.5">
+      <div className="w-full max-w-2xl rounded-2xl bg-[#121719]/95 backdrop-blur-md border border-white/[0.12] px-3 sm:px-3.5 py-2 shadow-2xl flex items-center gap-2.5">
         {/* Desktop/Tablet Prev Stepper (hidden on phone — swipe/edge-tap/slider used instead) */}
         <button
           type="button"
@@ -1045,34 +1482,38 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           <ChevronRight className="w-4 h-4" />
         </button>
 
-        {/* Desktop/Tablet Compact Zoom Stepper (hidden on phone — pinch/double-tap & More menu used instead) */}
-        <span className="hidden md:block h-5 w-px bg-white/[0.1] mx-0.5 shrink-0" />
-        <div className="hidden md:flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => applyZoom(zoomScale - 0.15)}
-            className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40"
-            aria-label="Zoom out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => applyZoom(1.0)}
-            title="Reset to Fit Width (0)"
-            className="min-h-[40px] sm:min-h-[34px] min-w-[48px] px-1.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono tabular-nums text-[#929B9B] hover:text-[#F5F7F7]"
-          >
-            {displayedZoomPercent}%
-          </button>
-          <button
-            type="button"
-            onClick={() => applyZoom(zoomScale + 0.15)}
-            className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40"
-            aria-label="Zoom in"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {/* Desktop/Tablet Compact Zoom Stepper (PDF only) */}
+        {!isStructured && (
+          <>
+            <span className="hidden md:block h-5 w-px bg-white/[0.1] mx-0.5 shrink-0" />
+            <div className="hidden md:flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => applyZoom(zoomScale - 0.15)}
+                className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40"
+                aria-label="Zoom out"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyZoom(1.0)}
+                title="Reset to Fit Width (0)"
+                className="min-h-[40px] sm:min-h-[34px] min-w-[48px] px-1.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-[11px] font-mono tabular-nums text-[#929B9B] hover:text-[#F5F7F7]"
+              >
+                {displayedZoomPercent}%
+              </button>
+              <button
+                type="button"
+                onClick={() => applyZoom(zoomScale + 0.15)}
+                className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40"
+                aria-label="Zoom in"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </>
+        )}
       </div>
     );
 
@@ -1088,7 +1529,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         <div
           className={
             zenReadMode
-              ? `fixed top-0 inset-x-0 z-20 px-2.5 sm:px-5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-[#0D1012]/92 backdrop-blur-md border-b border-white/[0.08] transition-all duration-200 transform-gpu ${
+              ? `fixed top-0 inset-x-0 z-20 px-2.5 sm:px-5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-[#0D1012]/95 backdrop-blur-md border-b border-white/[0.08] transition-all duration-200 transform-gpu ${
                   effectiveControlsVisible
                     ? 'translate-y-0 opacity-100'
                     : '-translate-y-full opacity-0 pointer-events-none'
@@ -1112,8 +1553,9 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   {activeDoc.title}
                 </h2>
                 <p className="text-[11px] font-mono tabular-nums text-[#929B9B] truncate">
-                  p.{currentPage}/{activeDoc.totalPages} · {pagePct}%
-                  {totalAnnotationCount > 0 ? ` · ${totalAnnotationCount} marks` : ''}
+                  {activeUnits.short}
+                  {currentPage}/{activeDoc.totalPages} · {pagePct}%
+                  {!isStructured && totalAnnotationCount > 0 ? ` · ${totalAnnotationCount} marks` : ''}
                 </p>
               </div>
             </div>
@@ -1122,8 +1564,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               <button
                 type="button"
                 onClick={handleToggleBookmark}
-                title={isBookmarked ? 'Remove Bookmark' : 'Bookmark Page'}
-                aria-label={isBookmarked ? 'Remove Bookmark' : 'Bookmark Page'}
+                title={isBookmarked ? `Remove Bookmark` : `Bookmark ${activeUnits.singular}`}
+                aria-label={isBookmarked ? `Remove Bookmark` : `Bookmark ${activeUnits.singular}`}
                 className={`min-h-[38px] min-w-[38px] px-2 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                   isBookmarked
                     ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
@@ -1136,22 +1578,53 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleToggleEditToolbar}
-                title={showEditToolbar ? 'Done Editing' : 'Pen & Highlight Tools'}
-                aria-label={showEditToolbar ? 'Done Editing' : 'Edit PDF'}
-                className={`min-h-[38px] min-w-[38px] px-2 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  showEditToolbar
-                    ? 'bg-[#00D68F] border-[#00D68F] text-[#050607]'
-                    : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50'
-                }`}
-              >
-                <PenTool className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {showEditToolbar ? 'Done' : 'Edit'}
-                </span>
-              </button>
+              {!isStructured && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setReaderMode((m) => {
+                        const next = m === 'pdf' ? 'reflow' : 'pdf';
+                        if (next === 'reflow') {
+                          setShowEditToolbar(false);
+                          setActiveTool('hand');
+                        }
+                        return next;
+                      });
+                    }}
+                    title={readerMode === 'reflow' ? 'Switch to Original PDF View' : 'Switch to Mobile Text Reflow & Read-Aloud'}
+                    aria-label={readerMode === 'reflow' ? 'Switch to PDF View' : 'Switch to Text Reflow'}
+                    className={`hidden sm:inline-flex min-h-[38px] min-w-[38px] px-2.5 rounded-xl border text-xs font-semibold items-center justify-center gap-1.5 transition-colors ${
+                      readerMode === 'reflow'
+                        ? 'bg-[#00D68F] border-[#00D68F] text-[#050607]'
+                        : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50'
+                    }`}
+                  >
+                    <AlignLeft className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">
+                      {readerMode === 'reflow' ? 'PDF' : 'Text'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleEditToolbar}
+                    title={showEditToolbar ? 'Done Editing' : 'Pen & Highlight Tools'}
+                    aria-label={showEditToolbar ? 'Done Editing' : 'Edit PDF'}
+                    className={`hidden sm:inline-flex min-h-[38px] min-w-[38px] px-3 rounded-xl border text-xs font-semibold items-center justify-center gap-1.5 transition-colors ${
+                      showEditToolbar
+                        ? 'bg-[#00D68F] border-[#00D68F] text-[#050607]'
+                        : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/50'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">
+                      {showEditToolbar ? 'Done' : 'Edit'}
+                    </span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -1213,15 +1686,15 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
         {/* Transient Live Zoom Indicator Pill (shows during pinch-to-zoom or zoom button tap) */}
         {(liveZoomPreview !== null || showZoomBadge) && (
-          <div className="fixed top-[max(4.5rem,calc(env(safe-area-inset-top)+3.75rem))] left-1/2 -translate-x-1/2 z-[88] pointer-events-none px-3 py-1 rounded-full bg-[#121719]/92 border border-white/[0.15] text-xs font-mono tabular-nums text-[#00D68F] shadow-xl">
+          <div className="fixed top-[max(4.5rem,calc(env(safe-area-inset-top)+3.75rem))] left-1/2 -translate-x-1/2 z-[88] pointer-events-none px-3 py-1 rounded-full bg-[#121719]/95 border border-white/[0.15] text-xs font-mono tabular-nums text-[#00D68F] shadow-xl">
             {displayedZoomPercent}%
           </div>
         )}
 
-        {/* Scrub Preview Bubble while dragging page slider */}
+        {/* Scrub Preview Bubble while dragging page/slide/chapter slider */}
         {scrubPage !== null && (
           <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[88] pointer-events-none px-3.5 py-1.5 rounded-full bg-[#00D68F] text-[#050607] text-xs font-mono font-semibold tabular-nums shadow-xl">
-            Page {scrubPage} of {activeDoc.totalPages}
+            {activeUnits.singular} {scrubPage} of {activeDoc.totalPages}
           </div>
         )}
 
@@ -1238,53 +1711,136 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           </div>
         )}
 
-        {/* Pure Full-Bleed Gesture-Enabled PDF Canvas */}
-        <div
-          ref={readerScrollRef}
-          onClick={(e) => {
-            if (e.target === readerScrollRef.current && activeTool === 'hand') {
-              setControlsVisible((v) => !v);
-            }
-          }}
-          className={
-            zenReadMode
-              ? `flex-1 min-h-0 w-full overflow-auto ${readerCanvasBg} px-1.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex items-start ${
-                  displaySize.w > containerWidth - 16 ? 'justify-start' : 'justify-center'
-                }`
-              : `rounded-2xl ${readerCanvasBg} border border-white/[0.08] p-2 sm:p-5 overflow-auto flex min-h-[70dvh] ${
-                  displaySize.w > containerWidth - 32 ? 'justify-start' : 'justify-center'
-                }`
-          }
-        >
+        {/* Pure Full-Bleed Gesture-Enabled PDF Canvas OR Reflow OR PPTX/EPUB Structured Reader */}
+        {structuredDoc ? (
+          <StructuredDocReader
+            doc={structuredDoc}
+            docId={activeDoc.id}
+            currentPage={currentPage}
+            readingTheme={readingTheme}
+            fontSize={readerPrefs.reflowFontSize}
+            lineHeight={readerPrefs.reflowLineHeight}
+            ttsSpeed={readerPrefs.ttsSpeed}
+            ttsAutoAdvance={readerPrefs.ttsAutoAdvance}
+            controlsVisible={effectiveControlsVisible}
+            zenReadMode={zenReadMode}
+            onFontSizeChange={(v) => updateReaderPrefs({ reflowFontSize: v })}
+            onLineHeightChange={(v) => updateReaderPrefs({ reflowLineHeight: v })}
+            onTtsSpeedChange={(v) => updateReaderPrefs({ ttsSpeed: v })}
+            onTtsAutoAdvanceChange={(v) => updateReaderPrefs({ ttsAutoAdvance: v })}
+            onPageChange={setCurrentPage}
+            onToggleControls={() => setControlsVisible((v) => !v)}
+          />
+        ) : readerMode === 'reflow' && pdfProxy ? (
+          <PdfReflowReader
+            pdfProxy={pdfProxy}
+            docId={activeDoc.id}
+            currentPage={currentPage}
+            totalPages={activeDoc.totalPages}
+            readingTheme={readingTheme}
+            fontSize={readerPrefs.reflowFontSize}
+            lineHeight={readerPrefs.reflowLineHeight}
+            ttsSpeed={readerPrefs.ttsSpeed}
+            ttsAutoAdvance={readerPrefs.ttsAutoAdvance}
+            controlsVisible={effectiveControlsVisible}
+            zenReadMode={zenReadMode}
+            onFontSizeChange={(v) => updateReaderPrefs({ reflowFontSize: v })}
+            onLineHeightChange={(v) => updateReaderPrefs({ reflowLineHeight: v })}
+            onTtsSpeedChange={(v) => updateReaderPrefs({ ttsSpeed: v })}
+            onTtsAutoAdvanceChange={(v) => updateReaderPrefs({ ttsAutoAdvance: v })}
+            onPrevPage={handlePrevPage}
+            onNextPage={handleNextPage}
+            onSwitchToPdfView={() => setReaderMode('pdf')}
+            onToggleControls={() => setControlsVisible((v) => !v)}
+          />
+        ) : (
           <div
-            className={`m-auto transition-[margin] ${
-              zenReadMode ? 'py-12' : 'py-1'
-            }`}
+            ref={readerScrollRef}
+            onClick={(e) => {
+              if (e.target === readerScrollRef.current && activeTool === 'hand') {
+                setControlsVisible((v) => !v);
+              }
+            }}
+            className={
+              zenReadMode
+                ? `flex-1 min-h-0 w-full overflow-auto ${readerCanvasBg} px-1.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex items-start ${
+                    displaySize.w > containerWidth - 16 ? 'justify-start' : 'justify-center'
+                  }`
+                : `rounded-2xl ${readerCanvasBg} border border-white/[0.08] p-2 sm:p-5 overflow-auto flex min-h-[70dvh] ${
+                    displaySize.w > containerWidth - 32 ? 'justify-start' : 'justify-center'
+                  }`
+            }
           >
-            <PdfPageCanvasEditor
-              pdfCanvasRef={canvasRef}
-              renderTick={canvasRenderTick}
-              activeTool={activeTool}
-              activeColor={activeColor}
-              strokeSize={strokeSize}
-              annotations={pageAnnotations}
-              onCommitPageAnnotations={(next) => commitPageAnnotations(next)}
-              onPrevPage={handlePrevPage}
-              onNextPage={handleNextPage}
-              canPrev={currentPage > 1}
-              canNext={currentPage < activeDoc.totalPages}
-              focusLockEmbedded={focusLockEmbedded}
-              zoomScale={zoomScale}
-              displayWidth={displaySize.w}
-              displayHeight={displaySize.h}
-              readingTheme={readingTheme}
-              onZoomChange={applyZoom}
-              onLiveZoomPreview={setLiveZoomPreview}
-              onDoubleTapZoom={handleDoubleTapZoom}
-              onToggleControls={() => setControlsVisible((v) => !v)}
-            />
+            <div
+              className={`m-auto transition-[margin] ${
+                zenReadMode ? 'py-12' : 'py-1'
+              }`}
+            >
+              <PdfPageCanvasEditor
+                pdfCanvasRef={canvasRef}
+                renderTick={canvasRenderTick}
+                activeTool={activeTool}
+                activeColor={activeColor}
+                strokeSize={strokeSize}
+                annotations={pageAnnotations}
+                onCommitPageAnnotations={(next) => commitPageAnnotations(next)}
+                onPrevPage={handlePrevPage}
+                onNextPage={handleNextPage}
+                canPrev={currentPage > 1}
+                canNext={currentPage < activeDoc.totalPages}
+                focusLockEmbedded={focusLockEmbedded}
+                zoomScale={zoomScale}
+                displayWidth={displaySize.w}
+                displayHeight={displaySize.h}
+                readingTheme={readingTheme}
+                onZoomChange={applyZoom}
+                onLiveZoomPreview={setLiveZoomPreview}
+                onDoubleTapZoom={handleDoubleTapZoom}
+                onToggleControls={() => setControlsVisible((v) => !v)}
+              />
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Draggable Reading Ruler (Focus Line Guide) */}
+        {readerPrefs.readingRuler && (
+          <div
+            style={{ top: `${readerPrefs.rulerYPercent}%` }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!e.buttons) return;
+              e.stopPropagation();
+              const pct = (e.clientY / Math.max(1, window.innerHeight)) * 100;
+              updateReaderPrefs({
+                rulerYPercent: Math.min(85, Math.max(12, Math.round(pct * 10) / 10)),
+              });
+            }}
+            className="fixed inset-x-0 z-[82] -translate-y-1/2 h-11 bg-[#00D68F]/[0.11] border-y-2 border-[#00D68F]/55 touch-none cursor-ns-resize flex items-center justify-end pr-3"
+            aria-label="Draggable reading guide line"
+            title="Drag up or down to follow the line you are reading"
+          >
+            <span className="px-2 py-0.5 rounded-full bg-[#0D1012]/80 border border-[#00D68F]/40 text-[10px] font-medium text-[#00D68F] select-none pointer-events-none">
+              Drag Guide
+            </span>
+          </div>
+        )}
+
+        {/* Warm Eye-Care Tint + Software Brightness Dimmer Overlays (non-blocking) */}
+        {readerPrefs.warmth > 0 && (
+          <div
+            className="fixed inset-0 z-[84] pointer-events-none"
+            style={{ backgroundColor: `rgba(255, 152, 56, ${(readerPrefs.warmth / 100) * 0.45})` }}
+          />
+        )}
+        {readerPrefs.brightness < 100 && (
+          <div
+            className="fixed inset-0 z-[85] pointer-events-none"
+            style={{ backgroundColor: `rgba(0, 0, 0, ${((100 - readerPrefs.brightness) / 100) * 0.85})` }}
+          />
+        )}
 
         {/* Tiny subtle reading progress hairline at bottom when HUD is hidden */}
         {zenReadMode && !effectiveControlsVisible && (
@@ -1325,7 +1881,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="mobile-sheet-enter w-full sm:w-72 rounded-t-2xl sm:rounded-2xl bg-[#121719] border border-white/[0.12] p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-4 space-y-3.5 shadow-2xl"
+                className="mobile-sheet-enter w-full sm:w-80 max-h-[85dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#121719] border border-white/[0.12] p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-4 space-y-3.5 shadow-2xl"
               >
                 <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
 
@@ -1375,72 +1931,206 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   </div>
                 </div>
 
-                {/* Accessibility / Fallback Zoom Controls */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-[#929B9B]">
-                    <span>Zoom (Pinch or double-tap)</span>
-                    <span className="font-mono text-[#00D68F]">
-                      {Math.round(zoomScale * 100)}%
-                    </span>
+                {/* Accessibility / Fallback Zoom Controls (PDF Canvas view only) */}
+                {!isStructured && readerMode === 'pdf' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#929B9B]">
+                      <span>Zoom (Pinch or double-tap)</span>
+                      <span className="font-mono text-[#00D68F]">
+                        {Math.round(zoomScale * 100)}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyZoom(zoomScale - 0.2)}
+                        className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
+                        aria-label="Zoom out"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                        Out
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyZoom(1.0)}
+                        className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
+                        aria-label="Fit to width"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Fit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyZoom(zoomScale + 0.2)}
+                        className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
+                        aria-label="Zoom in"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                        In
+                      </button>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => applyZoom(zoomScale - 0.2)}
-                      className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
-                      aria-label="Zoom out"
-                    >
-                      <ZoomOut className="w-3.5 h-3.5" />
-                      Out
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyZoom(1.0)}
-                      className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
-                      aria-label="Fit to width"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Fit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyZoom(zoomScale + 0.2)}
-                      className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1"
-                      aria-label="Zoom in"
-                    >
-                      <ZoomIn className="w-3.5 h-3.5" />
-                      In
-                    </button>
-                  </div>
-                </div>
+                )}
 
-                {/* Accessibility Page Step Controls */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handlePrevPage}
-                    disabled={currentPage <= 1}
-                    className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] disabled:opacity-35 inline-flex items-center justify-center gap-1"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    Prev
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenJumpModal}
-                    className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-mono text-[#F5F7F7]"
-                  >
-                    Go to #
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextPage}
-                    disabled={currentPage >= activeDoc.totalPages}
-                    className="min-h-[38px] rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs text-[#F5F7F7] disabled:opacity-35 inline-flex items-center justify-center gap-1"
-                  >
-                    Next
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                {/* Mobile Quick Actions for PDF (kept inside More on narrow phones to keep top bar clean) */}
+                {!isStructured && (
+                  <div className="grid grid-cols-2 gap-1.5 sm:hidden">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        setReaderMode((m) => {
+                          const next = m === 'pdf' ? 'reflow' : 'pdf';
+                          if (next === 'reflow') {
+                            setShowEditToolbar(false);
+                            setActiveTool('hand');
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 ${
+                        readerMode === 'reflow'
+                          ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                          : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                      }`}
+                    >
+                      <AlignLeft className="w-3.5 h-3.5" />
+                      {readerMode === 'reflow' ? 'PDF View' : 'Text Reflow'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleEditToolbar}
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 ${
+                        showEditToolbar
+                          ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                          : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                      }`}
+                    >
+                      <PenTool className="w-3.5 h-3.5" />
+                      {showEditToolbar ? 'Done Editing' : 'Annotate'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Mobile & Tablet Smart Reading Toggles */}
+                <div className="pt-2 border-t border-white/[0.08] space-y-2.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {!isStructured && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateReaderPrefs({ autoCropMargins: !readerPrefs.autoCropMargins })
+                        }
+                        disabled={readerMode === 'reflow' || showEditToolbar}
+                        className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-40 col-span-2 ${
+                          readerPrefs.autoCropMargins && readerMode === 'pdf' && !showEditToolbar
+                            ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                            : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                        }`}
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        {readerPrefs.autoCropMargins ? 'Auto Margin Crop: ON' : 'Auto Margin Crop'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateReaderPrefs({ readingRuler: !readerPrefs.readingRuler })
+                      }
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 ${
+                        readerPrefs.readingRuler
+                          ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                          : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                      }`}
+                    >
+                      <Ruler className="w-3.5 h-3.5" />
+                      {readerPrefs.readingRuler ? 'Guide: ON' : 'Reading Guide'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateReaderPrefs({ keepAwake: !readerPrefs.keepAwake })
+                      }
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 ${
+                        readerPrefs.keepAwake
+                          ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                          : 'bg-[#0D1012] border-white/[0.08] text-[#F5F7F7]'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      {readerPrefs.keepAwake ? 'Awake: ON' : 'Screen Sleep'}
+                    </button>
+                  </div>
+
+                  {/* Brightness Dimmer & Warm Eye-Care Tint */}
+                  <div className="space-y-2 rounded-xl bg-[#0D1012] border border-white/[0.08] p-2.5">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#929B9B]">
+                        <span>Dimmer Brightness</span>
+                        <span className="font-mono text-[#F5F7F7]">{readerPrefs.brightness}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={100}
+                        value={readerPrefs.brightness}
+                        onChange={(e) =>
+                          updateReaderPrefs({ brightness: Number(e.target.value) })
+                        }
+                        className="w-full h-1.5 accent-[#00D68F] cursor-pointer"
+                        aria-label="Reader brightness dimmer"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#929B9B]">
+                        <span>Warm Eye-Care Tint</span>
+                        <span className="font-mono text-amber-400">{readerPrefs.warmth}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={60}
+                        value={readerPrefs.warmth}
+                        onChange={(e) =>
+                          updateReaderPrefs({ warmth: Number(e.target.value) })
+                        }
+                        className="w-full h-1.5 accent-amber-400 cursor-pointer"
+                        aria-label="Warm eye-care tint"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Orientation Lock (Android Mobile & Tablet) */}
+                  <div className="space-y-1">
+                    <p className="text-[11px] text-[#929B9B] inline-flex items-center gap-1">
+                      <Smartphone className="w-3 h-3" />
+                      Screen Orientation
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'auto', label: 'Auto' },
+                          { id: 'portrait', label: 'Portrait' },
+                          { id: 'landscape', label: 'Landscape' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSetOrientation(opt.id)}
+                          className={`min-h-[34px] px-2 rounded-xl border text-[11px] font-medium ${
+                            orientationPref === opt.id
+                              ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                              : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* View Mode + Print / Share */}
@@ -1464,18 +2154,20 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     </span>
                   </button>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMoreMenu(false);
-                        void handleShareOrPrintDoc(activeDoc, 'print');
-                      }}
-                      className="min-h-[40px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      Print
-                    </button>
+                  <div className={isStructured ? 'grid grid-cols-1 gap-1.5' : 'grid grid-cols-2 gap-1.5'}>
+                    {!isStructured && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMoreMenu(false);
+                          void handleShareOrPrintDoc(activeDoc, 'print');
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Print
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1510,7 +2202,9 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                 className="w-full max-w-xs rounded-2xl bg-[#121719] border border-white/[0.12] p-4 space-y-3 shadow-2xl"
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-[#F5F7F7]">Jump to Page</h3>
+                  <h3 className="text-sm font-semibold text-[#F5F7F7]">
+                    Jump to {activeUnits.singular}
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setShowJumpModal(false)}
@@ -1520,7 +2214,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   </button>
                 </div>
                 <p className="text-xs text-[#929B9B]">
-                  Enter a page number between 1 and {activeDoc.totalPages}.
+                  Enter a {activeUnits.singular.toLowerCase()} number between 1 and {activeDoc.totalPages}.
                 </p>
                 <input
                   type="number"
@@ -1572,7 +2266,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                       Study Tools &amp; Notes
                     </h3>
                     <p className="text-[11px] text-[#929B9B]">
-                      Page {currentPage} of {activeDoc.totalPages}
+                      {activeUnits.singular} {currentPage} of {activeDoc.totalPages}
                     </p>
                   </div>
                   <button
@@ -1585,7 +2279,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   </button>
                 </div>
 
-                {/* Search Inside PDF Text */}
+                {/* Search Inside Document Text */}
                 <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
                   <h4 className="text-xs font-semibold text-[#F5F7F7]">
                     Search Document Text
@@ -1594,8 +2288,14 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     <input
                       type="text"
                       value={docTextQuery}
-                      onChange={(e) => setDocTextQuery(e.target.value)}
-                      placeholder="Find keyword in PDF..."
+                      onChange={(e) => {
+                        setDocTextQuery(e.target.value);
+                        if (!e.target.value.trim()) {
+                          setTextMatches([]);
+                          setHasSearchedDoc(false);
+                        }
+                      }}
+                      placeholder={`Find keyword in ${activeFmt.toUpperCase()}...`}
                       className="flex-1 min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
                     />
                     <button
@@ -1606,8 +2306,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                       {searchingDoc ? '...' : 'Find'}
                     </button>
                   </form>
-                  {textMatches.length > 0 && (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pt-1">
+                  {textMatches.length > 0 ? (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pt-1">
                       {textMatches.map((hit, idx) => (
                         <button
                           key={`${hit.page}_${idx}`}
@@ -1618,18 +2318,24 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                           }}
                           className="w-full text-left p-2 rounded-lg bg-[#121719] hover:bg-[#171D20] text-xs"
                         >
-                          <span className="font-mono text-[#00D68F]">p.{hit.page}: </span>
+                          <span className="font-mono text-[#00D68F]">
+                            {activeUnits.short}{hit.page}:{' '}
+                          </span>
                           <span className="text-[#929B9B]">{hit.excerpt}</span>
                         </button>
                       ))}
                     </div>
-                  )}
+                  ) : hasSearchedDoc && !searchingDoc ? (
+                    <p className="text-xs text-[#929B9B]">
+                      No matches found for &ldquo;{docTextQuery.trim()}&rdquo;.
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Bookmarks */}
                 <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-2.5">
                   <h4 className="text-xs font-semibold text-[#F5F7F7]">
-                    Bookmarked Pages
+                    Bookmarked {activeUnits.plural}
                   </h4>
                   {progress && progress.bookmarks.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
@@ -1641,9 +2347,9 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                             setCurrentPage(pg);
                             setShowSidebarTools(false);
                           }}
-                          className="min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-lg bg-[#121719] border border-white/[0.08] text-xs font-mono text-[#00D68F] hover:border-[#00D68F]"
+                          className="min-h-[38px] sm:min-h-[34px] px-3 py-1 rounded-lg bg-[#121719] border border-white/[0.08] text-xs font-mono text-[#00D68F] hover:border-[#00D68F]"
                         >
-                          p.{pg}
+                          {activeUnits.short}{pg}
                         </button>
                       ))}
                     </div>
@@ -1656,18 +2362,18 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
                 {/* Text Highlight Capture */}
                 <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-semibold text-[#F5F7F7] inline-flex items-center gap-1.5">
                       <Highlighter className="w-4 h-4 text-[#00D68F]" />
-                      Saved Text Excerpts
+                      Saved Excerpts
                     </h4>
                     {pageTextExcerpt && (
                       <button
                         type="button"
                         onClick={() => setHighlightInput(pageTextExcerpt)}
-                        className="text-[11px] text-[#438BFF] hover:underline"
+                        className="text-[11px] text-[#438BFF] hover:underline shrink-0"
                       >
-                        Grab Page Text
+                        Grab Text
                       </button>
                     )}
                   </div>
@@ -1675,15 +2381,16 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     rows={2}
                     value={highlightInput}
                     onChange={(e) => setHighlightInput(e.target.value)}
-                    placeholder="Save a key quote or definition from this page..."
+                    placeholder={`Save a key quote from this ${activeUnits.singular.toLowerCase()}...`}
                     className="w-full rounded-xl bg-[#121719] border border-white/[0.08] p-2.5 text-xs text-[#F5F7F7]"
                   />
                   <button
                     type="button"
                     onClick={handleSaveHighlight}
-                    className="w-full min-h-[40px] rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-xs font-medium text-[#00D68F]"
+                    disabled={!highlightInput.trim()}
+                    className="w-full min-h-[40px] rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-xs font-medium text-[#00D68F] disabled:opacity-40"
                   >
-                    Save Excerpt (p.{currentPage})
+                    Save Excerpt ({activeUnits.short}{currentPage})
                   </button>
                   {progress && progress.highlights.length > 0 && (
                     <div className="space-y-2 max-h-40 overflow-y-auto pt-2 border-t border-white/[0.06]">
@@ -1700,14 +2407,16 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                             }}
                             className="text-left flex-1 min-w-0 hover:opacity-85"
                           >
-                            <span className="font-mono text-[#00D68F]">p.{hl.page}: </span>
+                            <span className="font-mono text-[#00D68F]">
+                              {activeUnits.short}{hl.page}:{' '}
+                            </span>
                             <span className="text-[#929B9B]">{hl.text}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteHighlight(hl.id)}
                             className="p-1 text-[#929B9B] hover:text-red-400 shrink-0"
-                            aria-label="Delete highlight"
+                            aria-label="Delete excerpt"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1717,35 +2426,57 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   )}
                 </div>
 
-                {/* Personal Page Notes */}
+                {/* Personal Notes */}
                 <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
                   <h4 className="text-xs font-semibold text-[#F5F7F7] inline-flex items-center gap-1.5">
                     <StickyNote className="w-4 h-4 text-[#438BFF]" />
-                    Personal Page Notes
+                    Personal Notes
                   </h4>
                   <textarea
                     rows={3}
                     value={noteInput}
                     onChange={(e) => setNoteInput(e.target.value)}
-                    placeholder={`Write personal notes for page ${currentPage}...`}
+                    placeholder={`Write notes for ${activeUnits.singular.toLowerCase()} ${currentPage}...`}
                     className="w-full rounded-xl bg-[#121719] border border-white/[0.08] p-2.5 text-xs text-[#F5F7F7]"
                   />
                   <button
                     type="button"
                     onClick={handleSavePageNote}
-                    className="w-full min-h-[40px] rounded-xl bg-[#438BFF] text-white text-xs font-semibold"
+                    disabled={!noteInput.trim()}
+                    className="w-full min-h-[40px] rounded-xl bg-[#438BFF] text-white text-xs font-semibold disabled:opacity-40"
                   >
-                    Save Note Locally
+                    Save Note ({activeUnits.short}{currentPage})
                   </button>
                   {docNotes.length > 0 && (
                     <div className="space-y-2 max-h-44 overflow-y-auto pt-2 border-t border-white/[0.06]">
                       {docNotes.map((note) => (
                         <div
                           key={note.id}
-                          className="p-2.5 rounded-lg bg-[#121719] text-xs space-y-1"
+                          className="p-2.5 rounded-lg bg-[#121719] text-xs flex items-start justify-between gap-2"
                         >
-                          <div className="font-medium text-[#F5F7F7]">{note.title}</div>
-                          <div className="text-[#929B9B]">{note.content}</div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (note.pageNumber && note.pageNumber >= 1 && note.pageNumber <= activeDoc.totalPages) {
+                                setCurrentPage(note.pageNumber);
+                                setShowSidebarTools(false);
+                              }
+                            }}
+                            className="text-left flex-1 min-w-0 space-y-1"
+                          >
+                            <div className="font-medium text-[#F5F7F7] truncate">{note.title}</div>
+                            <div className="text-[#929B9B] line-clamp-3">{note.content}</div>
+                          </button>
+                          {onDeleteStudyNote && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteStudyNote(note.id)}
+                              className="p-1 text-[#929B9B] hover:text-red-400 shrink-0"
+                              aria-label="Delete note"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1769,63 +2500,25 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   // REAL PDF LIBRARY VIEW (Continue Reading + Cover Thumbnails + Grid/List)
   // =========================================================================
   return (
-    <div className="space-y-5 pb-8">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-        <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-          {libraryTab === 'flashcards'
-            ? 'Flashcards'
-            : libraryTab === 'notes'
-            ? 'Notes'
-            : 'PDF Library'}
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 overflow-x-auto max-w-full">
-            <button
-              type="button"
-              onClick={() => setLibraryTab('pdfs')}
-              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                libraryTab === 'pdfs'
-                  ? 'bg-[#00D68F] text-[#050607] font-semibold'
-                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span>PDFs ({db.pdfDocuments.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibraryTab('notes')}
-              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                libraryTab === 'notes'
-                  ? 'bg-[#00D68F] text-[#050607] font-semibold'
-                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5 shrink-0" />
-              <span>Note Studio ({(db.studyNotes || []).length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibraryTab('flashcards')}
-              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                libraryTab === 'flashcards'
-                  ? 'bg-[#438BFF] text-white font-semibold'
-                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Flashcards ({(db.flashcards || []).length})</span>
-            </button>
-          </div>
+    <div className="space-y-4 sm:space-y-5 pb-8">
+      {/* Clean Aligned Library Header */}
+      <div className="space-y-3 border-b border-white/[0.08] pb-4">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
+            {libraryTab === 'flashcards'
+              ? 'Flashcards'
+              : libraryTab === 'notes'
+              ? 'Notes'
+              : 'Library'}
+          </h1>
 
           {libraryTab === 'pdfs' && (
-            <>
+            <div className="flex items-center gap-2 shrink-0">
               <select
                 value={importSubjectId}
                 onChange={(e) => setImportSubjectId(e.target.value)}
-                className="h-10 rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-                aria-label="Folder subject for imported PDF"
+                className="hidden sm:block h-10 rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7] max-w-[160px]"
+                aria-label="Folder for imported file"
               >
                 <option value="general">Folder: General</option>
                 {db.subjects.map((sub) => (
@@ -1837,16 +2530,73 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
               <label className="h-10 px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold hover:bg-[#00C07F] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                 <Upload className="w-4 h-4 shrink-0" />
-                <span>{isImporting ? 'Importing...' : 'Import PDF'}</span>
+                <span>{isImporting ? 'Importing...' : 'Import'}</span>
                 <input
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept="application/pdf,.pdf,.pptx,.epub,application/epub+zip,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                   multiple
                   onChange={handleImportFiles}
                   className="hidden"
                 />
               </label>
-            </>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="grid grid-cols-3 sm:inline-flex items-center p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setLibraryTab('pdfs')}
+              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                libraryTab === 'pdfs'
+                  ? 'bg-[#00D68F] text-[#050607] font-semibold'
+                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>Files ({db.pdfDocuments.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLibraryTab('notes')}
+              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                libraryTab === 'notes'
+                  ? 'bg-[#00D68F] text-[#050607] font-semibold'
+                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5 shrink-0" />
+              <span>Notes ({(db.studyNotes || []).length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLibraryTab('flashcards')}
+              className={`h-full px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                libraryTab === 'flashcards'
+                  ? 'bg-[#438BFF] text-white font-semibold'
+                  : 'text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>Cards ({(db.flashcards || []).length})</span>
+            </button>
+          </div>
+
+          {libraryTab === 'pdfs' && (
+            <select
+              value={importSubjectId}
+              onChange={(e) => setImportSubjectId(e.target.value)}
+              className="sm:hidden h-10 w-full rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+              aria-label="Folder for imported file"
+            >
+              <option value="general">Import to: General</option>
+              {db.subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  Import to: {sub.name}
+                </option>
+              ))}
+            </select>
           )}
         </div>
       </div>
@@ -1888,10 +2638,12 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
           )}
 
           {/* Hero Continue Reading Card */}
-          {continueDoc && !searchQuery && selectedSubjectFilter === 'all' && (() => {
+          {continueDoc && !searchQuery && selectedSubjectFilter === 'all' && formatFilter === 'all' && (() => {
             const prog = db.pdfProgress[continueDoc.id];
             const pct = getPdfCompletionPercent(continueDoc, prog);
             const sub = db.subjects.find((s) => s.id === continueDoc.subjectId);
+            const cFmt = detectDocumentFormat(continueDoc.fileName, continueDoc.docFormat);
+            const cUnits = getUnitLabels(cFmt);
             return (
               <div
                 role="button"
@@ -1903,23 +2655,26 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     void openReader(continueDoc);
                   }
                 }}
-                className="group cursor-pointer rounded-2xl bg-gradient-to-br from-[#121719] via-[#121719] to-[#0D1A16] border border-white/[0.1] hover:border-[#00D68F]/50 p-4 sm:p-5 transition-colors flex items-center gap-4"
+                className="group cursor-pointer rounded-2xl bg-gradient-to-br from-white via-white to-emerald-50/80 dark:from-[#121719] dark:via-[#121719] dark:to-[#0D1A16] border border-slate-200/90 dark:border-white/[0.1] hover:border-[#00D68F]/50 shadow-sm dark:shadow-none p-4 sm:p-5 transition-colors flex items-center gap-4"
               >
                 <PdfCoverThumbnail
                   docId={continueDoc.id}
                   title={continueDoc.title}
+                  docFormat={cFmt}
                   className="w-16 h-22 sm:w-20 sm:h-28"
                 />
                 <div className="flex-1 min-w-0 space-y-2">
                   <div className="flex items-center gap-2 text-[11px] font-medium text-[#00D68F]">
                     <span>Continue Reading</span>
-                    <span className="text-[#929B9B]">· {sub?.name || 'General'}</span>
+                    <span className="text-[#929B9B] truncate">
+                      · {cFmt.toUpperCase()} · {sub?.name || 'General'}
+                    </span>
                   </div>
                   <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
                     {continueDoc.title}
                   </h2>
                   <div className="space-y-1.5 max-w-md">
-                    <div className="h-1.5 w-full rounded-full bg-[#0D1012] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-slate-200/90 dark:bg-[#0D1012] overflow-hidden">
                       <div
                         className="h-full bg-[#00D68F] transition-all"
                         style={{ width: `${pct}%` }}
@@ -1927,7 +2682,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#929B9B]">
                       <span>
-                        Page {prog?.lastReadPage || 1} / {continueDoc.totalPages}
+                        {cUnits.singular} {prog?.lastReadPage || 1} / {continueDoc.totalPages}
                       </span>
                       <span className="text-[#00D68F]">{pct}%</span>
                     </div>
@@ -1941,26 +2696,36 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
             );
           })()}
 
-          {/* Subject Folder Filter + Search + Sort + Grid/List Toggle */}
+          {/* Subject Folder Filter + Format Filter + Search + Sort + Grid/List Toggle */}
           <div className="space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
               <div className="relative flex-1 md:max-w-sm">
-                <Search className="w-4 h-4 text-[#929B9B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-[#929B9B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search PDFs..."
-                  className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] pl-10 pr-4 text-xs text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]"
+                  placeholder="Search PDF, PPTX, EPUB..."
+                  className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] pl-10 pr-9 text-xs text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="p-1 text-[#929B9B] hover:text-[#F5F7F7] absolute right-2.5 top-1/2 -translate-y-1/2"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 <select
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as LibrarySortMode)}
-                  aria-label="Sort PDFs"
-                  className="h-10 rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                  aria-label="Sort library files"
+                  className="h-10 flex-1 sm:flex-none rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
                 >
                   <option value="recent">Sort: Recent</option>
                   <option value="title">Sort: Title (A–Z)</option>
@@ -1968,7 +2733,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   <option value="size">Sort: Size</option>
                 </select>
 
-                <div className="inline-flex p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10">
+                <div className="inline-flex p-1 rounded-xl bg-[#121719] border border-white/[0.08] h-10 shrink-0">
                   <button
                     type="button"
                     onClick={() => updateViewMode('grid')}
@@ -2001,7 +2766,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSubjectFilter('all')}
-                className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap border ${
+                className={`min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap border ${
                   selectedSubjectFilter === 'all'
                     ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                     : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -2009,6 +2774,20 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
               >
                 All ({db.pdfDocuments.length})
               </button>
+              {hasGeneralDocs && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjectFilter('general')}
+                  className={`min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap border ${
+                    selectedSubjectFilter === 'general'
+                      ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                      : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                  }`}
+                >
+                  General (
+                  {db.pdfDocuments.filter((d) => !d.subjectId || d.subjectId === 'general').length})
+                </button>
+              )}
               {db.subjects.map((sub) => {
                 const count = db.pdfDocuments.filter((d) => d.subjectId === sub.id).length;
                 return (
@@ -2016,7 +2795,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     key={sub.id}
                     type="button"
                     onClick={() => setSelectedSubjectFilter(sub.id)}
-                    className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap border ${
+                    className={`min-h-[34px] px-3 rounded-xl text-xs font-medium whitespace-nowrap border ${
                       selectedSubjectFilter === sub.id
                         ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                         : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
@@ -2026,32 +2805,70 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                   </button>
                 );
               })}
+
+              {availableFormats.size > 1 && (
+                <>
+                  <span className="h-5 w-px bg-white/[0.1] shrink-0 mx-0.5" />
+                  {(['all', 'pdf', 'pptx', 'epub'] as const)
+                    .filter((f) => f === 'all' || availableFormats.has(f))
+                    .map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => setFormatFilter(fmt)}
+                        className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-mono font-semibold uppercase whitespace-nowrap border ${
+                          formatFilter === fmt
+                            ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                            : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                        }`}
+                      >
+                        {fmt === 'all' ? 'All Types' : fmt}
+                      </button>
+                    ))}
+                </>
+              )}
             </div>
           </div>
 
-          {/* Document Bookshelf (Grid or List with Real Cover Thumbnails & 3-Dot Menu) */}
+          {/* Document Bookshelf (Grid or List with Real Cover Thumbnails & Safe 3-Dot Menu) */}
           {filteredDocs.length === 0 ? (
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-10 text-center space-y-3">
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-8 sm:p-10 text-center space-y-3">
               <FolderOpen className="w-10 h-10 text-[#929B9B] mx-auto" />
               <h3 className="text-base font-semibold text-[#F5F7F7]">
                 {db.pdfDocuments.length === 0
-                  ? 'Your local PDF library is empty'
-                  : 'No matching PDFs in this folder'}
+                  ? 'Your library is empty'
+                  : 'No matching files found'}
               </h3>
               <p className="text-xs text-[#929B9B] max-w-md mx-auto leading-relaxed">
-                Import PDFs from your device for offline reading, bookmarks, and notes.
+                {db.pdfDocuments.length === 0
+                  ? 'Import PDF, PowerPoint (.pptx), or eBook (.epub) files for offline reading, bookmarks, notes, and read-aloud.'
+                  : 'Try clearing your search or switching folders.'}
               </p>
-              <label className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer mt-2">
-                <Plus className="w-4 h-4" />
-                Select PDF from Device
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  multiple
-                  onChange={handleImportFiles}
-                  className="hidden"
-                />
-              </label>
+              {db.pdfDocuments.length === 0 ? (
+                <label className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer mt-2">
+                  <Plus className="w-4 h-4" />
+                  Import PDF / PPTX / EPUB
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf,.pptx,.epub,application/epub+zip,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    multiple
+                    onChange={handleImportFiles}
+                    className="hidden"
+                  />
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedSubjectFilter('all');
+                    setFormatFilter('all');
+                  }}
+                  className="min-h-[38px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
           ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -2059,8 +2876,11 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                 const sub = db.subjects.find((s) => s.id === doc.subjectId);
                 const prog = db.pdfProgress[doc.id];
                 const pct = getPdfCompletionPercent(doc, prog);
-                const sizeMb = (doc.fileSizeBytes / (1024 * 1024)).toFixed(1);
+                const fmt = detectDocumentFormat(doc.fileName, doc.docFormat);
+                const units = getUnitLabels(fmt);
+                const sizeLabel = formatFileSize(doc.fileSizeBytes);
                 const menuOpen = openCardMenuId === doc.id;
+                const confirmingDel = confirmDeleteDocId === doc.id;
                 return (
                   <div
                     key={doc.id}
@@ -2074,6 +2894,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                       <PdfCoverThumbnail
                         docId={doc.id}
                         title={doc.title}
+                        docFormat={fmt}
                         className="w-full aspect-[3/4]"
                       />
                     </button>
@@ -2081,47 +2902,62 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     <div className="space-y-1.5 min-w-0 flex-1 flex flex-col justify-between">
                       <div className="flex items-start gap-1">
                         {renamingId === doc.id ? (
-                          <div className="flex gap-1 flex-1 min-w-0">
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (renameValue.trim() && onRenamePdfDocument) {
+                                onRenamePdfDocument(doc.id, renameValue.trim());
+                              }
+                              setRenamingId(null);
+                            }}
+                            className="flex flex-col gap-1 flex-1 min-w-0"
+                          >
                             <input
                               type="text"
+                              autoFocus
                               value={renameValue}
                               onChange={(e) => setRenameValue(e.target.value)}
-                              className="flex-1 min-w-0 min-h-[40px] sm:min-h-[28px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2 text-[11px] text-[#F5F7F7]"
+                              className="w-full min-h-[32px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2 text-[11px] text-[#F5F7F7]"
                             />
+                            <div className="flex gap-1">
+                              <button
+                                type="submit"
+                                className="flex-1 min-h-[26px] rounded-lg bg-[#00D68F] text-[#050607] text-[10px] font-semibold"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingId(null)}
+                                className="flex-1 min-h-[26px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] text-[10px]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (renameValue.trim() && onRenamePdfDocument) {
-                                  onRenamePdfDocument(doc.id, renameValue.trim());
-                                }
-                                setRenamingId(null);
-                              }}
-                              className="px-2 rounded-lg bg-[#00D68F] text-[#050607] text-[10px] font-semibold shrink-0"
+                              onClick={() => void openReader(doc)}
+                              className="flex-1 min-w-0 text-left text-xs font-semibold text-[#F5F7F7] line-clamp-2 leading-snug"
                             >
-                              Save
+                              {doc.title}
                             </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void openReader(doc)}
-                            className="flex-1 min-w-0 text-left text-xs font-semibold text-[#F5F7F7] line-clamp-2 leading-snug"
-                          >
-                            {doc.title}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteDocId(null);
+                                setOpenCardMenuId(menuOpen ? null : doc.id);
+                              }}
+                              aria-label="File options"
+                              className="p-1 -mr-1 text-[#929B9B] hover:text-[#F5F7F7] shrink-0"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenCardMenuId(menuOpen ? null : doc.id);
-                          }}
-                          aria-label="PDF options"
-                          className="p-1 -mr-1 text-[#929B9B] hover:text-[#F5F7F7] shrink-0"
-                        >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
                       </div>
 
                       <div className="space-y-1">
@@ -2131,10 +2967,10 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#929B9B]">
+                        <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-[#929B9B]">
                           <span className="truncate">{sub?.name || 'General'}</span>
-                          <span>
-                            p.{prog?.lastReadPage || 1}/{doc.totalPages} · {sizeMb}M
+                          <span className="shrink-0">
+                            {units.short}{prog?.lastReadPage || 1}/{doc.totalPages} · {sizeLabel}
                           </span>
                         </div>
                       </div>
@@ -2143,7 +2979,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     {menuOpen && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute right-2 bottom-11 z-30 w-40 rounded-xl bg-[#0D1012] border border-white/[0.14] shadow-2xl p-1 space-y-0.5 text-xs"
+                        className="absolute right-2 bottom-11 z-30 w-44 rounded-xl bg-[#0D1012] border border-white/[0.14] shadow-2xl p-1 space-y-0.5 text-xs"
                       >
                         <button
                           type="button"
@@ -2160,6 +2996,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                               setRenamingId(doc.id);
                               setRenameValue(doc.title);
                               setOpenCardMenuId(null);
+                              setConfirmDeleteDocId(null);
                             }}
                             className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
                           >
@@ -2175,22 +3012,43 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                           <Share2 className="w-3.5 h-3.5" />
                           Share
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleShareOrPrintDoc(doc, 'print')}
-                          className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveDocument(doc.id)}
-                          className="w-full px-2.5 py-2 rounded-lg text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
-                        </button>
+                        {fmt === 'pdf' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleShareOrPrintDoc(doc, 'print')}
+                            className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Print
+                          </button>
+                        )}
+                        {confirmingDel ? (
+                          <div className="flex gap-1 p-1 pt-1.5 border-t border-white/[0.08]">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDocId(null)}
+                              className="flex-1 min-h-[30px] rounded-lg bg-[#121719] text-[#929B9B] text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveDocument(doc.id)}
+                              className="flex-1 min-h-[30px] rounded-lg bg-red-500 text-white text-[11px] font-semibold"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDocId(doc.id)}
+                            className="w-full px-2.5 py-2 rounded-lg text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2203,8 +3061,11 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                 const sub = db.subjects.find((s) => s.id === doc.subjectId);
                 const prog = db.pdfProgress[doc.id];
                 const pct = getPdfCompletionPercent(doc, prog);
-                const sizeMb = (doc.fileSizeBytes / (1024 * 1024)).toFixed(2);
+                const fmt = detectDocumentFormat(doc.fileName, doc.docFormat);
+                const units = getUnitLabels(fmt);
+                const sizeLabel = formatFileSize(doc.fileSizeBytes);
                 const menuOpen = openCardMenuId === doc.id;
+                const confirmingDel = confirmDeleteDocId === doc.id;
                 return (
                   <div
                     key={doc.id}
@@ -2218,32 +3079,44 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                       <PdfCoverThumbnail
                         docId={doc.id}
                         title={doc.title}
+                        docFormat={fmt}
                         className="w-12 h-16"
                       />
                     </button>
 
                     <div className="flex-1 min-w-0 space-y-1.5">
                       {renamingId === doc.id ? (
-                        <div className="flex gap-1.5">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (renameValue.trim() && onRenamePdfDocument) {
+                              onRenamePdfDocument(doc.id, renameValue.trim());
+                            }
+                            setRenamingId(null);
+                          }}
+                          className="flex flex-wrap gap-1.5"
+                        >
                           <input
                             type="text"
+                            autoFocus
                             value={renameValue}
                             onChange={(e) => setRenameValue(e.target.value)}
-                            className="flex-1 min-h-[40px] sm:min-h-[30px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2 text-xs text-[#F5F7F7]"
+                            className="flex-1 min-w-[140px] min-h-[34px] rounded-lg bg-[#0D1012] border border-[#00D68F] px-2.5 text-xs text-[#F5F7F7]"
                           />
                           <button
-                            type="button"
-                            onClick={() => {
-                              if (renameValue.trim() && onRenamePdfDocument) {
-                                onRenamePdfDocument(doc.id, renameValue.trim());
-                              }
-                              setRenamingId(null);
-                            }}
-                            className="px-2.5 rounded-lg bg-[#00D68F] text-[#050607] text-[11px] font-semibold"
+                            type="submit"
+                            className="px-3 min-h-[34px] rounded-lg bg-[#00D68F] text-[#050607] text-[11px] font-semibold"
                           >
                             Save
                           </button>
-                        </div>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingId(null)}
+                            className="px-2.5 min-h-[34px] rounded-lg bg-[#0D1012] border border-white/[0.1] text-[#929B9B] text-[11px]"
+                          >
+                            Cancel
+                          </button>
+                        </form>
                       ) : (
                         <button
                           type="button"
@@ -2254,7 +3127,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                         </button>
                       )}
                       <p className="text-[11px] text-[#929B9B] truncate">
-                        {sub?.name || 'General'} · p.{prog?.lastReadPage || 1}/{doc.totalPages} · {sizeMb} MB
+                        {fmt.toUpperCase()} · {sub?.name || 'General'} · {units.short}
+                        {prog?.lastReadPage || 1}/{doc.totalPages} · {sizeLabel}
                       </p>
                       <div className="h-1 w-full max-w-xs rounded-full bg-[#0D1012] overflow-hidden">
                         <div
@@ -2268,9 +3142,10 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setConfirmDeleteDocId(null);
                         setOpenCardMenuId(menuOpen ? null : doc.id);
                       }}
-                      aria-label="PDF options"
+                      aria-label="File options"
                       className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7] shrink-0"
                     >
                       <MoreVertical className="w-4 h-4" />
@@ -2279,7 +3154,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                     {menuOpen && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute right-3 top-14 z-30 w-40 rounded-xl bg-[#0D1012] border border-white/[0.14] shadow-2xl p-1 space-y-0.5 text-xs"
+                        className="absolute right-3 top-14 z-30 w-44 rounded-xl bg-[#0D1012] border border-white/[0.14] shadow-2xl p-1 space-y-0.5 text-xs"
                       >
                         <button
                           type="button"
@@ -2296,6 +3171,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                               setRenamingId(doc.id);
                               setRenameValue(doc.title);
                               setOpenCardMenuId(null);
+                              setConfirmDeleteDocId(null);
                             }}
                             className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
                           >
@@ -2311,22 +3187,43 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
                           <Share2 className="w-3.5 h-3.5" />
                           Share
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleShareOrPrintDoc(doc, 'print')}
-                          className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveDocument(doc.id)}
-                          className="w-full px-2.5 py-2 rounded-lg text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
-                        </button>
+                        {fmt === 'pdf' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleShareOrPrintDoc(doc, 'print')}
+                            className="w-full px-2.5 py-2 rounded-lg text-left text-[#F5F7F7] hover:bg-white/[0.06] flex items-center gap-2"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Print
+                          </button>
+                        )}
+                        {confirmingDel ? (
+                          <div className="flex gap-1 p-1 pt-1.5 border-t border-white/[0.08]">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDocId(null)}
+                              className="flex-1 min-h-[30px] rounded-lg bg-[#121719] text-[#929B9B] text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveDocument(doc.id)}
+                              className="flex-1 min-h-[30px] rounded-lg bg-red-500 text-white text-[11px] font-semibold"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDocId(doc.id)}
+                            className="w-full px-2.5 py-2 rounded-lg text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

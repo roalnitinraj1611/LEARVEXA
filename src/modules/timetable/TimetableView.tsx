@@ -18,6 +18,7 @@ import {
   TimetableEntry,
 } from '../../core/types';
 import { getCurrentDayOfWeek } from '../../core/storage';
+import { SetupModal } from '../../components/SetupModal';
 
 interface TimetableViewProps {
   db: AppDatabaseState;
@@ -43,6 +44,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   const [viewMode, setViewMode] = useState<'daily' | 'weekly'>('daily');
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(getCurrentDayOfWeek());
   const [editing, setEditing] = useState<TimetableEntry | null>(null);
+  const [isNewEntry, setIsNewEntry] = useState(false);
+  const [entryError, setEntryError] = useState('');
   const [showSubjectForm, setShowSubjectForm] = useState(false);
   const [newSubName, setNewSubName] = useState('');
   const [newSubCode, setNewSubCode] = useState('');
@@ -56,6 +59,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         : pref && db.subjects.some((s) => s.id === pref)
         ? pref
         : db.subjects[0]?.id || 'general';
+    setEntryError('');
+    setIsNewEntry(true);
     setEditing({
       id: `tt_${Date.now()}`,
       subjectId: defaultSub,
@@ -90,7 +95,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     });
     setNewSubName('');
     setNewSubCode('');
-    setShowSubjectForm(false);
   };
 
   return (
@@ -116,189 +120,237 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         </div>
       </div>
 
-      {/* Subject Creator */}
-      {showSubjectForm && (
-        <form
-          onSubmit={handleCreateSubject}
-          className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-4"
-        >
-          <h2 className="text-sm font-semibold text-[#F5F7F7]">Add Study Subject</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={newSubName}
-              onChange={(e) => setNewSubName(e.target.value)}
-              placeholder="Subject name (e.g., Linear Algebra)"
-              className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-            />
-            <input
-              type="text"
-              value={newSubCode}
-              onChange={(e) => setNewSubCode(e.target.value)}
-              placeholder="Code (e.g., MA-204)"
-              className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
-            />
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={newSubHours}
-                onChange={(e) => setNewSubHours(Number(e.target.value))}
-                className="w-24 min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
-              />
-              <span className="text-xs text-[#929B9B]">hrs/wk</span>
-              <button
-                type="submit"
-                className="ml-auto min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
-              >
-                Add
-              </button>
-            </div>
-          </div>
-
-          {db.subjects.length > 0 && (
-            <div className="pt-3 border-t border-white/[0.06] flex flex-wrap gap-2">
-              {db.subjects.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#0D1012] border border-white/[0.08] px-3 py-1.5 text-xs text-[#F5F7F7]"
-                >
-                  <span>{sub.name}</span>
-                  {onDeleteSubject && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSubject(sub.id)}
-                      className="text-[#929B9B] hover:text-rose-400"
-                      aria-label={`Delete ${sub.name}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </form>
-      )}
-
-      {/* Entry Editor */}
-      {editing && (
-        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/40 p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#F5F7F7]">
-              Timetable Entry
-            </h2>
+      {/* Subjects Manager Popup */}
+      <SetupModal
+        open={showSubjectForm}
+        title="Manage Study Subjects"
+        subtitle={`${db.subjects.length} subjects saved`}
+        onClose={() => setShowSubjectForm(false)}
+        maxWidthClass="max-w-lg"
+        onSubmit={handleCreateSubject}
+        footer={
+          <div className="flex items-center justify-between gap-2.5">
             <button
               type="button"
-              onClick={() => setEditing(null)}
-              className="text-xs text-[#929B9B] hover:text-[#F5F7F7]"
+              onClick={() => setShowSubjectForm(false)}
+              className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
             >
-              Cancel
+              Done
+            </button>
+            <button
+              type="submit"
+              className="min-h-[42px] px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              Add Subject
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs text-[#929B9B] mb-1">Subject</label>
-              <select
-                value={editing.subjectId}
-                onChange={(e) =>
-                  setEditing({ ...editing, subjectId: e.target.value })
-                }
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            value={newSubName}
+            onChange={(e) => setNewSubName(e.target.value)}
+            placeholder="Subject name (e.g., Linear Algebra)"
+            className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+          />
+          <input
+            type="text"
+            value={newSubCode}
+            onChange={(e) => setNewSubCode(e.target.value)}
+            placeholder="Code (e.g., MA-204)"
+            className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min={1}
+            max={60}
+            value={newSubHours}
+            onChange={(e) => setNewSubHours(Number(e.target.value))}
+            className="w-24 min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+          />
+          <span className="text-xs text-[#929B9B]">weekly target hours</span>
+        </div>
+
+        {db.subjects.length > 0 && (
+          <div className="pt-3 border-t border-white/[0.06] flex flex-wrap gap-2">
+            {db.subjects.map((sub) => (
+              <div
+                key={sub.id}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0D1012] border border-white/[0.08] px-3 py-1.5 text-xs text-[#F5F7F7]"
               >
-                <option value="general">General Study</option>
-                {db.subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                <span>{sub.name}</span>
+                {onDeleteSubject && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSubject(sub.id)}
+                    className="text-[#929B9B] hover:text-rose-400"
+                    aria-label={`Delete ${sub.name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </SetupModal>
+
+      {/* Timetable Entry Add/Edit Popup */}
+      <SetupModal
+        open={Boolean(editing)}
+        title={isNewEntry ? 'Add Study Block' : 'Edit Study Block'}
+        onClose={() => {
+          setEntryError('');
+          setEditing(null);
+        }}
+        maxWidthClass="max-w-xl"
+        footer={
+          editing ? (
+            <div className="space-y-2">
+              {entryError && (
+                <p className="text-xs text-red-400">{entryError}</p>
+              )}
+              <div className="flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntryError('');
+                    setEditing(null);
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!editing.title.trim()) {
+                      setEntryError('Please enter a session title.');
+                      return;
+                    }
+                    setEntryError('');
+                    onSaveEntry({ ...editing, isSampleData: false });
+                    setEditing(null);
+                  }}
+                  className="min-h-[42px] flex-1 sm:flex-none px-6 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
+                >
+                  Save Block
+                </button>
+              </div>
             </div>
+          ) : null
+        }
+      >
+        {editing && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">Subject</label>
+                <select
+                  value={editing.subjectId}
+                  onChange={(e) =>
+                    setEditing({ ...editing, subjectId: e.target.value })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                >
+                  <option value="general">General Study</option>
+                  {db.subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">Session Title</label>
+                <input
+                  type="text"
+                  value={editing.title}
+                  onChange={(e) => {
+                    setEntryError('');
+                    setEditing({ ...editing, title: e.target.value });
+                  }}
+                  placeholder="e.g., Sorting & Binary Search"
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">Schedule Cadence</label>
+                <select
+                  value={editing.dayOfWeek}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      dayOfWeek: e.target.value as TimetableEntry['dayOfWeek'],
+                    })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                >
+                  <option value="Daily">Daily</option>
+                  {WEEK_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">
+                  Break Duration (mins)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={editing.breakMinutes}
+                  onChange={(e) =>
+                    setEditing({ ...editing, breakMinutes: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">Start Time</label>
+                <input
+                  type="time"
+                  value={editing.startTime}
+                  onChange={(e) =>
+                    setEditing({ ...editing, startTime: e.target.value })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">End Time</label>
+                <input
+                  type="time"
+                  value={editing.endTime}
+                  onChange={(e) =>
+                    setEditing({ ...editing, endTime: e.target.value })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+                />
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs text-[#929B9B] mb-1">Session Title</label>
+              <label className="block text-xs text-[#929B9B] mb-1">Study Target</label>
               <input
                 type="text"
-                value={editing.title}
-                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-                placeholder="e.g., Sorting & Binary Search"
+                value={editing.studyTarget}
+                onChange={(e) =>
+                  setEditing({ ...editing, studyTarget: e.target.value })
+                }
+                placeholder="Specific measurable goal for this block"
                 className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
               />
             </div>
-            <div>
-              <label className="block text-xs text-[#929B9B] mb-1">Schedule Cadence</label>
-              <select
-                value={editing.dayOfWeek}
-                onChange={(e) =>
-                  setEditing({
-                    ...editing,
-                    dayOfWeek: e.target.value as TimetableEntry['dayOfWeek'],
-                  })
-                }
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-              >
-                <option value="Daily">Daily</option>
-                {WEEK_DAYS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-[#929B9B] mb-1">Start Time</label>
-              <input
-                type="time"
-                value={editing.startTime}
-                onChange={(e) =>
-                  setEditing({ ...editing, startTime: e.target.value })
-                }
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-[#929B9B] mb-1">End Time</label>
-              <input
-                type="time"
-                value={editing.endTime}
-                onChange={(e) =>
-                  setEditing({ ...editing, endTime: e.target.value })
-                }
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-[#929B9B] mb-1">
-                Break Duration (mins)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={60}
-                value={editing.breakMinutes}
-                onChange={(e) =>
-                  setEditing({ ...editing, breakMinutes: Number(e.target.value) })
-                }
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
-              />
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-xs text-[#929B9B] mb-1">Study Target</label>
-            <input
-              type="text"
-              value={editing.studyTarget}
-              onChange={(e) =>
-                setEditing({ ...editing, studyTarget: e.target.value })
-              }
-              placeholder="Specific measurable goal for this block"
-              className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[#F5F7F7]">
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[#F5F7F7]">
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -333,21 +385,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                 Auto-Lock App at Start Time
               </label>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!editing.title.trim()) return;
-                onSaveEntry({ ...editing, isSampleData: false });
-                setEditing(null);
-              }}
-              className="min-h-[42px] px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
-            >
-              Save Block
-            </button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SetupModal>
 
       {/* View Switcher & Day Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -504,7 +544,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditing(entry)}
+                      onClick={() => {
+                        setEntryError('');
+                        setIsNewEntry(false);
+                        setEditing(entry);
+                      }}
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7] active:scale-95 transition-transform"
                       aria-label="Edit block"
                     >
