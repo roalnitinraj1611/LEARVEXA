@@ -615,10 +615,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#0D1012]">
                 <div>
                   <div className="font-medium text-[#F5F7F7]">
-                    Launch Focus in Browser Fullscreen
+                    Auto Fullscreen in Flexible Mode
                   </div>
                   <div className="text-xs text-[#929B9B]">
-                    Requests fullscreen when entering distraction-free study.
+                    Strict &amp; Kiosk always use automatic fullscreen; this applies only to Flexible mode.
                   </div>
                 </div>
                 <input
@@ -1026,9 +1026,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }
                       className="w-full min-h-[40px] rounded-xl bg-[#121719] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
                     >
-                      <option value="Strict">Strict App Lock</option>
-                      <option value="DedicatedKiosk">Kiosk Deep Lock</option>
-                      <option value="Normal">Flexible Normal</option>
+                      <option value="Strict">Strict Lock · Full DND Silence</option>
+                      <option value="DedicatedKiosk">Kiosk Lock · Calls &amp; Msgs Allowed</option>
+                      <option value="Normal">Flexible · DND Untouched</option>
                     </select>
                   </div>
 

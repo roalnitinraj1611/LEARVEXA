@@ -87,10 +87,12 @@ import {
   updateOngoingFocusCountdownNotification,
 } from './core/nativeNotifications';
 import {
+  applyNativeFocusDnd,
   hideNativeSplashScreen,
   registerNativeAppStateListener,
   registerNativeBackButton,
   registerNativeShortcutListener,
+  restoreNativeFocusDnd,
   setKeepScreenOn,
   startStrictScreenLock,
   stopStrictScreenLock,
@@ -257,8 +259,16 @@ export default function App() {
   useEffect(() => {
     const stopFocusAudio = () => {
       if (document.visibilityState === 'hidden') {
-        focusCompletionRingEngine.stop();
-        focusAmbientEngine.stop();
+        const curr = activeFocusRef.current;
+        if (
+          !curr ||
+          curr.isPaused ||
+          curr.autoPausedAway ||
+          curr.mode === 'Strict' ||
+          curr.mode === 'DedicatedKiosk'
+        ) {
+          focusAmbientEngine.stop();
+        }
       }
     };
     document.addEventListener('visibilitychange', stopFocusAudio);
@@ -344,7 +354,29 @@ export default function App() {
     saveDatabase(db);
   }, [db]);
 
+  const lastFocusSaveSigRef = useRef<string>('');
   useEffect(() => {
+    // Only write to localStorage when structural Focus state changes (endsAtMs already keeps wall-clock time across crashes)
+    const sig = activeFocus
+      ? [
+          activeFocus.sessionId,
+          activeFocus.mode,
+          activeFocus.isRunning ? 1 : 0,
+          activeFocus.isPaused ? 1 : 0,
+          activeFocus.autoPausedAway ? 1 : 0,
+          activeFocus.awayPausedAtMs ?? '',
+          activeFocus.endsAtMs ?? '',
+          activeFocus.tabSwitches,
+          activeFocus.interruptions,
+          activeFocus.emergencyBreakUsedCount,
+          activeFocus.emergencyBreak?.active ? 1 : 0,
+          activeFocus.emergencyBreak?.endsAtMs ?? '',
+          activeFocus.totalAwaySeconds ?? 0,
+          activeFocus.remainingSeconds === 0 ? 0 : 1,
+        ].join('|')
+      : 'null';
+    if (sig === lastFocusSaveSigRef.current) return;
+    lastFocusSaveSigRef.current = sig;
     saveActiveFocusState(activeFocus);
   }, [activeFocus]);
 
@@ -682,6 +714,8 @@ export default function App() {
           focus.mode === 'DedicatedKiosk' ||
           focus.emergencyBreak?.active)
       ) {
+        // Close nested in-lock modals/tools first, while always keeping the app sealed
+        window.dispatchEvent(new CustomEvent('learvexa:focus-back-intercept', { cancelable: true }));
         return true;
       }
       if (curr.focusFullscreenOpen) {
@@ -814,23 +848,31 @@ export default function App() {
     db.preferences.focusCompletionNotification,
   ]);
 
-  // Keep native Android Screen Pinning + immersive fullscreen active ONLY while Strict / DedicatedKiosk Focus Lock is engaged
+  // Keep native Android Screen Pinning + DND mode synced while Strict / DedicatedKiosk Focus Lock is engaged.
+  // Always restores saved DND when no Strict/Kiosk session is active (including on app reopen after a crash).
   useEffect(() => {
     const isStrictActive = Boolean(
       activeFocus &&
         (activeFocus.mode === 'Strict' || activeFocus.mode === 'DedicatedKiosk')
     );
-    if (isStrictActive) {
+    if (isStrictActive && activeFocus) {
       wasStrictLockedRef.current = true;
       void startStrictScreenLock();
-    } else if (wasStrictLockedRef.current) {
-      wasStrictLockedRef.current = false;
-      void stopStrictScreenLock();
+      void applyNativeFocusDnd(
+        activeFocus.mode === 'DedicatedKiosk' ? 'kiosk' : 'strict'
+      );
+    } else {
+      void restoreNativeFocusDnd();
+      if (wasStrictLockedRef.current) {
+        wasStrictLockedRef.current = false;
+        void stopStrictScreenLock();
+      }
     }
     return () => {
       if (isStrictActive && wasStrictLockedRef.current) {
         wasStrictLockedRef.current = false;
         void stopStrictScreenLock();
+        void restoreNativeFocusDnd();
       }
     };
   }, [activeFocus?.sessionId, activeFocus?.mode]);
@@ -841,7 +883,14 @@ export default function App() {
       Boolean(activeFocus?.isRunning && !activeFocus?.isPaused && !activeFocus?.autoPausedAway) &&
       db.preferences.keepScreenOnDuringFocus !== false;
     void setKeepScreenOn(shouldKeepAwake);
+    const onVisRestore = () => {
+      if (shouldKeepAwake && document.visibilityState === 'visible') {
+        void setKeepScreenOn(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisRestore);
     return () => {
+      document.removeEventListener('visibilitychange', onVisRestore);
       if (shouldKeepAwake) {
         void setKeepScreenOn(false);
       }
@@ -968,22 +1017,27 @@ export default function App() {
   useEffect(() => {
     if (!activeFocus) return;
     const tickFocus = () => {
-      setActiveFocus((prev) => {
-        if (!prev) return prev;
-        const { nextState, event } = reconcileFocusState(prev, Date.now());
-        if (event === 'break_ended_resumed') {
-          playFocusTransitionChime('resume');
-          setFocusFullscreenOpen(true);
-          if (db.preferences.focusFullscreenPreferred) {
-            try {
-              document.documentElement.requestFullscreen?.().catch(() => {});
-            } catch {
-              // Ignore iframe fullscreen restrictions
-            }
+      const prev = activeFocusRef.current;
+      if (!prev) return;
+      const { nextState, event } = reconcileFocusState(prev, Date.now());
+      if (nextState === prev) return;
+      activeFocusRef.current = nextState;
+      setActiveFocus(nextState);
+      if (event === 'break_ended_resumed') {
+        playFocusTransitionChime('resume');
+        setFocusFullscreenOpen(true);
+        if (
+          nextState.mode === 'Strict' ||
+          nextState.mode === 'DedicatedKiosk' ||
+          db.preferences.focusFullscreenPreferred
+        ) {
+          try {
+            document.documentElement.requestFullscreen?.().catch(() => {});
+          } catch {
+            // Ignore iframe fullscreen restrictions
           }
         }
-        return nextState;
-      });
+      }
     };
     const timer = window.setInterval(tickFocus, 1000);
     const onFocusVisibility = () => {
@@ -1025,14 +1079,14 @@ export default function App() {
       const { nextState, awaySeconds } = resumeFromAppSwitchState(curr, Date.now());
       activeFocusRef.current = nextState;
       setActiveFocus(nextState);
-      setFocusAwayNotice(
-        awaySeconds >= 1
-          ? `App switch detected — timer auto-paused for ${formatAwayDuration(
-              awaySeconds
-            )} while you were away and resumed automatically.`
-          : 'Welcome back — timer auto-resumed automatically.'
-      );
-      playFocusTransitionChime('resume');
+      if (awaySeconds >= 2) {
+        setFocusAwayNotice(
+          `App switch detected — timer auto-paused for ${formatAwayDuration(
+            awaySeconds
+          )} while you were away and resumed automatically.`
+        );
+        playFocusTransitionChime('resume');
+      }
     };
 
     const pauseIfStrictAway = () => {
@@ -1093,10 +1147,11 @@ export default function App() {
     };
   }, [db.preferences.focusAutoPauseOnSwitch]);
 
+  const hasActiveFocus = activeFocus !== null;
   // Automatic Scheduled Time Focus Lock Watcher (auto-opens & locks entire app at set times)
   useEffect(() => {
     const checkSchedules = () => {
-      if (activeFocus || navStateRef.current.ringingAlarm) return;
+      if (activeFocusRef.current || navStateRef.current.ringingAlarm) return;
       const due = evaluateDueScheduledAutoLock(db, Date.now());
       if (!due) return;
 
@@ -1117,12 +1172,18 @@ export default function App() {
         maxEmergencyBreaks: db.preferences.focusMaxEmergencyBreaks ?? 2,
       });
 
+      activeFocusRef.current = nextSession;
       setActiveFocus(nextSession);
       setFocusFullscreenOpen(true);
       setActiveSection('focus');
       playFocusTransitionChime('lock');
 
-      if ((due.autoFullscreen || due.mode === 'Normal') && db.preferences.focusFullscreenPreferred) {
+      if (
+        due.mode === 'Strict' ||
+        due.mode === 'DedicatedKiosk' ||
+        due.autoFullscreen ||
+        db.preferences.focusFullscreenPreferred
+      ) {
         try {
           document.documentElement.requestFullscreen?.().catch(() => {});
         } catch {
@@ -1132,10 +1193,17 @@ export default function App() {
     };
 
     checkSchedules();
-    const interval = window.setInterval(checkSchedules, 1000);
-    return () => clearInterval(interval);
+    const interval = window.setInterval(checkSchedules, 2000);
+    const onVisCheck = () => {
+      if (document.visibilityState === 'visible') checkSchedules();
+    };
+    document.addEventListener('visibilitychange', onVisCheck);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisCheck);
+    };
   }, [
-    activeFocus,
+    hasActiveFocus,
     db.focusSchedules,
     db.timetable,
     db.preferences.focusAutoLockTimetable,
@@ -1445,8 +1513,11 @@ export default function App() {
     if (currFocus.scheduledRuleId) {
       markAutoLockKeyHandled(currFocus.scheduledRuleId);
     }
-    const elapsedSeconds =
-      currFocus.plannedMinutes * 60 - currFocus.remainingSeconds;
+    const elapsedSeconds = Math.max(
+      0,
+      (currFocus.initialRemainingSeconds ?? currFocus.plannedMinutes * 60) -
+        currFocus.remainingSeconds
+    );
     const actualMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
     const subjectName =
       db.subjects.find((s) => s.id === currFocus.subjectId)?.name || 'General Study';
@@ -1560,8 +1631,11 @@ export default function App() {
     if (currFocus.scheduledRuleId) {
       markAutoLockKeyHandled(currFocus.scheduledRuleId);
     }
-    const elapsedSeconds =
-      currFocus.plannedMinutes * 60 - currFocus.remainingSeconds;
+    const elapsedSeconds = Math.max(
+      0,
+      (currFocus.initialRemainingSeconds ?? currFocus.plannedMinutes * 60) -
+        currFocus.remainingSeconds
+    );
     const actualMinutes = Math.round(elapsedSeconds / 60);
     const newSession: FocusSession = {
       id: `fs_${nowMs}`,
@@ -1583,6 +1657,7 @@ export default function App() {
     activeFocusRef.current = null;
     setActiveFocus(null);
     setFocusFullscreenOpen(false);
+    setFocusAwayNotice('');
     focusLifecycleRef.current = 'idle';
     setDb((prev) => ({
       ...prev,
@@ -2141,6 +2216,7 @@ export default function App() {
               db={db}
               activeSession={activeFocus}
               lastCompletedSession={lastCompletedFocusReport}
+              completionAlertOpen={Boolean(focusCompletionAlert)}
               onDismissLastReport={() => setLastCompletedFocusReport(null)}
               onSetFullscreenOpen={setFocusFullscreenOpen}
               onStartSession={handleStartFocusSession}
@@ -2202,7 +2278,7 @@ export default function App() {
                 setWakeUpCheckPending(null);
                 setMorningBrief(null);
                 handleStartFocusSession({
-                  subjectId: db.subjects[0]?.id || '',
+                  subjectId: db.subjects[0]?.id || 'general',
                   studyTarget: `${label} Session`,
                   mode: 'Strict',
                   plannedMinutes: minutes,
@@ -2594,22 +2670,12 @@ export default function App() {
           {activeSection === 'study-plan' && (
             <StudyPlanMasterView
               db={db}
-              onSaveStudyPlan={(plan, setActive) => {
-                setDb((prev) => {
-                  const list = prev.studyPlans || [];
-                  const exists = list.some((p) => p.id === plan.id);
-                  const nextPlans = exists
-                    ? list.map((p) => (p.id === plan.id ? plan : p))
-                    : [plan, ...list];
-                  return {
-                    ...prev,
-                    studyPlans: nextPlans,
-                    activeStudyPlanId:
-                      setActive || !prev.activeStudyPlanId
-                        ? plan.id
-                        : prev.activeStudyPlanId,
-                  };
-                });
+              onSaveStudyPlan={(plan) => {
+                setDb((prev) => ({
+                  ...prev,
+                  studyPlans: [plan],
+                  activeStudyPlanId: plan.id,
+                }));
               }}
               onDeleteStudyPlan={(planId) => {
                 setDb((prev) => {
@@ -2631,6 +2697,19 @@ export default function App() {
                   ...prev,
                   activeStudyPlanId: planId,
                 }));
+              }}
+              onStartFocusTask={({ subjectName, taskTitle, estimatedMinutes }) => {
+                const matchedSubject = db.subjects.find(
+                  (s) => s.name.toLowerCase() === subjectName.toLowerCase()
+                );
+                handleStartFocusSession({
+                  subjectId: matchedSubject?.id || db.subjects[0]?.id || 'general',
+                  studyTarget: taskTitle,
+                  mode: db.preferences.focusDefaultMode || 'Strict',
+                  plannedMinutes: Math.max(15, Math.min(240, estimatedMinutes || 60)),
+                  allowPdfInsideLock: true,
+                });
+                setActiveSection('focus');
               }}
             />
           )}
@@ -3325,11 +3404,15 @@ export default function App() {
           onEmergencyExit={handleEmergencyExitFocus}
           awayNotice={focusAwayNotice}
           onDismissAwayNotice={() => setFocusAwayNotice('')}
-          onRecordTabSwitch={() =>
-            setActiveFocus((prev) =>
-              prev ? { ...prev, tabSwitches: prev.tabSwitches + 1 } : prev
-            )
-          }
+          onUpdateAmbientPrefs={(patch) => {
+            setDb((prev) => ({
+              ...prev,
+              preferences: {
+                ...prev.preferences,
+                ...patch,
+              },
+            }));
+          }}
           onUpdateOrientationMode={(focusOrientationMode) => {
             setDb((prev) => ({
               ...prev,

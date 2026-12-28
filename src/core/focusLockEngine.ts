@@ -77,28 +77,53 @@ export function saveActiveFocusState(state: ActiveFocusState | null): void {
   }
 }
 
-export function loadTriggeredAutoLockKeys(todayKey = getTodayDateKey()): Set<string> {
+interface StoredAutoLockMap {
+  date?: string;
+  keys?: string[];
+  byDate?: Record<string, string[]>;
+}
+
+function readAutoLockMap(referenceTodayKey: string): Record<string, string[]> {
   try {
     const raw = localStorage.getItem(TRIGGERED_SCHEDULE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as { date?: string; keys?: string[] };
-    if (parsed.date !== todayKey || !Array.isArray(parsed.keys)) {
-      return new Set();
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as StoredAutoLockMap;
+    const map: Record<string, string[]> = {};
+    if (parsed.byDate && typeof parsed.byDate === 'object') {
+      for (const [k, v] of Object.entries(parsed.byDate)) {
+        if (Array.isArray(v)) map[k] = v.filter((x) => typeof x === 'string');
+      }
+    } else if (parsed.date && Array.isArray(parsed.keys)) {
+      map[parsed.date] = parsed.keys.filter((x) => typeof x === 'string');
     }
-    return new Set(parsed.keys);
+    // Prune entries older than ~3 days to keep localStorage tiny
+    const cutoffKey = getTodayDateKey(
+      new Date(`${referenceTodayKey}T12:00:00`).getTime() - 3 * 86_400_000
+    );
+    for (const k of Object.keys(map)) {
+      if (k < cutoffKey) delete map[k];
+    }
+    return map;
   } catch {
-    return new Set();
+    return {};
   }
 }
 
-export function markAutoLockKeyHandled(triggerKey: string, todayKey = getTodayDateKey()): void {
+export function loadTriggeredAutoLockKeys(dateKey = getTodayDateKey()): Set<string> {
+  const map = readAutoLockMap(getTodayDateKey());
+  return new Set(map[dateKey] || []);
+}
+
+export function markAutoLockKeyHandled(triggerKey: string, dateKey?: string): void {
   try {
-    const existing = loadTriggeredAutoLockKeys(todayKey);
+    const todayKey = getTodayDateKey();
+    const prefixMatch = triggerKey.match(/^(\d{4}-\d{2}-\d{2})_/);
+    const resolvedDateKey = dateKey || (prefixMatch ? prefixMatch[1] : todayKey);
+    const map = readAutoLockMap(todayKey);
+    const existing = new Set(map[resolvedDateKey] || []);
     existing.add(triggerKey);
-    localStorage.setItem(
-      TRIGGERED_SCHEDULE_KEY,
-      JSON.stringify({ date: todayKey, keys: Array.from(existing) })
-    );
+    map[resolvedDateKey] = Array.from(existing);
+    localStorage.setItem(TRIGGERED_SCHEDULE_KEY, JSON.stringify({ byDate: map }));
   } catch {
     // Ignore storage errors
   }
@@ -133,6 +158,7 @@ export function createFocusSessionState(config: {
     mode: config.mode,
     plannedMinutes: Math.max(1, Math.round(config.plannedMinutes)),
     remainingSeconds: remSecs,
+    initialRemainingSeconds: remSecs,
     endsAtMs: nowMs + remSecs * 1000,
     isRunning: true,
     isPaused: false,
@@ -156,6 +182,10 @@ export function startEmergencyBreakState(
   reason: string,
   nowMs = Date.now()
 ): ActiveFocusState {
+  if (state.emergencyBreakUsedCount >= state.maxEmergencyBreaks) {
+    return state;
+  }
+
   // Snapshot exact remaining study seconds before freezing study timer
   const currentStudyRemaining =
     state.isRunning && !state.isPaused && state.endsAtMs
@@ -251,6 +281,7 @@ export function resumeFromAppSwitchState(
       ? Math.max(0, Math.round((nowMs - state.awayPausedAtMs) / 1000))
       : 0;
   const studyRem = Math.max(1, state.remainingSeconds);
+  const isTransientSystemFlash = awaySeconds < 2 && state.tabSwitches > 0;
 
   return {
     nextState: {
@@ -260,6 +291,7 @@ export function resumeFromAppSwitchState(
       autoPausedAway: false,
       awayPausedAtMs: null,
       endsAtMs: nowMs + studyRem * 1000,
+      tabSwitches: isTransientSystemFlash ? state.tabSwitches - 1 : state.tabSwitches,
       totalAwaySeconds: (state.totalAwaySeconds || 0) + awaySeconds,
     },
     awaySeconds,
@@ -378,25 +410,52 @@ export function evaluateDueScheduledAutoLock(
       : []),
   ];
 
+  const yesterdayDate = new Date(nowMs - 86_400_000);
+  const yesterdayKey = getTodayDateKey(nowMs - 86_400_000);
+  const yesterdayDay = DAY_MAP[yesterdayDate.getDay()];
+
   for (const rule of candidates) {
     if (!rule.enabled) continue;
-    if (rule.days.length > 0 && !rule.days.includes(todayDay)) continue;
-
-    const triggerKey = `${todayKey}_${rule.id}`;
-    if (handled.has(triggerKey)) continue;
 
     const startMin = parseTimeToMinutes(rule.startTime);
     const endMin = parseTimeToMinutes(rule.endTime);
     const startSec = startMin * 60;
     const endSec = endMin * 60;
 
-    // Currently supporting same-day windows cleanly, plus simple overnight before midnight
     const isOvernight = endSec <= startSec;
-    const inWindow = isOvernight
-      ? currentSecOfDay >= startSec || currentSecOfDay < endSec
-      : currentSecOfDay >= startSec && currentSecOfDay < endSec;
+    let triggerDateKey = todayKey;
+    let inWindow = false;
+
+    if (isOvernight) {
+      if (currentSecOfDay >= startSec) {
+        // Late-night half belongs to today's schedule date/day
+        const matchesToday = rule.oneTimeDate
+          ? rule.oneTimeDate === todayKey
+          : rule.days.length === 0 || rule.days.includes(todayDay);
+        inWindow = matchesToday;
+        triggerDateKey = todayKey;
+      } else if (currentSecOfDay < endSec) {
+        // Post-midnight half belongs to yesterday's schedule date/day
+        const matchesYesterday = rule.oneTimeDate
+          ? rule.oneTimeDate === yesterdayKey
+          : rule.days.length === 0 || rule.days.includes(yesterdayDay);
+        inWindow = matchesYesterday;
+        triggerDateKey = yesterdayKey;
+      }
+    } else {
+      const matchesToday = rule.oneTimeDate
+        ? rule.oneTimeDate === todayKey
+        : rule.days.length === 0 || rule.days.includes(todayDay);
+      inWindow = matchesToday && currentSecOfDay >= startSec && currentSecOfDay < endSec;
+      triggerDateKey = todayKey;
+    }
 
     if (!inWindow) continue;
+
+    const triggerKey = `${triggerDateKey}_${rule.id}`;
+    const handledForTriggerDate =
+      triggerDateKey === todayKey ? handled : loadTriggeredAutoLockKeys(triggerDateKey);
+    if (handledForTriggerDate.has(triggerKey)) continue;
 
     let remainingSecs = isOvernight
       ? currentSecOfDay >= startSec
@@ -460,7 +519,8 @@ export function getNextArmedAutoLock(
   let best: { rule: ScheduledFocusRule; startsInMinutes: number } | null = null;
   for (const r of rules) {
     if (!r.enabled) continue;
-    if (r.days.length > 0 && !r.days.includes(todayDay)) continue;
+    if (r.oneTimeDate && r.oneTimeDate !== todayKey) continue;
+    if (!r.oneTimeDate && r.days.length > 0 && !r.days.includes(todayDay)) continue;
     if (handled.has(`${todayKey}_${r.id}`)) continue;
     const startMin = parseTimeToMinutes(r.startTime);
     if (startMin > nowMins) {

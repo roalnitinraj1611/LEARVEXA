@@ -413,9 +413,19 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
         ? raw.applicationChecklist
         : baseline.applicationChecklist,
     disciplineWeights: { ...baseline.disciplineWeights, ...(raw.disciplineWeights || {}) },
-    studyPlans: Array.isArray(raw.studyPlans) ? raw.studyPlans : [],
-    activeStudyPlanId:
-      typeof raw.activeStudyPlanId === 'string' ? raw.activeStudyPlanId : null,
+    ...(() => {
+      const rawPlans = Array.isArray(raw.studyPlans) ? raw.studyPlans : [];
+      const activeId =
+        typeof raw.activeStudyPlanId === 'string' ? raw.activeStudyPlanId : null;
+      const singlePlan =
+        (activeId ? rawPlans.find((p) => p.id === activeId) : null) ||
+        rawPlans[0] ||
+        null;
+      return {
+        studyPlans: singlePlan ? [singlePlan] : [],
+        activeStudyPlanId: singlePlan ? singlePlan.id : null,
+      };
+    })(),
     exams: normalizeLegacyExamRecords(raw as Record<string, unknown>),
     vitalPro: {
       themeMode:

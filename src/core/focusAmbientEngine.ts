@@ -112,6 +112,7 @@ class FocusAmbientAudioEngine {
   private activeNodes: AudioNode[] = [];
   private activeSoundId: AmbientSoundId = 'none';
   private previewStopTimer: number | null = null;
+  private noiseBufferCache: Partial<Record<'white' | 'pink' | 'brown', AudioBuffer>> = {};
 
   private ensureContext(): { ctx: AudioContext; gain: GainNode } | null {
     try {
@@ -122,6 +123,7 @@ class FocusAmbientAudioEngine {
       if (!AudioCtx) return null;
       if (!this.ctx || this.ctx.state === 'closed') {
         this.ctx = new AudioCtx();
+        this.noiseBufferCache = {};
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.setValueAtTime(0.001, this.ctx.currentTime);
         this.masterGain.connect(this.ctx.destination);
@@ -139,6 +141,10 @@ class FocusAmbientAudioEngine {
     ctx: AudioContext,
     color: 'white' | 'pink' | 'brown'
   ): AudioBuffer {
+    const cached = this.noiseBufferCache[color];
+    if (cached && cached.sampleRate === ctx.sampleRate) {
+      return cached;
+    }
     const sampleRate = ctx.sampleRate;
     const length = sampleRate * 4;
     const buffer = ctx.createBuffer(2, length, sampleRate);
@@ -171,6 +177,7 @@ class FocusAmbientAudioEngine {
         }
       }
     }
+    this.noiseBufferCache[color] = buffer;
     return buffer;
   }
 
@@ -391,11 +398,11 @@ class FocusAmbientAudioEngine {
   public setVolume(volumePercent: number): void {
     if (!this.ctx || !this.masterGain) return;
     const clamped = Math.max(0, Math.min(100, volumePercent)) / 100;
-    const target = Math.max(0.001, clamped * 0.65);
+    const target = clamped === 0 ? 0 : clamped * 0.65;
     const now = this.ctx.currentTime;
     try {
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(target, now, 0.18);
+      this.masterGain.gain.setTargetAtTime(target, now, 0.14);
     } catch {
       // Ignore
     }
@@ -411,12 +418,15 @@ class FocusAmbientAudioEngine {
       const now = this.ctx.currentTime;
       try {
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(0.001, now);
+        this.masterGain.gain.setValueAtTime(0, now);
       } catch {
         // Ignore
       }
     }
     this.clearActiveNodes();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
   }
 
   public getActiveSoundId(): AmbientSoundId {

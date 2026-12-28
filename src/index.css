@@ -591,21 +591,12 @@ html:not(.dark) .premium-glass-bar {
 
 @keyframes focusTimerBreathe {
   0%, 100% {
-    opacity: 0.18;
-    transform: scale(0.97);
+    opacity: 0.42;
+    transform: scale(0.95);
   }
   50% {
-    opacity: 0.34;
-    transform: scale(1.045);
-  }
-}
-
-@keyframes focusTimerStrokeShimmer {
-  0%, 100% {
-    filter: drop-shadow(0 0 8px rgba(0, 214, 143, 0.32));
-  }
-  50% {
-    filter: drop-shadow(0 0 18px rgba(6, 182, 212, 0.52));
+    opacity: 0.72;
+    transform: scale(1.06);
   }
 }
 
@@ -652,20 +643,21 @@ html:not(.dark) .focus-complete-ring {
 }
 
 .focus-timer-breathe {
-  animation: focusTimerBreathe 3.4s ease-in-out infinite;
+  animation: focusTimerBreathe 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .focus-timer-arc-glow {
-  animation: focusTimerStrokeShimmer 3.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 12px rgba(0, 214, 143, 0.3));
 }
 
-/* Whisper-soft ambient rain overlay for calm Focus Lock rainy presets */
+/* Whisper-soft GPU-composited rain overlay (zero software repaints on Android WebView) */
 @keyframes focusRainDrift {
   0% {
-    background-position: 0px 0px;
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    background-position: -32px 240px;
+    transform: translate3d(-32px, 240px, 0);
   }
 }
 
@@ -686,6 +678,7 @@ html:not(.dark) .focus-complete-ring {
       transparent 66px
     );
   background-size: 200px 240px, 280px 240px;
+  will-change: transform;
   animation: focusRainDrift 3.8s linear infinite;
 }
 
@@ -699,6 +692,7 @@ html:not(.dark) .focus-complete-ring {
       transparent 44px
     );
   background-size: 210px 240px;
+  will-change: transform;
   animation: focusRainDrift 3.4s linear infinite;
 }
 

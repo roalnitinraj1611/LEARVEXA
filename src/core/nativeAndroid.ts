@@ -76,6 +76,10 @@ interface LearvexaLockPlugin {
   startLockTask: () => Promise<{ locked: boolean; error?: string }>;
   stopLockTask: () => Promise<{ locked: boolean }>;
   setOrientation?: (options: { mode: 'portrait' | 'landscape' | 'auto' }) => Promise<{ mode: string; applied?: boolean }>;
+  getDndStatus?: () => Promise<{ supported: boolean; granted: boolean }>;
+  openDndSettings?: () => Promise<{ opened: boolean }>;
+  applyFocusDnd?: (options: { mode: 'strict' | 'kiosk' }) => Promise<{ applied: boolean; granted?: boolean; mode?: string; error?: string }>;
+  restoreFocusDnd?: () => Promise<{ restored: boolean }>;
 }
 
 interface CapacitorAndroidGlobal {
@@ -303,43 +307,62 @@ export async function triggerNativeHaptic(
   }
 }
 
-let webWakeLockSentinel: { release: () => Promise<void> } | null = null;
+let webWakeLockSentinel: {
+  release: () => Promise<void>;
+  released?: boolean;
+  addEventListener?: (type: 'release', listener: () => void) => void;
+} | null = null;
 
 /** Keep the screen awake during Focus Lock sessions or PDF reading (native + web fallback) */
-export async function setKeepScreenOn(keepOn: boolean): Promise<void> {
+export async function setKeepScreenOn(keepOn: boolean): Promise<boolean> {
   const keepAwake = getPlugins()?.KeepAwake;
   if (keepAwake) {
     try {
       if (keepOn) {
         await keepAwake.keepAwake?.();
-      } else {
-        await keepAwake.allowSleep?.();
+        return true;
       }
-      return;
+      await keepAwake.allowSleep?.();
+      return false;
     } catch {
       // Fall back to Screen Wake Lock API
     }
   }
 
-  if (typeof navigator === 'undefined') return;
+  if (typeof navigator === 'undefined') return false;
   const wl = (
     navigator as Navigator & {
-      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{
+          release: () => Promise<void>;
+          released?: boolean;
+          addEventListener?: (type: 'release', listener: () => void) => void;
+        }>;
+      };
     }
   ).wakeLock;
-  if (!wl) return;
+  if (!wl) return false;
 
   try {
     if (keepOn) {
-      if (!webWakeLockSentinel) {
-        webWakeLockSentinel = await wl.request('screen');
+      if (!webWakeLockSentinel || webWakeLockSentinel.released) {
+        const sentinel = await wl.request('screen');
+        sentinel.addEventListener?.('release', () => {
+          if (webWakeLockSentinel === sentinel) {
+            webWakeLockSentinel = null;
+          }
+        });
+        webWakeLockSentinel = sentinel;
       }
-    } else if (webWakeLockSentinel) {
+      return true;
+    }
+    if (webWakeLockSentinel) {
       await webWakeLockSentinel.release();
       webWakeLockSentinel = null;
     }
+    return false;
   } catch {
-    // Ignore browser wake lock denial
+    return false;
   }
 }
 
@@ -532,6 +555,66 @@ export async function stopStrictScreenLock(): Promise<void> {
     await lock.stopLockTask();
   } catch {
     // Ignore if already unpinned
+  }
+}
+
+export interface NativeDndStatus {
+  supported: boolean;
+  granted: boolean;
+}
+
+/** Check whether Android Notification Policy (Do Not Disturb) access is supported and granted */
+export async function getNativeDndStatus(): Promise<NativeDndStatus> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.getDndStatus) return { supported: false, granted: false };
+  try {
+    const res = await lock.getDndStatus();
+    return {
+      supported: Boolean(res?.supported),
+      granted: Boolean(res?.granted),
+    };
+  } catch {
+    return { supported: false, granted: false };
+  }
+}
+
+/** Open Android system settings to grant Do Not Disturb access for LEARVEXA */
+export async function openNativeDndSettings(): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.openDndSettings) return false;
+  try {
+    const res = await lock.openDndSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply native Android DND policy for Focus Lock:
+ * - 'strict': Full silence (INTERRUPTION_FILTER_ALARMS — blocks all calls, repeat callers, messages)
+ * - 'kiosk': Calls & message notifications allowed (INTERRUPTION_FILTER_PRIORITY), noisy apps silenced
+ */
+export async function applyNativeFocusDnd(mode: 'strict' | 'kiosk'): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.applyFocusDnd) return false;
+  try {
+    const res = await lock.applyFocusDnd({ mode });
+    return Boolean(res?.applied);
+  } catch {
+    return false;
+  }
+}
+
+/** Restore the user's previous Android DND state saved before Focus Lock started */
+export async function restoreNativeFocusDnd(): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.restoreFocusDnd) return false;
+  try {
+    const res = await lock.restoreFocusDnd();
+    return Boolean(res?.restored);
+  } catch {
+    return false;
   }
 }
 

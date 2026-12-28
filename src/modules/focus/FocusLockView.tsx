@@ -1,26 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Shield,
-  Lock,
-  Play,
-  Maximize2,
-  Clock,
-  Info,
-  CalendarClock,
-  Plus,
-  Trash2,
-  CheckCircle2,
-  Wind,
+  BellOff,
   BellRing,
-  SlidersHorizontal,
+  CalendarClock,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Crown,
+  Clock,
   Headphones,
+  History,
   Image as ImageIcon,
+  Lock,
+  Maximize2,
+  Play,
+  Plus,
   Square,
+  Trash2,
   Volume2,
   VolumeX,
+  Wind,
 } from 'lucide-react';
 import {
   ActiveFocusState,
@@ -40,7 +38,9 @@ import {
   computeWindowDurationMinutes,
   focusCompletionRingEngine,
   getNextArmedAutoLock,
+  getTodayDateKey,
   parseTimeToMinutes,
+  playFocusTransitionChime,
 } from '../../core/focusLockEngine';
 import {
   FOCUS_AMBIENT_SOUNDS,
@@ -52,7 +52,6 @@ import {
 import {
   DEFAULT_FOCUS_BG_PRESET,
   FOCUS_BG_PRESETS,
-  FOCUS_PRO_ACCESS,
 } from '../../core/focusProBackground';
 import {
   FocusTimePicker,
@@ -60,11 +59,18 @@ import {
   formatHHMMTo12Hour,
   getCurrentHHMM,
 } from './FocusTimePicker';
+import { isNativeCapacitor } from '../../core/nativeNotifications';
+import {
+  getNativeDndStatus,
+  NativeDndStatus,
+  openNativeDndSettings,
+} from '../../core/nativeAndroid';
 
 interface FocusLockViewProps {
   db: AppDatabaseState;
   activeSession: ActiveFocusState | null;
   lastCompletedSession: FocusSession | null;
+  completionAlertOpen?: boolean;
   onDismissLastReport: () => void;
   onSetFullscreenOpen: (open: boolean) => void;
   onStartSession: (config: {
@@ -89,6 +95,8 @@ interface FocusLockViewProps {
   onNavigate: (section: NavSection) => void;
 }
 
+type FocusTab = 'focus' | 'schedules' | 'history';
+
 const PRESET_DURATIONS = [25, 45, 60, 90, 120];
 const QUICK_END_OFFSETS = [
   { label: '+30m', minutes: 30 },
@@ -100,7 +108,7 @@ const QUICK_END_OFFSETS = [
 ];
 const WEEK_DAYS: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const VIP_FOCUS_PROTOCOLS: Array<{
+const FOCUS_PRESETS: Array<{
   id: string;
   title: string;
   minutes: number;
@@ -111,30 +119,30 @@ const VIP_FOCUS_PROTOCOLS: Array<{
 }> = [
   {
     id: 'exam_sprint',
-    title: 'Deep Exam Sprint',
+    title: 'Exam Sprint',
     minutes: 90,
     mode: 'Strict',
     ambient: 'vip_brown_shield',
     tone: 'vip_zen_gong',
-    desc: '90m Strict · Brown Shield · Zen Gong',
+    desc: '90m · Brown Shield',
   },
   {
     id: 'recall_revision',
-    title: 'Recall & Revision',
+    title: 'Revision',
     minutes: 50,
     mode: 'Strict',
     ambient: 'vip_binaural_theta',
     tone: 'vip_crystal_bowl',
-    desc: '50m Strict · Theta 6 Hz · Crystal Bowl',
+    desc: '50m · Theta 6 Hz',
   },
   {
     id: 'speed_practice',
-    title: 'Speed Practice',
+    title: 'Quick Sprint',
     minutes: 25,
     mode: 'Strict',
     ambient: 'vip_binaural_alpha',
     tone: 'vip_royal_bell',
-    desc: '25m Strict · Alpha 10 Hz · Royal Bell',
+    desc: '25m · Alpha 10 Hz',
   },
 ];
 
@@ -142,6 +150,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   db,
   activeSession,
   lastCompletedSession,
+  completionAlertOpen = false,
   onDismissLastReport,
   onSetFullscreenOpen,
   onStartSession,
@@ -157,12 +166,13 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     if (pref && db.subjects.some((s) => s.id === pref)) return pref;
     return db.subjects[0]?.id || 'general';
   };
+
+  const [activeTab, setActiveTab] = useState<FocusTab>('focus');
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [selectedSubjectId, setSelectedSubjectId] = useState(resolveDefaultSubjectId);
   const [showQuickAddSubject, setShowQuickAddSubject] = useState(false);
   const [quickSubjectName, setQuickSubjectName] = useState('');
-  const [studyTarget, setStudyTarget] = useState(
-    'Complete 1 chapter & solve core exercises'
-  );
+  const [studyTarget, setStudyTarget] = useState('');
   const [mode, setMode] = useState<FocusModeType>(
     () => db.preferences.focusDefaultMode ?? 'Strict'
   );
@@ -184,12 +194,13 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   const [showCustomStartEditor, setShowCustomStartEditor] = useState(false);
   const [allowPdfInsideLock, setAllowPdfInsideLock] = useState(true);
   const [scheduleSavedBanner, setScheduleSavedBanner] = useState('');
+  const [confirmDeleteRuleId, setConfirmDeleteRuleId] = useState<string | null>(null);
 
   // Auto-Lock Schedule Creator State
   const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [schedTitle, setSchedTitle] = useState('Deep Study Auto-Lock');
+  const [schedTitle, setSchedTitle] = useState('');
   const [schedSubjectId, setSchedSubjectId] = useState(resolveDefaultSubjectId);
-  const [schedTarget, setSchedTarget] = useState('Distraction-free revision block');
+  const [schedTarget, setSchedTarget] = useState('');
   const [schedStart, setSchedStart] = useState(() => getCurrentHHMM());
   const [schedEnd, setSchedEnd] = useState(() =>
     addMinutesToHHMM(getCurrentHHMM(), 60)
@@ -198,10 +209,11 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   const [schedMode, setSchedMode] = useState<FocusModeType>('Strict');
   const [schedAllowPdf, setSchedAllowPdf] = useState(true);
 
-  // Quick Standalone Break Timer State (for between-session recovery)
+  // Wall-clock Rest Timer State (survives backgrounding + plays chime at 00:00)
   const [breakDurationMins, setBreakDurationMins] = useState(10);
   const [breakSecondsLeft, setBreakSecondsLeft] = useState(10 * 60);
-  const [breakRunning, setBreakRunning] = useState(false);
+  const [breakEndsAtMs, setBreakEndsAtMs] = useState<number | null>(null);
+  const [breakDoneBanner, setBreakDoneBanner] = useState(false);
 
   const [notifPermission, setNotifPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -211,19 +223,85 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     }
     return Notification.permission;
   });
-  const [showSessionSettings, setShowSessionSettings] = useState(false);
-  const [showVipStudio, setShowVipStudio] = useState(false);
+  const [showAlertsDrawer, setShowAlertsDrawer] = useState(false);
+  const [showSoundDrawer, setShowSoundDrawer] = useState(false);
   const [previewingAmbientId, setPreviewingAmbientId] = useState<AmbientSoundId | null>(null);
   const [activeProtocolId, setActiveProtocolId] = useState<string | null>(null);
-  const ambientPreviewTimerRef = React.useRef<number | null>(null);
+  const ambientPreviewTimerRef = useRef<number | null>(null);
+  const setupVolumeTimerRef = useRef<number | null>(null);
+  const [dndStatus, setDndStatus] = useState<NativeDndStatus | null>(null);
 
   const selectedAmbientId: AmbientSoundId =
     db.preferences.focusAmbientSound ?? 'none';
   const ambientVolume = db.preferences.focusAmbientVolume ?? 45;
+  const [localSetupVolume, setLocalSetupVolume] = useState(ambientVolume);
   const selectedCompletionToneId: FocusCompletionToneId =
     db.preferences.focusCompletionToneId ?? 'classic_chime';
 
-  React.useEffect(() => {
+  useEffect(() => {
+    setLocalSetupVolume(ambientVolume);
+  }, [ambientVolume]);
+
+  useEffect(() => {
+    return () => {
+      if (setupVolumeTimerRef.current !== null) {
+        window.clearTimeout(setupVolumeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const [reportAutoSkipLeft, setReportAutoSkipLeft] = useState(5);
+  const onDismissLastReportRef = useRef(onDismissLastReport);
+  onDismissLastReportRef.current = onDismissLastReport;
+
+  // Auto-skip the post-session Breathing / Eye Care banner 5s after it becomes visible
+  useEffect(() => {
+    if (!lastCompletedSession || activeSession || completionAlertOpen) {
+      setReportAutoSkipLeft(5);
+      return;
+    }
+    let remaining = 5;
+    setReportAutoSkipLeft(remaining);
+    const id = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(id);
+        setReportAutoSkipLeft(0);
+        onDismissLastReportRef.current();
+      } else {
+        setReportAutoSkipLeft(remaining);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lastCompletedSession?.id, activeSession !== null, completionAlertOpen]);
+
+  // Keep "Ends around" & upcoming schedule countdown live
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Check native Android Do Not Disturb access status and re-check on return from Settings
+  useEffect(() => {
+    if (!isNativeCapacitor()) return;
+    let active = true;
+    const refreshDnd = () => {
+      void getNativeDndStatus().then((status) => {
+        if (active) setDndStatus(status);
+      });
+    };
+    refreshDnd();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshDnd();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (ambientPreviewTimerRef.current !== null) {
         window.clearTimeout(ambientPreviewTimerRef.current);
@@ -233,6 +311,55 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       }
     };
   }, [activeSession]);
+
+  // Wall-clock Rest Timer tick + background visibility recovery
+  useEffect(() => {
+    if (breakEndsAtMs === null) return;
+    const syncBreak = () => {
+      const rem = Math.ceil((breakEndsAtMs - Date.now()) / 1000);
+      if (rem <= 0) {
+        setBreakEndsAtMs(null);
+        setBreakSecondsLeft(0);
+        setBreakDoneBanner(true);
+        playFocusTransitionChime('resume');
+      } else {
+        setBreakSecondsLeft(rem);
+      }
+    };
+    syncBreak();
+    const id = window.setInterval(syncBreak, 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncBreak();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [breakEndsAtMs]);
+
+  useEffect(() => {
+    const pref = db.preferences.defaultSubjectId;
+    if (pref === 'general') {
+      setSelectedSubjectId('general');
+      setSchedSubjectId('general');
+    } else if (pref && db.subjects.some((s) => s.id === pref)) {
+      setSelectedSubjectId(pref);
+      setSchedSubjectId(pref);
+    }
+  }, [db.preferences.defaultSubjectId, db.subjects]);
+
+  // Keep Start pinned to live present time
+  useEffect(() => {
+    if (!useCustomWindow || !startPinnedToNow) return;
+    const syncNow = () => {
+      const nowHHMM = getCurrentHHMM();
+      setCustomStart((prev) => (prev === nowHHMM ? prev : nowHHMM));
+    };
+    syncNow();
+    const interval = window.setInterval(syncNow, 15_000);
+    return () => clearInterval(interval);
+  }, [useCustomWindow, startPinnedToNow]);
 
   const handlePreviewAmbient = (id: AmbientSoundId) => {
     if (ambientPreviewTimerRef.current !== null) {
@@ -251,16 +378,16 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     }, 4600);
   };
 
-  const handleApplyVipProtocol = (protocol: (typeof VIP_FOCUS_PROTOCOLS)[number]) => {
+  const handleApplyPreset = (preset: (typeof FOCUS_PRESETS)[number]) => {
     setUseCustomWindow(false);
-    setDurationMinutes(protocol.minutes);
-    setDurationHoursInput(String(Math.floor(protocol.minutes / 60)));
-    setDurationMinsInput(String(protocol.minutes % 60));
-    setMode(protocol.mode);
-    setActiveProtocolId(protocol.id);
+    setDurationMinutes(preset.minutes);
+    setDurationHoursInput(String(Math.floor(preset.minutes / 60)));
+    setDurationMinsInput(String(preset.minutes % 60));
+    setMode(preset.mode);
+    setActiveProtocolId(preset.id);
     onUpdateCompletionAlertPrefs({
-      focusAmbientSound: protocol.ambient,
-      focusCompletionToneId: protocol.tone,
+      focusAmbientSound: preset.ambient,
+      focusCompletionToneId: preset.tone,
       focusCompletionSound: true,
     });
   };
@@ -274,48 +401,12 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       const result = await Notification.requestPermission();
       setNotifPermission(result);
     } catch {
-      // Ignore denied/blocked permission requests
+      // Ignore blocked permission requests
     }
   };
 
-  React.useEffect(() => {
-    if (!breakRunning) return;
-    const t = window.setInterval(() => {
-      setBreakSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setBreakRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [breakRunning]);
-
-  React.useEffect(() => {
-    const pref = db.preferences.defaultSubjectId;
-    if (pref === 'general') {
-      setSelectedSubjectId('general');
-      setSchedSubjectId('general');
-    } else if (pref && db.subjects.some((s) => s.id === pref)) {
-      setSelectedSubjectId(pref);
-      setSchedSubjectId(pref);
-    }
-  }, [db.preferences.defaultSubjectId, db.subjects]);
-
-  // Keep Start synced to real present time while pinned to Now
-  React.useEffect(() => {
-    if (!useCustomWindow || !startPinnedToNow) return;
-    const syncNow = () => {
-      const nowHHMM = getCurrentHHMM();
-      setCustomStart((prev) => (prev === nowHHMM ? prev : nowHHMM));
-    };
-    syncNow();
-    const interval = window.setInterval(syncNow, 15_000);
-    return () => clearInterval(interval);
-  }, [useCustomWindow, startPinnedToNow]);
-
   const handleToggleCustomWindow = () => {
+    setActiveProtocolId(null);
     if (!useCustomWindow) {
       const nowHHMM = getCurrentHHMM();
       setCustomStart(nowHHMM);
@@ -345,31 +436,29 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
   const handleQuickEndOffset = (deltaMinutes: number) => {
     const baseStart = startPinnedToNow ? getCurrentHHMM() : customStart;
-    if (startPinnedToNow) {
-      setCustomStart(baseStart);
-    }
+    if (startPinnedToNow) setCustomStart(baseStart);
     setCustomEnd(addMinutesToHHMM(baseStart, deltaMinutes));
   };
 
-  // Determine whether custom window is live right now or scheduled in the future today
   const getCustomWindowPlan = (): {
     isFutureToday: boolean;
     crossesMidnight: boolean;
     plannedMinutes: number;
     remainingSecondsNow: number;
   } => {
-    const now = new Date();
+    const now = new Date(nowTick);
     const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
     const effectiveStart = startPinnedToNow ? getCurrentHHMM(now) : customStart;
     const startSec = parseTimeToMinutes(effectiveStart) * 60;
     const endSec = parseTimeToMinutes(customEnd) * 60;
     const plannedMinutes = computeWindowDurationMinutes(effectiveStart, customEnd);
     const crossesMidnight = endSec <= startSec;
+    const insideOvernightTail = crossesMidnight && nowSec < endSec;
 
-    if (!startPinnedToNow && !crossesMidnight && startSec > nowSec + 30) {
+    if (!startPinnedToNow && !insideOvernightTail && startSec > nowSec + 30) {
       return {
         isFutureToday: true,
-        crossesMidnight: false,
+        crossesMidnight,
         plannedMinutes,
         remainingSecondsNow: plannedMinutes * 60,
       };
@@ -392,6 +481,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
   const applyPresetDuration = (mins: number) => {
     const safe = Math.max(1, Math.min(720, mins));
+    setActiveProtocolId(null);
     setDurationMinutes(safe);
     setDurationHoursInput(String(Math.floor(safe / 60)));
     setDurationMinsInput(String(safe % 60));
@@ -399,6 +489,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
   const handleHoursInputChange = (raw: string) => {
     const cleaned = raw.replace(/\D/g, '').slice(0, 2);
+    setActiveProtocolId(null);
     setDurationHoursInput(cleaned);
     const hrs = Math.min(12, cleaned === '' ? 0 : Number(cleaned));
     const mins = durationMinsInput === '' ? 0 : Number(durationMinsInput);
@@ -407,6 +498,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
   const handleMinutesInputChange = (raw: string) => {
     const cleaned = raw.replace(/\D/g, '').slice(0, 3);
+    setActiveProtocolId(null);
     setDurationMinsInput(cleaned);
     const hrs = Math.min(12, durationHoursInput === '' ? 0 : Number(durationHoursInput));
     const mins = cleaned === '' ? 0 : Number(cleaned);
@@ -422,6 +514,9 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     setDurationMinsInput(String(total % 60));
   };
 
+  const selectedSubjectName =
+    db.subjects.find((s) => s.id === selectedSubjectId)?.name || 'General Study';
+
   const handleStart = () => {
     if (ambientPreviewTimerRef.current !== null) {
       window.clearTimeout(ambientPreviewTimerRef.current);
@@ -433,18 +528,25 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       normalizeDurationInputs();
       return;
     }
+    const cleanTarget = studyTarget.trim() || `${selectedSubjectName} Session`;
+
     if (useCustomWindow) {
+      const effectiveStart = startPinnedToNow ? getCurrentHHMM() : customStart;
+      if (effectiveStart === customEnd) {
+        setScheduleSavedBanner('Start time and end time cannot be the same.');
+        return;
+      }
       const plan = getCustomWindowPlan();
       if (plan.isFutureToday) {
-        // Save & arm automatic lock rule for today's upcoming window
         const newRule: ScheduledFocusRule = {
           id: `fsched_${Date.now()}`,
-          title: studyTarget.trim() || 'Scheduled Auto-Lock',
+          title: cleanTarget,
           subjectId: selectedSubjectId,
-          studyTarget: studyTarget.trim() || 'Scheduled Focus Block',
-          startTime: customStart,
+          studyTarget: cleanTarget,
+          startTime: effectiveStart,
           endTime: customEnd,
           days: [],
+          oneTimeDate: getTodayDateKey(),
           mode: mode === 'Normal' ? 'Strict' : mode,
           enabled: true,
           autoFullscreen: true,
@@ -452,15 +554,16 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
           createdAt: new Date().toISOString(),
         };
         onSaveFocusSchedule(newRule);
+        setUseCustomWindow(false);
         setScheduleSavedBanner(
-          `Auto-Lock armed for ${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)}. App will automatically open & lock at ${formatHHMMTo12Hour(customStart)}.`
+          `One-time lock armed for today (${formatHHMMTo12Hour(effectiveStart)} – ${formatHHMMTo12Hour(customEnd)}).`
         );
         return;
       }
 
       onStartSession({
         subjectId: selectedSubjectId,
-        studyTarget: studyTarget.trim() || 'Focused Study Block',
+        studyTarget: cleanTarget,
         mode,
         plannedMinutes: plan.plannedMinutes,
         remainingSecondsOverride: plan.remainingSecondsNow,
@@ -469,28 +572,37 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     } else {
       onStartSession({
         subjectId: selectedSubjectId,
-        studyTarget: studyTarget.trim() || 'Focused Study Block',
+        studyTarget: cleanTarget,
         mode,
         plannedMinutes: durationMinutes,
         allowPdfInsideLock,
       });
     }
 
-    try {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } catch {
-      // Ignore if blocked by WebView or iframe policy — overlay still expands edge-to-edge
+    if (mode !== 'Normal' || db.preferences.focusFullscreenPreferred) {
+      try {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } catch {
+        // Ignore if blocked by WebView or iframe policy
+      }
     }
     onSetFullscreenOpen(true);
   };
 
   const handleSaveNewSchedule = (e: React.FormEvent) => {
     e.preventDefault();
+    if (schedStart === schedEnd) {
+      setScheduleSavedBanner('Start time and end time cannot be the same.');
+      return;
+    }
+    const subName =
+      db.subjects.find((s) => s.id === schedSubjectId)?.name || 'General Study';
+    const cleanTitle = schedTitle.trim() || `${subName} Focus`;
     onSaveFocusSchedule({
       id: `fsched_${Date.now()}`,
-      title: schedTitle.trim() || 'Auto-Lock Focus Block',
+      title: cleanTitle,
       subjectId: schedSubjectId,
-      studyTarget: schedTarget.trim() || schedTitle.trim() || 'Focused Study',
+      studyTarget: schedTarget.trim() || cleanTitle,
       startTime: schedStart,
       endTime: schedEnd,
       days: schedDays,
@@ -500,52 +612,181 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       allowPdfInsideLock: schedAllowPdf,
       createdAt: new Date().toISOString(),
     });
+    setSchedTitle('');
+    setSchedTarget('');
+    setSchedDays([]);
     setShowScheduleModal(false);
     setScheduleSavedBanner(
-      `Auto-Lock schedule saved (${formatHHMMTo12Hour(schedStart)} – ${formatHHMMTo12Hour(schedEnd)}).`
+      `Auto-lock saved (${formatHHMMTo12Hour(schedStart)} – ${formatHHMMTo12Hour(schedEnd)}).`
     );
   };
 
-  const visibleHistory = db.preferences.showSampleBaseline
-    ? db.focusSessions
-    : db.focusSessions.filter((s) => !s.isSampleData);
+  const handleToggleRestTimer = () => {
+    setBreakDoneBanner(false);
+    if (breakEndsAtMs !== null) {
+      const rem = Math.max(0, Math.ceil((breakEndsAtMs - Date.now()) / 1000));
+      setBreakSecondsLeft(rem);
+      setBreakEndsAtMs(null);
+      return;
+    }
+    const startSecs = breakSecondsLeft === 0 ? breakDurationMins * 60 : breakSecondsLeft;
+    setBreakSecondsLeft(startSecs);
+    setBreakEndsAtMs(Date.now() + startSecs * 1000);
+  };
+
+  const handleResetRestTimer = () => {
+    setBreakEndsAtMs(null);
+    setBreakDoneBanner(false);
+    setBreakSecondsLeft(breakDurationMins * 60);
+  };
+
+  const visibleHistory = useMemo(
+    () =>
+      db.preferences.showSampleBaseline
+        ? db.focusSessions
+        : db.focusSessions.filter((s) => !s.isSampleData),
+    [db.focusSessions, db.preferences.showSampleBaseline]
+  );
+
+  const historyStats = useMemo(() => {
+    const todayKey = getTodayDateKey(nowTick);
+    let todayCount = 0;
+    let totalMinutes = 0;
+    let completedCount = 0;
+    for (const s of visibleHistory) {
+      totalMinutes += s.actualMinutes || 0;
+      if (s.status === 'completed') completedCount += 1;
+      const d = s.startTime ? getTodayDateKey(new Date(s.startTime).getTime()) : '';
+      if (d === todayKey) todayCount += 1;
+    }
+    return { todayCount, totalMinutes, completedCount };
+  }, [visibleHistory, nowTick]);
 
   const activeSubject = db.subjects.find(
     (s) => s.id === (activeSession?.subjectId || selectedSubjectId)
   );
-  const nextArmed = getNextArmedAutoLock(db);
+  const nextArmed = getNextArmedAutoLock(db, nowTick);
   const customPlan = useCustomWindow ? getCustomWindowPlan() : null;
+  const schedules = db.focusSchedules || [];
+  const endsAroundLabel = formatHHMMTo12Hour(
+    addMinutesToHHMM(getCurrentHHMM(new Date(nowTick)), Math.max(1, durationMinutes))
+  );
+  const activeBgName =
+    db.preferences.focusBgPreset === 'custom'
+      ? db.preferences.focusBgCustomName || 'Custom Upload'
+      : FOCUS_BG_PRESETS.find(
+          (p) => p.id === (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET)
+        )?.name ?? 'Mossy Forest Rain';
 
   return (
-    <div className="space-y-6 pb-8">
-      <div className="border-b border-white/[0.08] pb-4">
-        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Focus Lock</h1>
+    <div className="space-y-5 pb-10">
+      {/* Clean Header + 3-Tab Segmented Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-[#F5F7F7]">Focus Lock</h1>
+          <p className="text-xs text-[#929B9B] mt-0.5">
+            Distraction-free study sessions &amp; automatic lock windows
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Focus Lock sections"
+          className="inline-flex p-1 rounded-xl bg-[#121719] border border-white/[0.08] self-start sm:self-auto w-full sm:w-auto"
+        >
+          {(
+            [
+              { id: 'focus', label: 'Focus', count: 0, icon: Lock },
+              { id: 'schedules', label: 'Schedules', count: schedules.length, icon: CalendarClock },
+              { id: 'history', label: 'History', count: visibleHistory.length, icon: History },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 sm:flex-none min-h-[38px] px-3.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  selected
+                    ? 'bg-[#00D68F]/15 text-[#00D68F] font-semibold'
+                    : 'text-[#929B9B] hover:text-[#F5F7F7]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+                {tab.count > 0 && (
+                  <span className="text-[10px] font-mono tabular-nums opacity-75">
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Next Armed Auto-Lock Banner */}
+      {/* Active Session Mini Banner (when Normal mode is minimized) */}
+      {activeSession && (
+        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#00D68F]">
+              Active {activeSession.mode} Session
+            </p>
+            <p className="mt-0.5 text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+              {activeSubject?.name || 'General Study'} · {activeSession.studyTarget}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+              {String(Math.floor(activeSession.remainingSeconds / 60)).padStart(2, '0')}:
+              {String(activeSession.remainingSeconds % 60).padStart(2, '0')}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSetFullscreenOpen(true)}
+              className="min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap"
+            >
+              <Maximize2 className="w-4 h-4" />
+              Open Focus Screen
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Next Armed Auto-Lock Banner (consistent 12h AM/PM) */}
       {nextArmed && !activeSession && (
-        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/35 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/30 flex items-center justify-center shrink-0">
-              <CalendarClock className="w-5 h-5 text-[#00D68F]" />
+        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/25 flex items-center justify-center shrink-0">
+              <CalendarClock className="w-4 h-4 text-[#00D68F]" />
             </div>
-            <div>
-              <p className="text-xs font-medium text-[#00D68F]">
-                Auto-Lock Armed · Starts in {formatMinutesAsHours(nextArmed.startsInMinutes)}
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-[#00D68F]">
+                Next Auto-Lock · in {formatMinutesAsHours(nextArmed.startsInMinutes)}
+                {nextArmed.rule.oneTimeDate ? ' · Today only' : ''}
               </p>
-              <p className="text-sm font-semibold text-[#F5F7F7]">
-                {nextArmed.rule.title} ({nextArmed.rule.startTime} – {nextArmed.rule.endTime})
+              <p className="text-xs sm:text-sm font-semibold text-[#F5F7F7] truncate">
+                {nextArmed.rule.title} ({formatHHMMTo12Hour(nextArmed.rule.startTime)} –{' '}
+                {formatHHMMTo12Hour(nextArmed.rule.endTime)})
               </p>
             </div>
           </div>
-          <span className="text-xs text-[#929B9B] font-mono tabular-nums">
-            Locks automatically at {nextArmed.rule.startTime}
-          </span>
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedules')}
+            className="text-xs font-medium text-[#00D68F] hover:underline self-start sm:self-auto shrink-0"
+          >
+            Manage
+          </button>
         </div>
       )}
 
       {scheduleSavedBanner && (
-        <div className="rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/35 px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#00D68F]">
+        <div className="rounded-xl bg-[#00D68F]/10 border border-[#00D68F]/35 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-[#00D68F]">
           <span className="inline-flex items-center gap-2 font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {scheduleSavedBanner}
@@ -560,81 +801,46 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
         </div>
       )}
 
-      {/* Active Session Mini Banner if Normal Mode minimized */}
-      {activeSession && (
-        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium text-[#00D68F]">
-              Active {activeSession.mode} Session
-            </p>
-            <p className="mt-1 text-base font-semibold text-[#F5F7F7]">
-              {activeSubject?.name} · {activeSession.studyTarget}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
-              {String(Math.floor(activeSession.remainingSeconds / 60)).padStart(2, '0')}:
-              {String(activeSession.remainingSeconds % 60).padStart(2, '0')}
-            </span>
-            <button
-              type="button"
-              onClick={() => onSetFullscreenOpen(true)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap"
-            >
-              <Maximize2 className="w-4 h-4" />
-              Enter Focus Screen
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Completion Report Banner */}
+      {/* Session Completion Report Banner (auto-skips after 5s) */}
       {lastCompletedSession && !activeSession && (
-        <div className="rounded-2xl bg-[#121719] border border-[#00D68F]/30 p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
+        <div className="relative overflow-hidden rounded-2xl bg-[#121719] border border-[#00D68F]/35 p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
               <p className="text-xs font-medium text-[#00D68F]">Session Completed</p>
-              <p className="mt-1 text-base font-semibold text-[#F5F7F7]">
+              <p className="mt-0.5 text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
                 {lastCompletedSession.studyTarget}
               </p>
-              <p className="mt-1 text-xs text-[#929B9B] font-mono tabular-nums">
-                Mode: {lastCompletedSession.mode} · Completed{' '}
-                {lastCompletedSession.actualMinutes}m of {lastCompletedSession.plannedMinutes}m
+              <p className="mt-0.5 text-xs text-[#929B9B] font-mono tabular-nums">
+                {lastCompletedSession.mode} · {lastCompletedSession.actualMinutes}m /{' '}
+                {lastCompletedSession.plannedMinutes}m
                 {lastCompletedSession.notes ? ` · ${lastCompletedSession.notes}` : ''}
               </p>
             </div>
             <button
               type="button"
               onClick={onDismissLastReport}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B] hover:text-[#F5F7F7] self-start sm:self-auto shrink-0"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-mono tabular-nums text-[#929B9B] hover:text-[#F5F7F7] self-start sm:self-auto shrink-0"
             >
-              Skip / Done
+              Done{!completionAlertOpen && reportAutoSkipLeft > 0 ? ` (${reportAutoSkipLeft}s)` : ''}
             </button>
           </div>
           {db.vitalPro.settings.focusEyeRestPromptEnabled !== false && (
-            <div className="pt-3.5 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5 text-xs">
-                <Wind className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-[#F5F7F7]">
-                    Optional: Breathing &amp; Calm Reset
-                  </span>
-                  <p className="text-[#929B9B] mt-0.5">
-                    Not required — take 2 minutes to relax your mind and eyes, or jump straight back when ready.
-                  </p>
-                </div>
+            <div className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs text-[#929B9B]">
+                <Wind className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>Take a quick 2-minute breathing or eye reset?</span>
               </div>
-              <div className="flex flex-wrap gap-2 self-start sm:self-auto shrink-0">
+              <div className="flex flex-wrap gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     onDismissLastReport();
                     onNavigate('vital-breathing');
                   }}
-                  className="min-h-[38px] px-4 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[36px] px-3.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-xs font-semibold text-cyan-400 hover:bg-cyan-500/25 inline-flex items-center gap-1.5"
                 >
                   <Wind className="w-3.5 h-3.5" />
-                  Breathing &amp; Calm
+                  Breathing
                 </button>
                 <button
                   type="button"
@@ -642,275 +848,268 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     onDismissLastReport();
                     onNavigate('vital-study-care');
                   }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] whitespace-nowrap"
+                  className="min-h-[36px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7]"
                 >
-                  Eye &amp; Posture Care
+                  Eye Care
                 </button>
               </div>
+            </div>
+          )}
+          {!completionAlertOpen && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-white/[0.06]"
+            >
+              <div
+                className="h-full bg-[#00D68F]/70 transition-all duration-1000 ease-linear"
+                style={{ width: `${Math.max(0, Math.min(100, (reportAutoSkipLeft / 5) * 100))}%` }}
+              />
             </div>
           )}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Session Configuration */}
-        <div className="lg:col-span-7 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-[#F5F7F7]">
-              Instant Lock or Time Window
-            </h2>
-            <span className="text-xs text-[#929B9B]">
-              Zero-escape in Strict &amp; Kiosk modes
-            </span>
-          </div>
-
-          {/* Subject & Target */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-medium text-[#929B9B]">
-                  Subject / Category (Optional)
-                </label>
-                {onAddSubject && (
+      {/* TAB 1: FOCUS SETUP */}
+      {activeTab === 'focus' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left: Clean Core Setup Card */}
+          <div className="lg:col-span-7 rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-6 space-y-5">
+            {/* Quick 1-Tap Study Presets */}
+            <div className="grid grid-cols-3 gap-2">
+              {FOCUS_PRESETS.map((preset) => {
+                const active = activeProtocolId === preset.id;
+                return (
                   <button
+                    key={preset.id}
                     type="button"
-                    onClick={() => setShowQuickAddSubject((v) => !v)}
-                    className="text-[11px] font-medium text-[#00D68F] hover:underline"
+                    onClick={() => handleApplyPreset(preset)}
+                    className={`rounded-xl px-2.5 py-2.5 text-left border transition-colors ${
+                      active
+                        ? 'bg-[#00D68F]/12 border-[#00D68F] text-[#00D68F]'
+                        : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.2] text-[#F5F7F7]'
+                    }`}
                   >
-                    {showQuickAddSubject ? 'Cancel' : '+ Add Subject'}
+                    <div className="text-xs font-semibold truncate">{preset.title}</div>
+                    <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
+                      {preset.desc}
+                    </div>
                   </button>
+                );
+              })}
+            </div>
+
+            {/* Subject & Target */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-[#929B9B]">Subject</label>
+                  {onAddSubject && (
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickAddSubject((v) => !v)}
+                      className="text-[11px] font-medium text-[#00D68F] hover:underline"
+                    >
+                      {showQuickAddSubject ? 'Cancel' : '+ New'}
+                    </button>
+                  )}
+                </div>
+                {showQuickAddSubject && onAddSubject ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={quickSubjectName}
+                      onChange={(e) => setQuickSubjectName(e.target.value)}
+                      placeholder="Subject name"
+                      className="flex-1 min-w-0 min-h-[42px] rounded-xl bg-[#0D1012] border border-[#00D68F]/40 px-3 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = quickSubjectName.trim();
+                        if (!clean) return;
+                        const created: Subject = {
+                          id: `sub_${Date.now()}`,
+                          name: clean,
+                          code: clean.slice(0, 4).toUpperCase(),
+                          accentColor: '#00D68F',
+                          weeklyTargetHours: 8,
+                        };
+                        onAddSubject(created);
+                        setSelectedSubjectId(created.id);
+                        setSchedSubjectId(created.id);
+                        setQuickSubjectName('');
+                        setShowQuickAddSubject(false);
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold shrink-0"
+                    >
+                      Add
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={selectedSubjectId}
+                    onChange={(e) => setSelectedSubjectId(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
+                  >
+                    <option value="general">General Study</option>
+                    {db.subjects.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </select>
                 )}
               </div>
-              {showQuickAddSubject && onAddSubject ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={quickSubjectName}
-                    onChange={(e) => setQuickSubjectName(e.target.value)}
-                    placeholder="e.g., Polity, Physics, Coding..."
-                    className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-[#0D1012] border border-[#00D68F]/40 px-3 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const clean = quickSubjectName.trim();
-                      if (!clean) return;
-                      const created: Subject = {
-                        id: `sub_${Date.now()}`,
-                        name: clean,
-                        code: clean.slice(0, 4).toUpperCase(),
-                        accentColor: '#00D68F',
-                        weeklyTargetHours: 8,
-                      };
-                      onAddSubject(created);
-                      setSelectedSubjectId(created.id);
-                      setSchedSubjectId(created.id);
-                      setQuickSubjectName('');
-                      setShowQuickAddSubject(false);
-                    }}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold shrink-0"
-                  >
-                    Add
-                  </button>
-                </div>
-              ) : (
-                <select
-                  value={selectedSubjectId}
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3.5 text-sm text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
+
+              <div>
+                <label className="block text-xs font-medium text-[#929B9B] mb-1.5">
+                  Study Target
+                </label>
+                <input
+                  type="text"
+                  value={studyTarget}
+                  onChange={(e) => setStudyTarget(e.target.value)}
+                  placeholder="e.g., Chapter 4 & 20 MCQs"
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]"
+                />
+              </div>
+            </div>
+
+            {/* Duration or Clock Window */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#929B9B]">Duration</label>
+                <button
+                  type="button"
+                  onClick={handleToggleCustomWindow}
+                  className="text-xs font-medium text-[#438BFF] hover:underline whitespace-nowrap"
                 >
-                  <option value="general">General Study</option>
-                  {db.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+                  {useCustomWindow ? 'Use Hours & Minutes' : 'Schedule Clock Time'}
+                </button>
+              </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#929B9B] mb-2">
-                Study Target
-              </label>
-              <input
-                type="text"
-                value={studyTarget}
-                onChange={(e) => setStudyTarget(e.target.value)}
-                placeholder="e.g., Solve 15 Graph problems"
-                className="w-full min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3.5 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]"
-              />
-            </div>
-          </div>
+              {!useCustomWindow ? (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                    {PRESET_DURATIONS.map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => applyPresetDuration(mins)}
+                        className={`min-h-[40px] rounded-xl text-xs font-mono tabular-nums font-semibold border transition-colors ${
+                          durationMinutes === mins
+                            ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                            : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
+                        }`}
+                      >
+                        {formatMinutesAsHours(mins)}
+                      </button>
+                    ))}
+                  </div>
 
-          {/* Duration Selector */}
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <label className="text-xs font-medium text-[#929B9B]">
-                Focus Duration
-              </label>
-              <button
-                type="button"
-                onClick={handleToggleCustomWindow}
-                className="text-xs font-medium text-[#438BFF] hover:underline whitespace-nowrap"
-              >
-                {useCustomWindow
-                  ? 'Enter Hours & Minutes'
-                  : 'Schedule Clock Time'}
-              </button>
-            </div>
-
-            {!useCustomWindow ? (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-end">
-                  <div>
-                    <label
-                      htmlFor="focus-duration-hours"
-                      className="block text-[11px] text-[#929B9B] mb-1"
-                    >
-                      Hours
-                    </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-end">
                     <div className="relative">
                       <input
                         id="focus-duration-hours"
+                        aria-label="Duration hours"
                         type="text"
                         inputMode="numeric"
                         value={durationHoursInput}
                         onChange={(e) => handleHoursInputChange(e.target.value)}
                         onBlur={normalizeDurationInputs}
                         placeholder="0"
-                        className="w-full min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.1] pl-3.5 pr-10 text-base font-mono tabular-nums font-semibold text-[#F5F7F7] placeholder:text-[#929B9B]/60 focus:outline-none focus:border-[#00D68F]"
+                        className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.1] pl-3 pr-9 text-sm font-mono tabular-nums font-semibold text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
                       />
                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#929B9B]">
                         hr
                       </span>
                     </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="focus-duration-mins"
-                      className="block text-[11px] text-[#929B9B] mb-1"
-                    >
-                      Minutes
-                    </label>
                     <div className="relative">
                       <input
                         id="focus-duration-mins"
+                        aria-label="Duration minutes"
                         type="text"
                         inputMode="numeric"
                         value={durationMinsInput}
                         onChange={(e) => handleMinutesInputChange(e.target.value)}
                         onBlur={normalizeDurationInputs}
                         placeholder="0"
-                        className="w-full min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.1] pl-3.5 pr-11 text-base font-mono tabular-nums font-semibold text-[#F5F7F7] placeholder:text-[#929B9B]/60 focus:outline-none focus:border-[#00D68F]"
+                        className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.1] pl-3 pr-10 text-sm font-mono tabular-nums font-semibold text-[#F5F7F7] focus:outline-none focus:border-[#00D68F]"
                       />
                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#929B9B]">
                         min
                       </span>
                     </div>
-                  </div>
-                  <div className="col-span-2 sm:col-span-1 min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 flex flex-col justify-center">
-                    <span className="text-[10px] text-[#929B9B] leading-tight">
-                      Ends around
-                    </span>
-                    <span className="text-xs font-mono tabular-nums font-semibold text-[#00D68F] leading-tight">
-                      {durationMinutes >= 1
-                        ? formatHHMMTo12Hour(
-                            addMinutesToHHMM(getCurrentHHMM(), durationMinutes)
-                          )
-                        : 'Enter time'}
-                    </span>
+                    <div className="col-span-2 sm:col-span-1 min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 flex items-center justify-between sm:flex-col sm:items-start sm:justify-center">
+                      <span className="text-[11px] text-[#929B9B] leading-tight">
+                        Ends at
+                      </span>
+                      <span className="text-xs font-mono tabular-nums font-semibold text-[#00D68F] leading-tight">
+                        {durationMinutes >= 1 ? endsAroundLabel : '—'}
+                      </span>
+                    </div>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-5 gap-2">
-                  {PRESET_DURATIONS.map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => applyPresetDuration(mins)}
-                      className={`min-h-[38px] rounded-xl text-xs font-mono tabular-nums font-medium border transition-colors ${
-                        durationMinutes === mins
-                          ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                          : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
-                      }`}
-                    >
-                      {formatMinutesAsHours(mins)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
-                {/* Start Time — defaults to Present Time (Now) */}
-                {!showCustomStartEditor ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3.5 py-2.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-[#00D68F] shrink-0" />
-                      <div className="text-xs">
-                        <span className="text-[#929B9B]">Start: </span>
+              ) : (
+                <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
+                  {!showCustomStartEditor ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3.5 py-2.5">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="w-2 h-2 rounded-full bg-[#00D68F] shrink-0" />
+                        <span className="text-[#929B9B]">Start:</span>
                         <span className="font-mono tabular-nums font-semibold text-[#F5F7F7]">
                           {startPinnedToNow
                             ? `Now (${formatHHMMTo12Hour(customStart)})`
                             : formatHHMMTo12Hour(customStart)}
                         </span>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {!startPinnedToNow && (
+                      <div className="flex items-center gap-2">
+                        {!startPinnedToNow && (
+                          <button
+                            type="button"
+                            onClick={handleSnapStartToNow}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
+                          >
+                            Use Now
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={handleSnapStartToNow}
-                          className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#00D68F]/12 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
+                          onClick={() => setShowCustomStartEditor(true)}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
                         >
-                          Use Now
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setShowCustomStartEditor(true)}
-                        className="min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-[11px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
-                      >
-                        {startPinnedToNow ? 'Schedule Later' : 'Change'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <FocusTimePicker
-                    label="Start Time"
-                    value={customStart}
-                    onChange={handleChangeCustomStart}
-                    accent="blue"
-                    badgeText={startPinnedToNow ? 'Now' : undefined}
-                    headerAction={
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleSnapStartToNow}
-                          className="min-h-[26px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
-                        >
-                          Now
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowCustomStartEditor(false)}
-                          className="min-h-[26px] px-2 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
-                        >
-                          Done
+                          {startPinnedToNow ? 'Schedule Later' : 'Change'}
                         </button>
                       </div>
-                    }
-                  />
-                )}
+                    </div>
+                  ) : (
+                    <FocusTimePicker
+                      label="Start Time"
+                      value={customStart}
+                      onChange={handleChangeCustomStart}
+                      accent="blue"
+                      badgeText={startPinnedToNow ? 'Now' : undefined}
+                      headerAction={
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleSnapStartToNow}
+                            className="min-h-[26px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
+                          >
+                            Now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCustomStartEditor(false)}
+                            className="min-h-[26px] px-2 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+                          >
+                            Done
+                          </button>
+                        </div>
+                      }
+                    />
+                  )}
 
-                {/* Quick End presets from Start time */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#929B9B]">Quick End Duration (from Start)</span>
-                    <span className="font-mono tabular-nums font-semibold text-[#00D68F]">
-                      {formatMinutesAsHours(customPlan?.plannedMinutes || 60)}
-                    </span>
-                  </div>
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                     {QUICK_END_OFFSETS.map((preset) => {
                       const expectedEnd = addMinutesToHHMM(customStart, preset.minutes);
@@ -920,7 +1119,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           key={preset.label}
                           type="button"
                           onClick={() => handleQuickEndOffset(preset.minutes)}
-                          className={`min-h-[38px] rounded-xl text-xs font-mono tabular-nums font-semibold border transition-colors ${
+                          className={`min-h-[36px] rounded-xl text-xs font-mono tabular-nums font-semibold border transition-colors ${
                             isActive
                               ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
                               : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
@@ -931,345 +1130,147 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                       );
                     })}
                   </div>
+
+                  <FocusTimePicker
+                    label="End Time"
+                    value={customEnd}
+                    onChange={setCustomEnd}
+                    accent="emerald"
+                    badgeText={customPlan?.crossesMidnight ? 'Next Day' : undefined}
+                  />
+
+                  <p className="text-[11px] text-[#929B9B] font-mono tabular-nums">
+                    {customPlan?.isFutureToday
+                      ? `One-time lock today: ${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)} (${formatMinutesAsHours(customPlan.plannedMinutes)})`
+                      : `Now → ${formatHHMMTo12Hour(customEnd)}${customPlan?.crossesMidnight ? ' (Next day)' : ''} · ${formatMinutesAsHours(Math.round((customPlan?.remainingSecondsNow || 3600) / 60))}`}
+                  </p>
                 </div>
+              )}
+            </div>
 
-                {/* Easy 12-hour End Time Picker */}
-                <FocusTimePicker
-                  label="End Time"
-                  value={customEnd}
-                  onChange={setCustomEnd}
-                  accent="emerald"
-                  badgeText={customPlan?.crossesMidnight ? 'Next Day' : undefined}
-                />
-
-                {/* Clear Live Summary */}
-                <p className="text-xs text-[#929B9B] font-mono tabular-nums leading-relaxed">
-                  {customPlan?.isFutureToday
-                    ? `Upcoming today: Auto-locks at ${formatHHMMTo12Hour(customStart)} until ${formatHHMMTo12Hour(customEnd)} (${formatMinutesAsHours(customPlan.plannedMinutes)}).`
-                    : `Starts ${startPinnedToNow ? 'Now' : formatHHMMTo12Hour(customStart)} (${formatHHMMTo12Hour(customStart)}) → Ends ${formatHHMMTo12Hour(customEnd)}${customPlan?.crossesMidnight ? ' (Next day)' : ''} · ${formatMinutesAsHours(Math.round((customPlan?.remainingSecondsNow || 3600) / 60))} total.`}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Mode Selection */}
-          <div>
-            <label className="block text-xs font-medium text-[#929B9B] mb-2">
-              Lock Enforcement Mode
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {(
-                [
-                  {
-                    id: 'Strict',
-                    title: 'Strict App Lock',
-                    desc: 'Full lock until 00:00. Auto-pauses if you switch apps & auto-resumes on return.',
-                    tier: 'VIP',
-                  },
-                  {
-                    id: 'DedicatedKiosk',
-                    title: 'Kiosk Deep Lock',
-                    desc: 'Fullscreen + strict lock + auto-pause/resume & away-time tracker.',
-                    tier: 'VIP',
-                  },
-                  {
-                    id: 'Normal',
-                    title: 'Flexible Normal',
-                    desc: 'Allows minimizing, manual pause, and early completion.',
-                    tier: null,
-                  },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMode(m.id)}
-                  className={`text-left rounded-xl p-3.5 border transition-colors ${
-                    mode === m.id
-                      ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                      : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.16]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-medium text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
+            {/* Lock Mode Selector */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#929B9B]">Lock Mode</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'Strict', title: 'Strict Lock', desc: 'Full DND silence (no calls/msgs)' },
+                    { id: 'DedicatedKiosk', title: 'Kiosk Lock', desc: 'Calls & msgs allowed + pinned' },
+                    { id: 'Normal', title: 'Flexible', desc: 'Pause/minimize, DND untouched' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveProtocolId(null);
+                      setMode(m.id);
+                    }}
+                    className={`rounded-xl p-3 text-left border transition-colors ${
+                      mode === m.id
+                        ? 'bg-[#00D68F]/12 border-[#00D68F]'
+                        : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.16]'
+                    }`}
+                  >
+                    <div className="text-xs sm:text-sm font-semibold text-[#F5F7F7] flex items-center gap-1.5">
                       {m.id !== 'Normal' && (
                         <Lock className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
                       )}
                       <span className="truncate">{m.title}</span>
                     </div>
-                    {m.tier && FOCUS_PRO_ACCESS.isProUnlocked && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30 shrink-0">
-                        <Crown className="w-2.5 h-2.5" />
-                        {m.tier}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 text-xs text-[#929B9B] leading-snug">{m.desc}</div>
-                </button>
-              ))}
-            </div>
-
-            {/* Compact Pro Background Quick-Link (opens Settings) */}
-            <div className="mt-2.5 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0D1012] border border-white/[0.06]">
-              <div className="flex items-center gap-2 min-w-0">
-                <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="text-[11px] text-[#929B9B] truncate">
-                  Screen:{' '}
-                  <strong className="text-[#F5F7F7] font-medium">
-                    {db.preferences.focusBgPreset === 'custom'
-                      ? db.preferences.focusBgCustomName || 'Custom Upload'
-                      : FOCUS_BG_PRESETS.find(
-                          (p) =>
-                            p.id ===
-                            (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET)
-                        )?.name ?? 'Mossy Forest Rain'}
-                  </strong>
-                </span>
-                {FOCUS_PRO_ACCESS.isProUnlocked && (
-                  <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30 shrink-0">
-                    <Crown className="w-2.5 h-2.5" />
-                    {FOCUS_PRO_ACCESS.tier}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                className="text-[11px] font-semibold text-[#00D68F] hover:underline whitespace-nowrap shrink-0"
-              >
-                Change
-              </button>
-            </div>
-          </div>
-
-          {/* Collapsible Session Alerts & In-Lock Tool Settings */}
-          <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowSessionSettings((v) => !v)}
-              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
-              aria-expanded={showSessionSettings}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <SlidersHorizontal className="w-4 h-4 text-[#00D68F] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#F5F7F7]">
-                    Session Alerts &amp; In-Lock Tools
-                  </div>
-                  <p className="text-[11px] text-[#929B9B] truncate">
-                    {allowPdfInsideLock ? 'PDF Allowed' : 'No In-Lock PDF'} ·{' '}
-                    {db.preferences.focusCompletionSound !== false ? 'Ring On' : 'Ring Off'}
-                  </p>
-                </div>
-              </div>
-              {showSessionSettings ? (
-                <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
-              )}
-            </button>
-
-            {showSessionSettings && (
-              <div className="p-3.5 pt-2 border-t border-white/[0.06] space-y-3">
-          {/* Whitelisted In-Lock PDF toggle */}
-          <label className="flex items-start justify-between gap-3 rounded-xl bg-[#121719] border border-white/[0.06] p-3.5 cursor-pointer">
-            <div>
-              <div className="text-xs font-semibold text-[#F5F7F7]">
-                Allow In-Lock PDF Reader &amp; Notes
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#929B9B]">
-                Read &amp; highlight PDFs inside the sealed lock screen without opening the rest of the app. Turn off for physical-book-only sessions.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={allowPdfInsideLock}
-              onChange={(e) => setAllowPdfInsideLock(e.target.checked)}
-              className="mt-1 accent-[#00D68F]"
-            />
-          </label>
-
-          {/* Session End Alerts (Ring, Notification & Vibration) */}
-          <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <BellRing className="w-4 h-4 text-[#00D68F]" />
-                <div>
-                  <div className="text-xs font-semibold text-[#F5F7F7]">
-                    Session End Ring &amp; Notification
-                  </div>
-                  <p className="text-[11px] text-[#929B9B]">
-                    Alerts you with a gentle ring, popup notification &amp; vibration at 00:00.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  focusCompletionRingEngine.preview(
-                    db.preferences.focusCompletionVibration !== false,
-                    selectedCompletionToneId
-                  )
-                }
-                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl text-xs font-semibold border bg-[#121719] border-white/[0.08] text-[#F5F7F7] hover:border-[#00D68F]/40 inline-flex items-center gap-1.5"
-              >
-                <BellRing className="w-3.5 h-3.5 text-[#00D68F]" />
-                Preview Sound
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <label className="flex items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3 py-2.5 cursor-pointer">
-                <span className="text-xs font-medium text-[#F5F7F7]">
-                  Completion Ring
-                </span>
-                <input
-                  type="checkbox"
-                  checked={db.preferences.focusCompletionSound !== false}
-                  onChange={(e) =>
-                    onUpdateCompletionAlertPrefs({
-                      focusCompletionSound: e.target.checked,
-                    })
-                  }
-                  className="accent-[#00D68F]"
-                />
-              </label>
-
-              <label className="flex items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3 py-2.5 cursor-pointer">
-                <span className="text-xs font-medium text-[#F5F7F7]">
-                  Notification
-                </span>
-                <input
-                  type="checkbox"
-                  checked={db.preferences.focusCompletionNotification !== false}
-                  onChange={(e) => {
-                    onUpdateCompletionAlertPrefs({
-                      focusCompletionNotification: e.target.checked,
-                    });
-                    if (e.target.checked && notifPermission === 'default') {
-                      void handleRequestNotifPermission();
-                    }
-                  }}
-                  className="accent-[#00D68F]"
-                />
-              </label>
-
-              <label className="flex items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3 py-2.5 cursor-pointer">
-                <span className="text-xs font-medium text-[#F5F7F7]">
-                  Vibration
-                </span>
-                <input
-                  type="checkbox"
-                  checked={db.preferences.focusCompletionVibration !== false}
-                  onChange={(e) =>
-                    onUpdateCompletionAlertPrefs({
-                      focusCompletionVibration: e.target.checked,
-                    })
-                  }
-                  className="accent-[#00D68F]"
-                />
-              </label>
-            </div>
-
-            {db.preferences.focusCompletionNotification !== false &&
-              notifPermission === 'default' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#00D68F]/10 border border-[#00D68F]/25 px-3 py-2 text-[11px] text-[#F5F7F7]">
-                  <span>Allow browser notifications for background tab alerts.</span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRequestNotifPermission()}
-                    className="px-2.5 py-1 rounded-lg bg-[#00D68F] text-[#050607] font-semibold"
-                  >
-                    Allow Alerts
-                  </button>
-                </div>
-              )}
-
-            {db.preferences.focusCompletionNotification !== false &&
-              notifPermission === 'denied' && (
-                <p className="text-[11px] text-amber-300/90">
-                  Browser notifications are blocked in site settings — the in-app ring &amp; alert screen will still trigger when the timer hits 00:00.
-                </p>
-              )}
-          </div>
-              </div>
-            )}
-          </div>
-
-          {/* Collapsible VIP Focus Studio: Protocols, Ambient Soundscapes & Completion Tones */}
-          <div className="rounded-xl bg-[#0D1012] border border-amber-400/30 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowVipStudio((v) => !v)}
-              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
-              aria-expanded={showVipStudio}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
-                    <span>VIP Focus Studio</span>
-                    <span className="text-[10px] font-semibold text-amber-400">
-                      Soundscapes &amp; Presets
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#929B9B] truncate">
-                    {getAmbientSoundInfo(selectedAmbientId).name} ·{' '}
-                    {getCompletionToneInfo(selectedCompletionToneId).name}
-                  </p>
-                </div>
-              </div>
-              {showVipStudio ? (
-                <ChevronUp className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
-              )}
-            </button>
-
-            {showVipStudio && (
-              <div className="p-3.5 pt-3 border-t border-white/[0.06] space-y-4">
-                {/* 1. One-Tap VIP Study Protocols */}
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[#929B9B]">
-                    One-Tap VIP Study Protocols
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {VIP_FOCUS_PROTOCOLS.map((proto) => {
-                      const isActive = activeProtocolId === proto.id;
-                      return (
-                        <button
-                          key={proto.id}
-                          type="button"
-                          onClick={() => handleApplyVipProtocol(proto)}
-                          className={`rounded-xl p-2.5 text-left border transition-colors ${
-                            isActive
-                              ? 'bg-amber-400/10 border-amber-400'
-                              : 'bg-[#121719] border-white/[0.08] hover:border-amber-400/45'
-                          }`}
-                        >
-                          <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
-                            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-                            <span className="truncate">{proto.title}</span>
-                          </div>
-                          <p className="text-[10px] text-[#929B9B] mt-1 truncate">
-                            {proto.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 2. Offline Ambient Soundscapes */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold text-[#929B9B] flex items-center gap-1.5">
-                      <Headphones className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Focus Soundscape (plays inside lock screen)</span>
+                    <div className="mt-0.5 text-[10px] sm:text-[11px] text-[#929B9B] leading-snug">
+                      {m.desc}
                     </div>
+                  </button>
+                ))}
+              </div>
+              {isNativeCapacitor() &&
+                mode !== 'Normal' &&
+                dndStatus?.supported &&
+                !dndStatus.granted && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <BellOff className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <p className="text-[11px] leading-snug text-[#F5F7F7]">
+                        {mode === 'Strict'
+                          ? 'Allow Do Not Disturb access to silence all calls and messages during Strict Lock.'
+                          : 'Allow Do Not Disturb access so Kiosk Lock keeps calls & messages active while muting other apps.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void openNativeDndSettings();
+                      }}
+                      className="shrink-0 min-h-[34px] px-3 rounded-lg bg-amber-400 text-[#050607] text-[11px] font-semibold hover:bg-amber-300 transition-colors"
+                    >
+                      Enable DND
+                    </button>
+                  </div>
+                )}
+            </div>
+
+            {/* Primary Start Button */}
+            <button
+              type="button"
+              disabled={!!activeSession || (!useCustomWindow && durationMinutes < 1)}
+              onClick={handleStart}
+              className="w-full min-h-[48px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2"
+            >
+              {customPlan?.isFutureToday ? (
+                <>
+                  <CalendarClock className="w-4 h-4" />
+                  {`Arm Today (${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)})`}
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4" />
+                  {activeSession
+                    ? 'Session Running'
+                    : useCustomWindow
+                    ? `Lock Until ${formatHHMMTo12Hour(customEnd)}`
+                    : durationMinutes < 1
+                    ? 'Enter Focus Duration'
+                    : `Start ${formatMinutesAsHours(durationMinutes)} Focus Lock`}
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Right: Sound, Alerts, Background & Rest Timer */}
+          <div className="lg:col-span-5 space-y-4">
+            {/* Compact Focus Settings Stack */}
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 space-y-2.5">
+              {/* Ambient Soundscapes Accordion */}
+              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowSoundDrawer((v) => !v)}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left"
+                  aria-expanded={showSoundDrawer}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Headphones className="w-4 h-4 text-[#00D68F] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F5F7F7]">Focus Sound</div>
+                      <p className="text-[11px] text-[#929B9B] truncate">
+                        {getAmbientSoundInfo(selectedAmbientId).name}
+                        {selectedAmbientId !== 'none' ? ` · ${ambientVolume}%` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  {showSoundDrawer ? (
+                    <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                  )}
+                </button>
+
+                {showSoundDrawer && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] space-y-3">
                     {selectedAmbientId !== 'none' && (
-                      <div className="flex items-center gap-2">
-                        {ambientVolume === 0 ? (
+                      <div className="flex items-center gap-2 px-1">
+                        {localSetupVolume === 0 ? (
                           <VolumeX className="w-3.5 h-3.5 text-[#929B9B]" />
                         ) : (
                           <Volume2 className="w-3.5 h-3.5 text-[#00D68F]" />
@@ -1279,485 +1280,456 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           min={0}
                           max={100}
                           step={5}
-                          value={ambientVolume}
+                          value={localSetupVolume}
                           aria-label="Ambient sound volume"
                           onChange={(e) => {
                             const vol = Number(e.target.value);
-                            onUpdateCompletionAlertPrefs({ focusAmbientVolume: vol });
-                            if (previewingAmbientId) {
-                              focusAmbientEngine.setVolume(vol);
+                            setLocalSetupVolume(vol);
+                            if (previewingAmbientId) focusAmbientEngine.setVolume(vol);
+                            if (setupVolumeTimerRef.current !== null) {
+                              window.clearTimeout(setupVolumeTimerRef.current);
                             }
+                            setupVolumeTimerRef.current = window.setTimeout(() => {
+                              setupVolumeTimerRef.current = null;
+                              onUpdateCompletionAlertPrefs({ focusAmbientVolume: vol });
+                            }, 220);
                           }}
-                          className="w-24 accent-[#00D68F]"
+                          className="flex-1 accent-[#00D68F]"
                         />
                         <span className="text-[11px] font-mono tabular-nums text-[#F5F7F7] w-8 text-right">
-                          {ambientVolume}%
+                          {localSetupVolume}%
                         </span>
                       </div>
                     )}
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {FOCUS_AMBIENT_SOUNDS.map((sound) => {
-                      const selected = selectedAmbientId === sound.id;
-                      const isPreviewing = previewingAmbientId === sound.id;
-                      return (
-                        <div
-                          key={sound.id}
-                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 transition-colors ${
-                            selected
-                              ? sound.isVip
-                                ? 'bg-amber-400/10 border-amber-400'
-                                : 'bg-[#00D68F]/10 border-[#00D68F]'
-                              : sound.isVip
-                              ? 'bg-[#121719] border-amber-400/25 hover:border-amber-400/45'
-                              : 'bg-[#121719] border-white/[0.08]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveProtocolId(null);
-                              onUpdateCompletionAlertPrefs({
-                                focusAmbientSound: sound.id,
-                              });
-                            }}
-                            className="text-left min-w-0 flex-1"
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                      {FOCUS_AMBIENT_SOUNDS.map((sound) => {
+                        const selected = selectedAmbientId === sound.id;
+                        const isPreviewing = previewingAmbientId === sound.id;
+                        return (
+                          <div
+                            key={sound.id}
+                            className={`rounded-xl p-2 border flex items-center justify-between gap-2 ${
+                              selected
+                                ? 'bg-[#00D68F]/10 border-[#00D68F]'
+                                : 'bg-[#121719] border-white/[0.08]'
+                            }`}
                           >
-                            <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
-                              {sound.isVip && (
-                                <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-                              )}
-                              <span className="truncate">{sound.name}</span>
-                            </div>
-                            <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
-                              {sound.subtitle}
-                            </div>
-                          </button>
-
-                          {sound.id !== 'none' && (
                             <button
                               type="button"
-                              onClick={() => handlePreviewAmbient(sound.id)}
-                              aria-label={`Preview ${sound.name}`}
-                              className={`min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
-                                sound.isVip ? 'text-amber-400' : 'text-[#00D68F]'
-                              }`}
+                              onClick={() => {
+                                setActiveProtocolId(null);
+                                onUpdateCompletionAlertPrefs({
+                                  focusAmbientSound: sound.id,
+                                });
+                              }}
+                              className="text-left min-w-0 flex-1"
                             >
-                              {isPreviewing ? (
-                                <Square className="w-3 h-3" />
-                              ) : (
-                                <Play className="w-3 h-3" />
-                              )}
+                              <div className="text-xs font-medium text-[#F5F7F7] truncate">
+                                {sound.name}
+                              </div>
+                              <div className="text-[10px] text-[#929B9B] truncate">
+                                {sound.subtitle}
+                              </div>
                             </button>
-                          )}
-                        </div>
-                      );
-                    })}
+                            {sound.id !== 'none' && (
+                              <button
+                                type="button"
+                                onClick={() => handlePreviewAmbient(sound.id)}
+                                aria-label={`Preview ${sound.name}`}
+                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
+                              >
+                                {isPreviewing ? (
+                                  <Square className="w-3 h-3" />
+                                ) : (
+                                  <Play className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Alerts & In-Lock Reader Accordion */}
+              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowAlertsDrawer((v) => !v)}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left"
+                  aria-expanded={showAlertsDrawer}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <BellRing className="w-4 h-4 text-[#00D68F] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F5F7F7]">
+                        Alerts &amp; In-Lock Tools
+                      </div>
+                      <p className="text-[11px] text-[#929B9B] truncate">
+                        {allowPdfInsideLock ? 'Reader On' : 'Reader Off'} ·{' '}
+                        {getCompletionToneInfo(selectedCompletionToneId).name}
+                      </p>
+                    </div>
+                  </div>
+                  {showAlertsDrawer ? (
+                    <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                  )}
+                </button>
+
+                {showAlertsDrawer && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] space-y-2.5">
+                    <label className="flex items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.06] px-3 py-2.5 cursor-pointer text-xs text-[#F5F7F7]">
+                      <span>Allow PDF / Ebook Reader inside Lock</span>
+                      <input
+                        type="checkbox"
+                        checked={allowPdfInsideLock}
+                        onChange={(e) => setAllowPdfInsideLock(e.target.checked)}
+                        className="accent-[#00D68F]"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
+                        <span>Ring</span>
+                        <input
+                          type="checkbox"
+                          checked={db.preferences.focusCompletionSound !== false}
+                          onChange={(e) =>
+                            onUpdateCompletionAlertPrefs({
+                              focusCompletionSound: e.target.checked,
+                            })
+                          }
+                          className="accent-[#00D68F]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
+                        <span>Alert</span>
+                        <input
+                          type="checkbox"
+                          checked={db.preferences.focusCompletionNotification !== false}
+                          onChange={(e) => {
+                            onUpdateCompletionAlertPrefs({
+                              focusCompletionNotification: e.target.checked,
+                            });
+                            if (e.target.checked && notifPermission === 'default') {
+                              void handleRequestNotifPermission();
+                            }
+                          }}
+                          className="accent-[#00D68F]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
+                        <span>Vibrate</span>
+                        <input
+                          type="checkbox"
+                          checked={db.preferences.focusCompletionVibration !== false}
+                          onChange={(e) =>
+                            onUpdateCompletionAlertPrefs({
+                              focusCompletionVibration: e.target.checked,
+                            })
+                          }
+                          className="accent-[#00D68F]"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {FOCUS_COMPLETION_TONES.map((tone) => {
+                        const selected = selectedCompletionToneId === tone.id;
+                        return (
+                          <div
+                            key={tone.id}
+                            className={`rounded-xl p-2 border flex items-center justify-between gap-1.5 ${
+                              selected
+                                ? 'bg-[#00D68F]/10 border-[#00D68F]'
+                                : 'bg-[#121719] border-white/[0.06]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveProtocolId(null);
+                                onUpdateCompletionAlertPrefs({
+                                  focusCompletionToneId: tone.id,
+                                  focusCompletionSound: true,
+                                });
+                              }}
+                              className="text-left min-w-0 flex-1 text-[11px] font-medium text-[#F5F7F7] truncate"
+                            >
+                              {tone.name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                focusCompletionRingEngine.preview(
+                                  db.preferences.focusCompletionVibration !== false,
+                                  tone.id
+                                )
+                              }
+                              aria-label={`Preview ${tone.name}`}
+                              className="min-h-[28px] min-w-[28px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
+                            >
+                              <Play className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {db.preferences.focusCompletionNotification !== false &&
+                      notifPermission === 'default' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRequestNotifPermission()}
+                          className="w-full min-h-[34px] rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
+                        >
+                          Enable Browser Alerts
+                        </button>
+                      )}
+                  </div>
+                )}
+              </div>
+
+              {/* Background Theme Shortcut */}
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#0D1012] border border-white/[0.06]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                  <span className="text-[11px] text-[#929B9B] truncate">
+                    Screen: <strong className="text-[#F5F7F7] font-medium">{activeBgName}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="text-[11px] font-semibold text-[#00D68F] hover:underline shrink-0"
+                >
+                  Change
+                </button>
+              </div>
+            </div>
+
+            {/* Wall-Clock Rest Timer Card */}
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#438BFF]/15 border border-[#438BFF]/30 flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4 text-[#438BFF]" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#929B9B]">
+                      {breakDoneBanner ? 'Rest Complete!' : 'Between-Session Rest'}
+                    </p>
+                    <p className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+                      {String(Math.floor(breakSecondsLeft / 60)).padStart(2, '0')}:
+                      {String(breakSecondsLeft % 60).padStart(2, '0')}
+                    </p>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleToggleRestTimer}
+                  className="min-h-[38px] px-4 rounded-xl bg-[#438BFF] text-white text-xs font-semibold shrink-0"
+                >
+                  {breakEndsAtMs !== null ? 'Pause' : 'Start Rest'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[5, 10, 15, 20].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={breakEndsAtMs !== null}
+                    onClick={() => {
+                      setBreakDurationMins(m);
+                      setBreakSecondsLeft(m * 60);
+                      setBreakDoneBanner(false);
+                    }}
+                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
+                      breakDurationMins === m
+                        ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                        : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleResetRestTimer}
+                  className="ml-auto min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B] hover:text-[#F5F7F7]"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
-                {/* 3. Completion Ring Tone Selector */}
-                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-                  <div className="text-[11px] font-semibold text-[#929B9B] flex items-center gap-1.5">
-                    <BellRing className="w-3.5 h-3.5 text-[#00D68F]" />
-                    <span>Session Completion Tone</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {FOCUS_COMPLETION_TONES.map((tone) => {
-                      const selected = selectedCompletionToneId === tone.id;
-                      return (
-                        <div
-                          key={tone.id}
-                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 transition-colors ${
-                            selected
-                              ? tone.isVip
-                                ? 'bg-amber-400/10 border-amber-400'
-                                : 'bg-[#00D68F]/10 border-[#00D68F]'
-                              : tone.isVip
-                              ? 'bg-[#121719] border-amber-400/25 hover:border-amber-400/45'
-                              : 'bg-[#121719] border-white/[0.08]'
-                          }`}
-                        >
+      {/* TAB 2: SCHEDULES */}
+      {activeTab === 'schedules' && (
+        <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#F5F7F7]">
+                Automatic Lock Schedules
+              </h2>
+              <p className="text-xs text-[#929B9B] mt-0.5">
+                Opens Focus Lock automatically during your scheduled study hours
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nowHHMM = getCurrentHHMM();
+                setSchedStart(nowHHMM);
+                setSchedEnd(addMinutesToHHMM(nowHHMM, 60));
+                setShowScheduleModal(true);
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Add Slot
+            </button>
+          </div>
+
+          {schedules.length === 0 ? (
+            <div className="rounded-xl bg-[#0D1012] border border-dashed border-white/[0.1] p-6 text-center space-y-1.5">
+              <CalendarClock className="w-6 h-6 text-[#929B9B] mx-auto opacity-70" />
+              <p className="text-sm font-medium text-[#F5F7F7]">No schedules yet</p>
+              <p className="text-xs text-[#929B9B]">
+                Add a daily slot to seal the app automatically at your study time.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.06]">
+              {schedules.map((rule) => {
+                const sub = db.subjects.find((s) => s.id === rule.subjectId);
+                const confirming = confirmDeleteRuleId === rule.id;
+                const todayKey = getTodayDateKey(nowTick);
+                const isExpiredOneTime = Boolean(
+                  rule.oneTimeDate && rule.oneTimeDate < todayKey
+                );
+                const repeatLabel = rule.oneTimeDate
+                  ? rule.oneTimeDate === todayKey
+                    ? 'Today only'
+                    : isExpiredOneTime
+                    ? `Expired (${rule.oneTimeDate})`
+                    : rule.oneTimeDate
+                  : rule.days.length === 0
+                  ? 'Daily'
+                  : rule.days.join(', ');
+                return (
+                  <div
+                    key={rule.id}
+                    className={`py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      isExpiredOneTime ? 'opacity-65' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-mono tabular-nums font-semibold text-[#00D68F]">
+                          {formatHHMMTo12Hour(rule.startTime)} –{' '}
+                          {formatHHMMTo12Hour(rule.endTime)}
+                        </span>
+                        <span className={isExpiredOneTime ? 'text-amber-400' : 'text-[#929B9B]'}>
+                          · {repeatLabel}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-[#F5F7F7] truncate mt-0.5">
+                        {rule.title} ·{' '}
+                        <span className="text-[#929B9B] font-normal">
+                          {sub?.name || 'General Study'}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {confirming ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteRuleId(null)}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs text-[#929B9B]"
+                          >
+                            Cancel
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveProtocolId(null);
-                              onUpdateCompletionAlertPrefs({
-                                focusCompletionToneId: tone.id,
-                                focusCompletionSound: true,
-                              });
+                              onDeleteFocusSchedule(rule.id);
+                              setConfirmDeleteRuleId(null);
                             }}
-                            className="text-left min-w-0 flex-1"
+                            className="min-h-[34px] px-2.5 rounded-lg bg-red-500 text-white text-xs font-semibold"
                           >
-                            <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1 min-w-0">
-                              {tone.isVip && (
-                                <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-                              )}
-                              <span className="truncate">{tone.name}</span>
-                            </div>
-                            <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
-                              {tone.subtitle}
-                            </div>
+                            Delete
                           </button>
+                        </>
+                      ) : (
+                        <>
                           <button
                             type="button"
                             onClick={() =>
-                              focusCompletionRingEngine.preview(
-                                db.preferences.focusCompletionVibration !== false,
-                                tone.id
-                              )
+                              onSaveFocusSchedule({ ...rule, enabled: !rule.enabled })
                             }
-                            aria-label={`Preview ${tone.name}`}
-                            className={`min-h-[40px] sm:min-h-[32px] min-w-[40px] sm:min-w-[32px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 ${
-                              tone.isVip ? 'text-amber-400' : 'text-[#00D68F]'
+                            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border ${
+                              rule.enabled
+                                ? 'bg-[#00D68F]/15 border-[#00D68F]/40 text-[#00D68F]'
+                                : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
                             }`}
                           >
-                            <Play className="w-3 h-3" />
+                            {rule.enabled ? 'Armed' : 'Off'}
                           </button>
-                        </div>
-                      );
-                    })}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteRuleId(rule.id)}
+                            aria-label={`Delete ${rule.title}`}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={!!activeSession || (!useCustomWindow && durationMinutes < 1)}
-            onClick={handleStart}
-            className="w-full min-h-[48px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2"
-          >
-            {customPlan?.isFutureToday ? (
-              <>
-                <CalendarClock className="w-4 h-4" />
-                {`Arm Auto-Lock (${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)})`}
-              </>
-            ) : (
-              <>
-                <Lock className="w-4 h-4" />
-                {activeSession
-                  ? 'Session Already Running'
-                  : useCustomWindow
-                  ? `Lock App Until ${formatHHMMTo12Hour(customEnd)}`
-                  : durationMinutes < 1
-                  ? 'Enter Focus Duration'
-                  : `Lock & Start ${formatMinutesAsHours(durationMinutes)} Session`}
-              </>
-            )}
-          </button>
+                );
+              })}
+            </div>
+          )}
         </div>
+      )}
 
-        {/* Right Column: Auto-Lock Schedules + Break Timer + Compatibility + History */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* Scheduled Automatic App Lock Card */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="w-5 h-5 text-[#00D68F]" />
-                <div>
-                  <h2 className="text-base font-semibold text-[#F5F7F7] flex items-center gap-2 flex-wrap">
-                    <span>Automatic Lock Schedules</span>
-                    {FOCUS_PRO_ACCESS.isProUnlocked && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400 border border-amber-400/30">
-                        <Crown className="w-2.5 h-2.5" />
-                        VIP
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-[11px] text-[#929B9B]">
-                    App opens Focus Lock automatically when time hits
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!showScheduleModal) {
-                    const nowHHMM = getCurrentHHMM();
-                    setSchedStart(nowHHMM);
-                    setSchedEnd(addMinutesToHHMM(nowHHMM, 60));
-                  }
-                  setShowScheduleModal((v) => !v);
-                }}
-                className="min-h-[38px] px-3 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Slot
-              </button>
-            </div>
-
-            <SetupModal
-              open={showScheduleModal}
-              title="Add Auto-Lock Schedule"
-              subtitle="Automatically lock LEARVEXA during this daily window"
-              onClose={() => setShowScheduleModal(false)}
-              onSubmit={handleSaveNewSchedule}
-              maxWidthClass="max-w-lg"
-              footer={
-                <div className="flex items-center justify-between gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowScheduleModal(false)}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-[42px] flex-1 sm:flex-none px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
-                  >
-                    Save Auto-Lock
-                  </button>
-                </div>
-              }
-            >
-              <input
-                type="text"
-                value={schedTitle}
-                onChange={(e) => setSchedTitle(e.target.value)}
-                placeholder="Schedule title (e.g., Morning Deep Work)"
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-              />
-              <div className="space-y-2.5">
-                <FocusTimePicker
-                  label="Start Time"
-                  value={schedStart}
-                  onChange={setSchedStart}
-                  compact
-                  accent="blue"
-                  headerAction={
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nowHHMM = getCurrentHHMM();
-                        setSchedStart(nowHHMM);
-                      }}
-                      className="min-h-[24px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
-                    >
-                      Now
-                    </button>
-                  }
-                />
-                <FocusTimePicker
-                  label="End Time"
-                  value={schedEnd}
-                  onChange={setSchedEnd}
-                  compact
-                  accent="emerald"
-                  headerAction={
-                    <div className="flex items-center gap-1">
-                      {[30, 60, 120].map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() =>
-                            setSchedEnd(addMinutesToHHMM(schedStart, m))
-                          }
-                          className="min-h-[24px] px-1.5 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-mono text-[#929B9B] hover:text-[#00D68F]"
-                        >
-                          +{m >= 60 ? `${m / 60}h` : `${m}m`}
-                        </button>
-                      ))}
-                    </div>
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <select
-                  value={schedSubjectId}
-                  onChange={(e) => setSchedSubjectId(e.target.value)}
-                  className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
-                >
-                  <option value="general">General Study</option>
-                  {db.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={schedMode}
-                  onChange={(e) => setSchedMode(e.target.value as FocusModeType)}
-                  className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
-                >
-                  <option value="Strict">Strict App Lock</option>
-                  <option value="DedicatedKiosk">Kiosk Deep Lock</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                value={schedTarget}
-                onChange={(e) => setSchedTarget(e.target.value)}
-                placeholder="Study target for this locked block"
-                className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSchedDays([])}
-                  className={`min-h-[40px] sm:min-h-[30px] px-2.5 rounded-lg text-[11px] border ${
-                    schedDays.length === 0
-                      ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                      : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
-                  }`}
-                >
-                  Daily
-                </button>
-                {WEEK_DAYS.map((d) => {
-                  const active = schedDays.includes(d);
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() =>
-                        setSchedDays((prev) =>
-                          active ? prev.filter((x) => x !== d) : [...prev, d]
-                        )
-                      }
-                      className={`min-h-[40px] sm:min-h-[30px] px-2 rounded-lg text-[11px] border ${
-                        active
-                          ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
-                          : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
-              <label className="flex items-center justify-between text-xs text-[#929B9B]">
-                <span>Allow In-Lock PDF Reader</span>
-                <input
-                  type="checkbox"
-                  checked={schedAllowPdf}
-                  onChange={(e) => setSchedAllowPdf(e.target.checked)}
-                  className="accent-[#00D68F]"
-                />
-              </label>
-            </SetupModal>
-
-            {(db.focusSchedules || []).length === 0 ? (
-              <p className="text-xs text-[#929B9B] py-2">
-                No automatic focus windows yet. Add a daily time slot (or check &ldquo;Auto-Lock Focus&rdquo; on any Timetable block) and LEARVEXA will automatically seal itself when that time starts.
+      {/* TAB 3: HISTORY */}
+      {activeTab === 'history' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-3.5 sm:p-4">
+              <p className="text-[11px] text-[#929B9B]">Today</p>
+              <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-[#F5F7F7] mt-0.5">
+                {historyStats.todayCount}
               </p>
-            ) : (
-              <div className="divide-y divide-white/[0.06] max-h-60 overflow-y-auto">
-                {(db.focusSchedules || []).map((rule) => {
-                  const sub = db.subjects.find((s) => s.id === rule.subjectId);
-                  return (
-                    <div
-                      key={rule.id}
-                      className="py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="font-mono tabular-nums font-semibold text-[#00D68F]">
-                            {rule.startTime} – {rule.endTime}
-                          </span>
-                          <span aria-hidden="true" className="text-[#929B9B]">·</span>
-                          <span className="text-[#929B9B] truncate">
-                            {rule.days.length === 0 ? 'Daily' : rule.days.join(', ')}
-                          </span>
-                        </div>
-                        <p className="text-xs font-medium text-[#F5F7F7] truncate mt-0.5">
-                          {rule.title} ({sub?.name || 'General Study'})
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSaveFocusSchedule({ ...rule, enabled: !rule.enabled })
-                          }
-                          className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold border ${
-                            rule.enabled
-                              ? 'bg-[#00D68F]/15 border-[#00D68F]/40 text-[#00D68F]'
-                              : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
-                          }`}
-                        >
-                          {rule.enabled ? 'Armed' : 'Off'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteFocusSchedule(rule.id)}
-                          aria-label="Delete schedule"
-                          className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] flex items-center justify-center rounded-lg bg-[#0D1012] border border-white/[0.08] text-[#929B9B] hover:text-red-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Break Timer Strip */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#438BFF]/15 border border-[#438BFF]/30 flex items-center justify-center shrink-0">
-                  <Clock className="w-4 h-4 text-[#438BFF]" />
-                </div>
-                <div>
-                  <p className="text-xs text-[#929B9B]">Between-Session Rest Timer</p>
-                  <p className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
-                    {String(Math.floor(breakSecondsLeft / 60)).padStart(2, '0')}:
-                    {String(breakSecondsLeft % 60).padStart(2, '0')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (breakSecondsLeft === 0) setBreakSecondsLeft(breakDurationMins * 60);
-                  setBreakRunning(!breakRunning);
-                }}
-                className="min-h-[38px] px-4 rounded-xl bg-[#438BFF] text-white text-xs font-semibold"
-              >
-                {breakRunning ? 'Pause' : 'Start Rest'}
-              </button>
             </div>
-            <div className="flex items-center gap-2">
-              {[5, 10, 15, 20].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  disabled={breakRunning}
-                  onClick={() => {
-                    setBreakDurationMins(m);
-                    setBreakSecondsLeft(m * 60);
-                  }}
-                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg text-xs font-mono border disabled:opacity-40 ${
-                    breakDurationMins === m
-                      ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
-                      : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
-                  }`}
-                >
-                  {m}m
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setBreakRunning(false);
-                  setBreakSecondsLeft(breakDurationMins * 60);
-                }}
-                className="ml-auto min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B]"
-              >
-                Reset
-              </button>
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-3.5 sm:p-4">
+              <p className="text-[11px] text-[#929B9B]">Total Time</p>
+              <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-[#00D68F] mt-0.5">
+                {formatMinutesAsHours(historyStats.totalMinutes)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-3.5 sm:p-4">
+              <p className="text-[11px] text-[#929B9B]">Completed</p>
+              <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-[#F5F7F7] mt-0.5">
+                {historyStats.completedCount}
+              </p>
             </div>
           </div>
 
-          {/* Session History */}
-          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6">
-            <div className="flex items-center justify-between mb-4">
+          <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-6">
+            <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-[#F5F7F7]">Session History</h2>
               <span className="text-xs font-mono tabular-nums text-[#929B9B]">
                 {visibleHistory.length} records
@@ -1765,18 +1737,21 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
             </div>
 
             {visibleHistory.length === 0 ? (
-              <p className="text-xs text-[#929B9B] py-4">
+              <p className="text-xs text-[#929B9B] py-6 text-center">
                 No focus sessions recorded yet.
               </p>
             ) : (
-              <div className="divide-y divide-white/[0.06] max-h-56 overflow-y-auto pr-1">
-                {visibleHistory.slice(0, 8).map((item) => {
+              <div className="divide-y divide-white/[0.06] max-h-[60dvh] overflow-y-auto pr-1">
+                {visibleHistory.map((item) => {
                   const sub = db.subjects.find((s) => s.id === item.subjectId);
                   return (
-                    <div key={item.id} className="py-3 flex items-start justify-between gap-3">
+                    <div
+                      key={item.id}
+                      className="py-3 flex items-start justify-between gap-3"
+                    >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-[#F5F7F7] truncate">
-                          {sub?.name || 'Study'}
+                          {sub?.name || 'General Study'}
                         </p>
                         <p className="text-xs text-[#929B9B] truncate mt-0.5">
                           {item.studyTarget}
@@ -1785,7 +1760,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           {item.mode} · {item.status.replace('_', ' ')}
                         </p>
                       </div>
-                      <span className="text-xs font-mono tabular-nums text-[#00D68F] shrink-0">
+                      <span className="text-xs font-mono tabular-nums font-semibold text-[#00D68F] shrink-0">
                         {item.actualMinutes}m
                       </span>
                     </div>
@@ -1794,9 +1769,155 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               </div>
             )}
           </div>
-
         </div>
-      </div>
+      )}
+
+      {/* Add Auto-Lock Schedule Modal */}
+      <SetupModal
+        open={showScheduleModal}
+        title="Add Auto-Lock Schedule"
+        subtitle="Automatically lock LEARVEXA during this window"
+        onClose={() => setShowScheduleModal(false)}
+        onSubmit={handleSaveNewSchedule}
+        maxWidthClass="max-w-lg"
+        footer={
+          <div className="flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowScheduleModal(false)}
+              className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={schedStart === schedEnd}
+              className="min-h-[42px] flex-1 sm:flex-none px-5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Save Schedule
+            </button>
+          </div>
+        }
+      >
+        <input
+          type="text"
+          value={schedTitle}
+          onChange={(e) => setSchedTitle(e.target.value)}
+          placeholder="Title (e.g., Morning Deep Study)"
+          className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7] placeholder:text-[#929B9B]"
+        />
+        <div className="space-y-2.5">
+          <FocusTimePicker
+            label="Start Time"
+            value={schedStart}
+            onChange={setSchedStart}
+            compact
+            accent="blue"
+            headerAction={
+              <button
+                type="button"
+                onClick={() => setSchedStart(getCurrentHHMM())}
+                className="min-h-[24px] px-2 rounded-md bg-[#00D68F]/12 border border-[#00D68F]/35 text-[10px] font-semibold text-[#00D68F]"
+              >
+                Now
+              </button>
+            }
+          />
+          <FocusTimePicker
+            label="End Time"
+            value={schedEnd}
+            onChange={setSchedEnd}
+            compact
+            accent="emerald"
+            headerAction={
+              <div className="flex items-center gap-1">
+                {[30, 60, 120].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSchedEnd(addMinutesToHHMM(schedStart, m))}
+                    className="min-h-[24px] px-1.5 rounded-md bg-[#0D1012] border border-white/[0.1] text-[10px] font-mono text-[#929B9B] hover:text-[#00D68F]"
+                  >
+                    +{m >= 60 ? `${m / 60}h` : `${m}m`}
+                  </button>
+                ))}
+              </div>
+            }
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <select
+            value={schedSubjectId}
+            onChange={(e) => setSchedSubjectId(e.target.value)}
+            className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
+          >
+            <option value="general">General Study</option>
+            {db.subjects.map((sub) => (
+              <option key={sub.id} value={sub.id}>
+                {sub.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={schedMode}
+            onChange={(e) => setSchedMode(e.target.value as FocusModeType)}
+            className="min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-2.5 text-xs text-[#F5F7F7]"
+          >
+            <option value="Strict">Strict Lock · Full DND</option>
+            <option value="DedicatedKiosk">Kiosk Lock · Calls Allowed</option>
+          </select>
+        </div>
+        <input
+          type="text"
+          value={schedTarget}
+          onChange={(e) => setSchedTarget(e.target.value)}
+          placeholder="Study target (optional)"
+          className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7] placeholder:text-[#929B9B]"
+        />
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSchedDays([])}
+            className={`min-h-[34px] px-2.5 rounded-lg text-[11px] border ${
+              schedDays.length === 0
+                ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+            }`}
+          >
+            Daily
+          </button>
+          {WEEK_DAYS.map((d) => {
+            const active = schedDays.includes(d);
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() =>
+                  setSchedDays((prev) =>
+                    active ? prev.filter((x) => x !== d) : [...prev, d]
+                  )
+                }
+                className={`min-h-[34px] px-2 rounded-lg text-[11px] border ${
+                  active
+                    ? 'bg-[#438BFF]/15 border-[#438BFF] text-[#438BFF]'
+                    : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B]'
+                }`}
+              >
+                {d}
+              </button>
+            );
+          })}
+        </div>
+        <label className="flex items-center justify-between text-xs text-[#929B9B]">
+          <span>Allow PDF / Ebook Reader inside Lock</span>
+          <input
+            type="checkbox"
+            checked={schedAllowPdf}
+            onChange={(e) => setSchedAllowPdf(e.target.checked)}
+            className="accent-[#00D68F]"
+          />
+        </label>
+      </SetupModal>
     </div>
   );
 };

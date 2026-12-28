@@ -41,6 +41,25 @@ export function formatShortDate(dateStr: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+export function formatDayHeaderDate(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function summarizeDayTarget(tasks: StudyPlanTask[]): string {
+  if (tasks.length === 0) return 'No subjects set yet';
+  const uniqueNames = Array.from(new Set(tasks.map((t) => t.subjectName)));
+  if (uniqueNames.length === 1) return uniqueNames[0];
+  if (uniqueNames.length === 2) return `${uniqueNames[0]} & ${uniqueNames[1]}`;
+  return `${uniqueNames.slice(0, -1).join(', ')} & ${uniqueNames[uniqueNames.length - 1]}`;
+}
+
 export function createDefaultWeeklyReviews(totalDays: number): StudyPlanWeeklyReview[] {
   const weeks = Math.max(1, Math.ceil(totalDays / 7));
   const nowIso = new Date().toISOString();
@@ -155,7 +174,7 @@ export function generateStructuredStudyPlan(
 
     const dayTarget =
       source === 'manual'
-        ? `Day ${dayNumber} target — add subject tasks`
+        ? 'No subjects set yet'
         : isWeeklyCheckpoint
           ? `Week ${Math.ceil(dayNumber / 7)} Review, Mock Check & Backlog Clear`
           : `${phase}: Complete ${tasks.map((t) => t.subjectName).join(' + ')}`;

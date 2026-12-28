@@ -2,19 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  BellOff,
   BookOpen,
   Calculator as CalcIcon,
   CheckCircle2,
   Coffee,
-  Crown,
   FileText,
+  Headphones,
   Lock,
   Maximize2,
   Minimize2,
   Pause,
+  PhoneCall,
   Play,
   RotateCw,
-  Shield,
   Smartphone,
   Volume2,
   VolumeX,
@@ -39,10 +40,12 @@ import { PdfLibraryView } from '../pdf/PdfLibraryView';
 import { CalculatorView } from '../calculator/CalculatorView';
 import { isNativeCapacitor } from '../../core/nativeNotifications';
 import {
+  getNativeDndStatus,
   setNativeScreenOrientation,
   startStrictScreenLock,
 } from '../../core/nativeAndroid';
 import {
+  FOCUS_AMBIENT_SOUNDS,
   focusAmbientEngine,
   getAmbientSoundInfo,
 } from '../../core/focusAmbientEngine';
@@ -66,7 +69,10 @@ interface FocusLockOverlayProps {
   onEmergencyExit: (reason: string) => void;
   awayNotice?: string;
   onDismissAwayNotice?: () => void;
-  onRecordTabSwitch: () => void;
+  onUpdateAmbientPrefs?: (patch: {
+    focusAmbientSound?: AmbientSoundId;
+    focusAmbientVolume?: number;
+  }) => void;
   onUpdateOrientationMode?: (mode: FocusOrientationMode) => void;
   onSaveQuickNote: (subjectId: string, title: string, content: string) => void;
   // Whitelisted in-lock PDF & Calculator callbacks
@@ -153,18 +159,28 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = React.memo(({
           : 'mt-7 w-[264px] h-[264px] sm:w-[320px] sm:h-[320px]'
       }`}
     >
-      {/* Soft breathing ambient glow behind the ring */}
+      {/* Soft GPU-only breathing ambient aura behind the ring (no heavy blur-3xl shader) */}
       <div
-        className={`pointer-events-none absolute inset-6 rounded-full blur-3xl transition-colors duration-700 ${
+        className={`pointer-events-none absolute -inset-4 rounded-full transition-colors duration-700 ${
           isActivelyFocusing
             ? 'focus-timer-breathe'
-            : 'opacity-18 dark:opacity-30'
-        } ${glowClass}`}
+            : 'opacity-20 dark:opacity-30'
+        }`}
+        style={{
+          background: isAmberState
+            ? 'radial-gradient(circle, rgba(251,191,36,0.34) 0%, rgba(245,158,11,0.12) 42%, transparent 70%)'
+            : isBlueState
+            ? 'radial-gradient(circle, rgba(96,165,250,0.34) 0%, rgba(6,182,212,0.12) 42%, transparent 70%)'
+            : 'radial-gradient(circle, rgba(0,214,143,0.32) 0%, rgba(6,182,212,0.11) 42%, transparent 70%)',
+        }}
+        aria-hidden="true"
       />
       <svg
         viewBox="0 0 280 280"
-        className={`w-full h-full -rotate-90 drop-shadow-[0_14px_32px_rgba(15,23,42,0.09)] dark:drop-shadow-[0_0_24px_rgba(0,0,0,0.45)] ${
-          isActivelyFocusing ? 'focus-timer-arc-glow' : ''
+        className={`w-full h-full -rotate-90 ${
+          isActivelyFocusing
+            ? 'focus-timer-arc-glow'
+            : 'drop-shadow-[0_10px_20px_rgba(15,23,42,0.08)]'
         }`}
         aria-hidden="true"
       >
@@ -325,7 +341,7 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
       />
       {isRainyBg && !rainPaused && (
         <div
-          className={`pointer-events-none absolute inset-0 ${
+          className={`pointer-events-none absolute -top-[240px] left-0 -right-[32px] bottom-0 ${
             isLightNatureBg ? 'focus-rain-veil opacity-45' : 'focus-rain-veil-dark opacity-40'
           }`}
           aria-hidden="true"
@@ -347,7 +363,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   onEmergencyExit,
   awayNotice,
   onDismissAwayNotice,
-  onRecordTabSwitch,
+  onUpdateAmbientPrefs,
   onUpdateOrientationMode,
   onSaveQuickNote,
   onAddPdfDocument,
@@ -380,11 +396,15 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement)
   );
   const [distractionNotice, setDistractionNotice] = useState('');
+  const [actionToast, setActionToast] = useState('');
+  const [showSoundPicker, setShowSoundPicker] = useState(false);
+  const historyPushedRef = React.useRef(false);
 
   const isStrictLock =
     activeSession.mode === 'Strict' || activeSession.mode === 'DedicatedKiosk';
   const isBreakActive = Boolean(activeSession.emergencyBreak?.active);
   const [ambientMuted, setAmbientMuted] = useState(false);
+  const [dndGranted, setDndGranted] = useState(false);
 
   // Calm Pro Full-Screen Background (preset 4K natural image or saved custom image/video)
   const bgPreset = db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET;
@@ -435,6 +455,67 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     const id = window.setTimeout(() => setOrientationToast(''), 2200);
     return () => window.clearTimeout(id);
   }, [orientationToast]);
+
+  useEffect(() => {
+    if (!actionToast) return;
+    const id = window.setTimeout(() => setActionToast(''), 2400);
+    return () => window.clearTimeout(id);
+  }, [actionToast]);
+
+  useEffect(() => {
+    if (!distractionNotice) return;
+    const id = window.setTimeout(() => setDistractionNotice(''), 4200);
+    return () => window.clearTimeout(id);
+  }, [distractionNotice]);
+
+  useEffect(() => {
+    if (!awayNotice || !onDismissAwayNotice) return;
+    const id = window.setTimeout(() => onDismissAwayNotice(), 6500);
+    return () => window.clearTimeout(id);
+  }, [awayNotice, onDismissAwayNotice]);
+
+  // Allow Android hardware Back button to close inner overlays/tools without exiting Focus Lock
+  useEffect(() => {
+    const onFocusBack = (evt: Event) => {
+      if (showEmergencyModal) {
+        evt.preventDefault();
+        setShowEmergencyModal(false);
+      } else if (showNotesDrawer) {
+        evt.preventDefault();
+        setShowNotesDrawer(false);
+      } else if (showSoundPicker) {
+        evt.preventDefault();
+        setShowSoundPicker(false);
+      } else if (inLockTool !== 'none') {
+        evt.preventDefault();
+        setInLockTool('none');
+      }
+    };
+    window.addEventListener('learvexa:focus-back-intercept', onFocusBack);
+    return () => window.removeEventListener('learvexa:focus-back-intercept', onFocusBack);
+  }, [showEmergencyModal, showNotesDrawer, showSoundPicker, inLockTool]);
+
+  useEffect(() => {
+    if (!isStrictLock || !isNativeCapacitor()) {
+      setDndGranted(false);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void getNativeDndStatus().then((status) => {
+        if (active) setDndGranted(Boolean(status.supported && status.granted));
+      });
+    };
+    refresh();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isStrictLock, activeSession.mode]);
 
   useEffect(() => {
     if (!showCurrentClock) return;
@@ -492,8 +573,26 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     db.preferences.focusAmbientSound ?? 'none';
   const ambientVolume = db.preferences.focusAmbientVolume ?? 45;
   const ambientInfo = getAmbientSoundInfo(selectedAmbientId);
+  const [localAmbientVolume, setLocalAmbientVolume] = useState(ambientVolume);
+  const volumeSaveTimerRef = React.useRef<number | null>(null);
 
-  // Sync offline ambient soundscape with active session running/paused/break state
+  useEffect(() => {
+    setLocalAmbientVolume(ambientVolume);
+  }, [ambientVolume]);
+
+  useEffect(() => {
+    return () => {
+      if (volumeSaveTimerRef.current !== null) {
+        window.clearTimeout(volumeSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    historyPushedRef.current = false;
+  }, [activeSession.sessionId]);
+
+  // Sync offline ambient soundscape with active session running/paused/break & foreground return
   useEffect(() => {
     const shouldPlay =
       selectedAmbientId !== 'none' &&
@@ -504,13 +603,20 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       !isBreakActive;
 
     if (shouldPlay) {
-      focusAmbientEngine.start(selectedAmbientId, ambientVolume);
+      focusAmbientEngine.start(selectedAmbientId, localAmbientVolume);
     } else {
       focusAmbientEngine.stop();
     }
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && shouldPlay) {
+        focusAmbientEngine.start(selectedAmbientId, localAmbientVolume);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [
     selectedAmbientId,
-    ambientVolume,
     ambientMuted,
     activeSession.isRunning,
     activeSession.isPaused,
@@ -594,21 +700,54 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     }, 260);
   };
 
-  // Watch browser fullscreen & visibility changes to deter escape in Strict / Kiosk modes
+  // Watch browser fullscreen & enforce automatic fullscreen in Strict / Kiosk modes (no manual button)
   useEffect(() => {
     if (!shouldRenderShield) return;
 
+    const tryAutoFullscreen = () => {
+      if (!isStrictLock) return;
+      if (typeof document === 'undefined' || !document.fullscreenEnabled) return;
+      if (document.fullscreenElement) return;
+      try {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } catch {
+        // Ignore if blocked by iframe/browser policy until user gesture
+      }
+    };
+
     setIsBrowserFullscreen(Boolean(document.fullscreenElement));
+    if (isStrictLock && !isBreakActive) {
+      tryAutoFullscreen();
+    }
 
     const handleFsChange = () => {
       const fsActive = Boolean(document.fullscreenElement);
       setIsBrowserFullscreen(fsActive);
       if (!fsActive && isStrictLock && !isBreakActive) {
         setDistractionNotice(
-          'Screen remains locked inside LEARVEXA. Tap Re-enter Fullscreen to stay deep-focused.'
+          'Screen stays locked in fullscreen. Tap anywhere to restore.'
         );
       } else if (fsActive) {
         setDistractionNotice('');
+      }
+    };
+
+    // If the browser blocked auto-fullscreen (e.g. scheduled auto-lock without gesture) or user exited it,
+    // silently restore fullscreen on the very next tap inside Strict / Kiosk Lock.
+    const handlePointerRestoreFs = () => {
+      if (isStrictLock && !isBreakActive && !document.fullscreenElement) {
+        tryAutoFullscreen();
+      }
+    };
+
+    const handleVisRestoreFs = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        isStrictLock &&
+        !isBreakActive &&
+        !document.fullscreenElement
+      ) {
+        tryAutoFullscreen();
       }
     };
 
@@ -619,10 +758,11 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       }
     };
 
-    // Push a guard history entry so browser Back does not silently exit the locked study view
-    if (isStrictLock && typeof window !== 'undefined') {
+    // Push ONE guard history entry per Strict session so Back does not silently exit or spam history
+    if (isStrictLock && !historyPushedRef.current && typeof window !== 'undefined') {
       try {
         window.history.pushState({ vyroniqFocusLock: true }, '');
+        historyPushedRef.current = true;
       } catch {
         // Ignore
       }
@@ -640,11 +780,15 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     };
 
     document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('visibilitychange', handleVisRestoreFs);
+    document.addEventListener('pointerdown', handlePointerRestoreFs, { passive: true });
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('popstate', handlePopState);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('visibilitychange', handleVisRestoreFs);
+      document.removeEventListener('pointerdown', handlePointerRestoreFs);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('popstate', handlePopState);
     };
@@ -705,7 +849,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 h-[100dvh] z-[90] bg-[#050607] text-white flex flex-col justify-between overflow-hidden"
+      className="fixed inset-0 h-[100dvh] z-[90] bg-[#070A0D] text-white flex flex-col justify-between overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Focus Lock Active"
@@ -743,7 +887,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               Back to Timer
             </button>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
+          <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2 sm:px-4 sm:py-3">
             <PdfLibraryView
               db={db}
               focusLockEmbedded
@@ -791,25 +935,30 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
       {/* Emergency Break Active Shield (Auto-Resumes Focus Lock at 00:00) */}
       {isBreakActive && activeSession.emergencyBreak ? (
-        <div className="flex-1 flex flex-col justify-between p-5 sm:p-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div
+          className={`flex-1 flex flex-col justify-between bg-slate-50 dark:bg-[#090C10] text-slate-900 dark:text-[#F5F7F7] ${
+            useHorizontalDeskLayout
+              ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'p-5 sm:p-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-amber-400">
-              <Coffee className="w-4 h-4" />
-              <span>Emergency Break Active · App Remains Sealed</span>
+            <div className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <Coffee className="w-4 h-4 shrink-0" />
+              <span className="truncate">Emergency Break · App Locked</span>
             </div>
-            <span className="text-xs font-mono tabular-nums text-[#929B9B]">
-              Study paused at {formatMMSS(activeSession.remainingSeconds)}
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#929B9B] shrink-0">
+              Paused at {formatMMSS(activeSession.remainingSeconds)}
             </span>
           </div>
 
-          <div className="my-auto py-8 flex flex-col items-center text-center max-w-xl mx-auto w-full">
-            <p className="text-xs font-medium text-amber-400">
-              Emergency Break ({activeSession.emergencyBreak.reason})
-            </p>
-            <h2 className="mt-2 text-xl sm:text-2xl font-semibold text-[#F5F7F7]">
-              Study Lock Automatically Resumes When Break Ends
-            </h2>
-
+          <div
+            className={`my-auto flex items-center justify-center w-full mx-auto ${
+              useHorizontalDeskLayout
+                ? 'flex-row gap-8 sm:gap-12 max-w-3xl py-2'
+                : 'flex-col text-center max-w-xl py-6'
+            }`}
+          >
             <FocusTimerRing
               remainingSeconds={activeSession.emergencyBreak.remainingSeconds}
               progressPct={Math.min(
@@ -824,39 +973,49 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               strokeColor={isDarkTheme ? '#FBBF24' : '#D97706'}
               glowClass="bg-amber-400"
               statusLabel="Break Time"
+              deskMode={useHorizontalDeskLayout}
               subLabel={`Resumes at ${formatEndClockFromRemaining(
                 activeSession.emergencyBreak.remainingSeconds
               )}`}
-              textColorClass="text-amber-300"
+              textColorClass="text-amber-700 dark:text-amber-300"
             />
 
-            <p className="mt-5 text-xs text-[#929B9B] font-mono tabular-nums">
-              Focus Lock &amp; {formatMMSS(activeSession.remainingSeconds)} study timer auto-resume at{' '}
-              {formatEndClockFromRemaining(activeSession.emergencyBreak.remainingSeconds)}
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <div
+              className={`flex flex-col ${
+                useHorizontalDeskLayout ? 'items-start text-left max-w-sm' : 'items-center text-center mt-5'
+              }`}
+            >
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                {activeSession.emergencyBreak.reason}
+              </p>
+              <h2 className="mt-1.5 text-lg sm:text-2xl font-semibold text-slate-900 dark:text-[#F5F7F7]">
+                Focus Lock resumes automatically at 00:00
+              </h2>
+              <p className="mt-2 text-xs text-slate-500 dark:text-[#929B9B] font-mono tabular-nums">
+                {formatMMSS(activeSession.remainingSeconds)} study left · Resumes{' '}
+                {formatEndClockFromRemaining(activeSession.emergencyBreak.remainingSeconds)}
+              </p>
               <button
                 type="button"
                 onClick={() => {
-                  if (db.preferences.focusFullscreenPreferred) {
+                  if (isStrictLock || db.preferences.focusFullscreenPreferred) {
                     requestEnterFullscreen();
                   }
                   onEndEmergencyBreakEarly();
                 }}
-                className="min-h-[46px] px-6 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] inline-flex items-center gap-2"
+                className="mt-6 min-h-[46px] px-6 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] inline-flex items-center gap-2"
               >
                 <Play className="w-4 h-4 fill-current" />
-                End Break &amp; Resume Study Now
+                End Break &amp; Resume
               </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-4 border-t border-white/[0.08] text-xs text-[#929B9B]">
+          <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-[#929B9B]">
             <span>
-              {breaksRemaining} emergency break{breaksRemaining === 1 ? '' : 's'} remaining this session
+              {breaksRemaining} break{breaksRemaining === 1 ? '' : 's'} left this session
             </span>
-            <span>Navigation locked during break</span>
+            <span>App stays sealed during break</span>
           </div>
         </div>
       ) : (
@@ -870,10 +1029,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
         >
           {/* Minimal Top Controls — optional current clock only when enabled in Settings (OFF by default) */}
           <div className="flex items-center justify-between gap-3 min-h-[38px]">
-            <div className="min-w-0">
+            <div className="min-w-0 flex items-center gap-2 flex-wrap">
               {showCurrentClock && (
                 <span
-                  className={`text-xs font-mono tabular-nums px-2.5 py-1 rounded-full backdrop-blur-md border ${
+                  className={`text-xs font-mono tabular-nums px-2.5 py-1 rounded-full backdrop-blur-sm border ${
                     isLightNatureBg
                       ? 'text-[#123126]/80 bg-white/55 border-[#123126]/12'
                       : 'text-white/60 bg-black/30 border-white/10'
@@ -882,40 +1041,151 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   {currentClockText}
                 </span>
               )}
+              {isStrictLock && isNativeCapacitor() && dndGranted && (
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full backdrop-blur-sm border ${
+                    isLightNatureBg
+                      ? 'text-[#123126]/85 bg-white/60 border-[#123126]/15'
+                      : 'text-white/75 bg-black/35 border-white/12'
+                  }`}
+                >
+                  {activeSession.mode === 'Strict' ? (
+                    <>
+                      <BellOff className="w-3 h-3 text-[#00D68F]" />
+                      DND: Silence
+                    </>
+                  ) : (
+                    <>
+                      <PhoneCall className="w-3 h-3 text-[#00D68F]" />
+                      DND: Calls &amp; Msgs
+                    </>
+                  )}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
-              {selectedAmbientId !== 'none' && (
+              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setAmbientMuted((m) => !m)}
-                  title={
-                    ambientMuted
-                      ? `Unmute ${ambientInfo.name}`
-                      : `Mute ${ambientInfo.name}`
-                  }
-                  aria-label={
-                    ambientMuted
-                      ? `Unmute ${ambientInfo.name}`
-                      : `Mute ${ambientInfo.name}`
-                  }
-                  className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center transition-colors ${
+                  onClick={() => setShowSoundPicker((v) => !v)}
+                  title={`Sound: ${ambientInfo.name}`}
+                  aria-label="Choose focus ambient sound"
+                  className={`w-10 h-10 rounded-full border backdrop-blur-sm flex items-center justify-center transition-colors ${
                     isLightNatureBg
-                      ? ambientMuted
-                        ? 'bg-white/55 border-[#123126]/15 text-[#123126]/55 hover:text-[#123126]'
+                      ? selectedAmbientId === 'none' || ambientMuted
+                        ? 'bg-white/55 border-[#123126]/15 text-[#123126]/65 hover:text-[#123126]'
                         : 'bg-white/75 border-[#0E9F6E]/45 text-[#0E9F6E]'
-                      : ambientMuted
-                      ? 'bg-black/35 border-white/15 text-white/60 hover:text-white'
+                      : selectedAmbientId === 'none' || ambientMuted
+                      ? 'bg-black/35 border-white/15 text-white/65 hover:text-white'
                       : 'bg-black/45 border-[#00D68F]/45 text-[#00D68F]'
                   }`}
                 >
-                  {ambientMuted ? (
+                  {selectedAmbientId === 'none' || ambientMuted ? (
                     <VolumeX className="w-4 h-4" />
                   ) : (
                     <Volume2 className="w-4 h-4" />
                   )}
                 </button>
-              )}
+
+                {showSoundPicker && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-[96]"
+                      onClick={() => setShowSoundPicker(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#141A1D] border border-[#263036] text-[#EEF2F4] p-3 shadow-2xl z-[97] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold flex items-center gap-1.5">
+                        <Headphones className="w-3.5 h-3.5 text-[#00D68F]" />
+                        Focus Sound
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {selectedAmbientId !== 'none' && (
+                          <button
+                            type="button"
+                            onClick={() => setAmbientMuted((m) => !m)}
+                            className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-[#0D1012] border border-[#263036] text-[#9AA5A8] hover:text-[#EEF2F4]"
+                          >
+                            {ambientMuted ? 'Unmute' : 'Mute'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowSoundPicker(false)}
+                          aria-label="Close sound menu"
+                          className="p-1 text-[#9AA5A8] hover:text-[#EEF2F4]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedAmbientId !== 'none' && (
+                      <div className="flex items-center gap-2 px-1">
+                        <Volume2 className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={localAmbientVolume}
+                          aria-label="Ambient sound volume"
+                          onChange={(e) => {
+                            const vol = Number(e.target.value);
+                            setLocalAmbientVolume(vol);
+                            focusAmbientEngine.setVolume(vol);
+                            if (volumeSaveTimerRef.current !== null) {
+                              window.clearTimeout(volumeSaveTimerRef.current);
+                            }
+                            volumeSaveTimerRef.current = window.setTimeout(() => {
+                              volumeSaveTimerRef.current = null;
+                              onUpdateAmbientPrefs?.({ focusAmbientVolume: vol });
+                            }, 220);
+                          }}
+                          className="flex-1 accent-[#00D68F]"
+                        />
+                        <span className="text-[11px] font-mono tabular-nums w-8 text-right text-[#9AA5A8]">
+                          {localAmbientVolume}%
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                      {FOCUS_AMBIENT_SOUNDS.map((sound) => {
+                        const active = selectedAmbientId === sound.id;
+                        return (
+                          <button
+                            key={sound.id}
+                            type="button"
+                            onClick={() => {
+                              setAmbientMuted(false);
+                              onUpdateAmbientPrefs?.({ focusAmbientSound: sound.id });
+                              if (sound.id === 'none') {
+                                focusAmbientEngine.stop();
+                              } else {
+                                focusAmbientEngine.start(sound.id, localAmbientVolume);
+                              }
+                            }}
+                            className={`w-full text-left px-2.5 py-2 rounded-xl border transition-colors ${
+                              active
+                                ? 'bg-[#00D68F]/15 border-[#00D68F]/50 text-[#00D68F]'
+                                : 'bg-[#0E1316] border-[#263036] text-[#EEF2F4] hover:border-[#3A474F]'
+                            }`}
+                          >
+                            <div className="text-xs font-medium truncate">{sound.name}</div>
+                            <div className="text-[10px] text-[#9AA5A8] truncate">
+                              {sound.subtitle}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  </>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -928,7 +1198,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     : 'Screen: Auto-Rotate (tap for Vertical)'
                 }
                 aria-label="Toggle screen orientation"
-                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                className={`w-10 h-10 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors ${
                   isLightNatureBg
                     ? localOrientationMode === 'landscape'
                       ? 'bg-white/75 border-[#0E9F6E]/45 text-[#0E9F6E]'
@@ -949,59 +1219,40 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                 )}
               </button>
 
-              {(activeSession.mode === 'Normal' ||
-                (typeof document !== 'undefined' && document.fullscreenEnabled)) && (
+              {activeSession.mode === 'Normal' && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (isBrowserFullscreen) {
+                    if (isBrowserFullscreen || document.fullscreenElement) {
                       requestExitFullscreen();
-                    } else if (
-                      typeof document !== 'undefined' &&
-                      document.fullscreenEnabled &&
-                      activeSession.mode !== 'Normal'
-                    ) {
-                      requestEnterFullscreen();
-                    } else if (activeSession.mode === 'Normal') {
-                      if (document.fullscreenElement) {
-                        requestExitFullscreen();
-                      } else {
-                        requestEnterFullscreen();
-                        // If WebView lacks true Fullscreen API, toggle cleanly to minimized view
-                        if (typeof document !== 'undefined' && !document.fullscreenEnabled) {
-                          onSetFullscreenOpen(false);
-                        }
-                      }
                     } else {
                       requestEnterFullscreen();
+                      // If WebView lacks true Fullscreen API, toggle cleanly to minimized view
+                      if (typeof document !== 'undefined' && !document.fullscreenEnabled) {
+                        onSetFullscreenOpen(false);
+                      }
                     }
                   }}
                   title={
                     isBrowserFullscreen ||
-                    (activeSession.mode === 'Normal' &&
-                      typeof document !== 'undefined' &&
-                      !document.fullscreenEnabled)
+                    (typeof document !== 'undefined' && !document.fullscreenEnabled)
                       ? 'Exit Fullscreen'
                       : 'Enter Fullscreen'
                   }
                   aria-label={
                     isBrowserFullscreen ||
-                    (activeSession.mode === 'Normal' &&
-                      typeof document !== 'undefined' &&
-                      !document.fullscreenEnabled)
+                    (typeof document !== 'undefined' && !document.fullscreenEnabled)
                       ? 'Exit Fullscreen'
                       : 'Enter Fullscreen'
                   }
-                  className={`h-10 px-3 rounded-full backdrop-blur-md border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                  className={`h-10 px-3 rounded-full backdrop-blur-sm border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
                     isLightNatureBg
                       ? 'bg-white/60 border-[#123126]/12 text-[#123126]/85 hover:bg-white/80'
                       : 'bg-black/40 border-white/15 text-white/85 hover:text-white'
                   }`}
                 >
                   {isBrowserFullscreen ||
-                  (activeSession.mode === 'Normal' &&
-                    typeof document !== 'undefined' &&
-                    !document.fullscreenEnabled) ? (
+                  (typeof document !== 'undefined' && !document.fullscreenEnabled) ? (
                     <>
                       <Minimize2 className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">Exit Fullscreen</span>
@@ -1018,10 +1269,18 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               {activeSession.mode !== 'Normal' && isNativeCapacitor() && (
                 <button
                   type="button"
-                  onClick={() => void startStrictScreenLock()}
+                  onClick={() => {
+                    void startStrictScreenLock().then((locked) => {
+                      setActionToast(
+                        locked
+                          ? 'Screen pinned for deep focus'
+                          : 'Tap Pin on Android prompt if shown'
+                      );
+                    });
+                  }}
                   title="Pin app screen"
                   aria-label="Pin app screen"
-                  className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                  className={`w-10 h-10 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors ${
                     isLightNatureBg
                       ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:text-[#0E9F6E]'
                       : 'bg-black/35 border-white/15 text-white/75 hover:text-[#00D68F]'
@@ -1040,7 +1299,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   }}
                   title="Minimize to normal view"
                   aria-label="Minimize to normal view"
-                  className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                  className={`w-10 h-10 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors ${
                     isLightNatureBg
                       ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
                       : 'bg-black/35 border-white/15 text-white/75 hover:text-white'
@@ -1052,18 +1311,40 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             </div>
           </div>
 
-          {/* Brief Orientation Switch Pill */}
-          {orientationToast && (
-            <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(3.75rem,calc(env(safe-area-inset-top)+3rem))] z-[96]">
-              <div
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium backdrop-blur-md border shadow-lg whitespace-nowrap ${
-                  isLightNatureBg
-                    ? 'bg-white/80 border-[#123126]/15 text-[#123126]'
-                    : 'bg-black/70 border-white/15 text-white'
-                }`}
-              >
-                {orientationToast}
-              </div>
+          {/* Brief Status, Orientation & Away/Distraction Notices */}
+          {(orientationToast || actionToast || distractionNotice || awayNotice) && (
+            <div className="fixed left-1/2 -translate-x-1/2 top-[max(3.75rem,calc(env(safe-area-inset-top)+3rem))] z-[96] flex flex-col items-center gap-2 max-w-[92vw]">
+              {(orientationToast || actionToast) && (
+                <div
+                  className={`pointer-events-none px-3.5 py-1.5 rounded-full text-xs font-medium backdrop-blur-sm border shadow-lg whitespace-nowrap ${
+                    isLightNatureBg
+                      ? 'bg-white/85 border-[#123126]/15 text-[#123126]'
+                      : 'bg-black/75 border-white/15 text-white'
+                  }`}
+                >
+                  {actionToast || orientationToast}
+                </div>
+              )}
+              {distractionNotice && (
+                <div className="pointer-events-none px-3.5 py-2 rounded-2xl text-xs font-medium bg-[#141A1D]/92 border border-amber-400/40 text-[#FCD34D] shadow-xl text-center">
+                  {distractionNotice}
+                </div>
+              )}
+              {awayNotice && (
+                <div className="px-3.5 py-2 rounded-2xl text-xs font-medium bg-[#141A1D]/95 border border-[#00D68F]/45 text-[#EEF2F4] shadow-xl flex items-center gap-2.5">
+                  <span className="leading-snug">{awayNotice}</span>
+                  {onDismissAwayNotice && (
+                    <button
+                      type="button"
+                      onClick={onDismissAwayNotice}
+                      aria-label="Dismiss notice"
+                      className="p-0.5 text-[#9AA5A8] hover:text-white shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1123,7 +1404,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
             {useHorizontalDeskLayout ? (
               <div
-                className={`flex flex-col items-start justify-center min-w-[180px] max-w-[300px] rounded-3xl backdrop-blur-md border px-6 py-5 shadow-xl transform-gpu ${
+                className={`flex flex-col items-start justify-center min-w-[180px] max-w-[300px] rounded-3xl backdrop-blur-sm border px-6 py-5 shadow-xl transform-gpu ${
                   isLightNatureBg
                     ? 'bg-white/55 border-[#123126]/12 text-[#123126]'
                     : 'bg-black/38 border-white/12 text-white'
@@ -1157,7 +1438,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                       onClick={onTogglePause}
                       aria-label={activeSession.isPaused ? 'Resume timer' : 'Pause timer'}
                       title={activeSession.isPaused ? 'Resume' : 'Pause'}
-                      className={`h-11 px-4 rounded-full backdrop-blur-md border inline-flex items-center gap-2 text-xs font-semibold transition-colors shadow-sm ${
+                      className={`h-11 px-4 rounded-full backdrop-blur-sm border inline-flex items-center gap-2 text-xs font-semibold transition-colors shadow-sm ${
                         isLightNatureBg
                           ? 'bg-white/75 border-[#123126]/15 text-[#123126] hover:bg-white'
                           : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
@@ -1203,7 +1484,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     onClick={onTogglePause}
                     aria-label={activeSession.isPaused ? 'Resume timer' : 'Pause timer'}
                     title={activeSession.isPaused ? 'Resume' : 'Pause'}
-                    className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors shadow-sm ${
+                    className={`w-12 h-12 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors shadow-sm ${
                       isLightNatureBg
                         ? 'bg-white/65 border-[#123126]/15 text-[#123126] hover:bg-white/85'
                         : 'bg-black/40 border-white/20 text-white hover:bg-black/55'
@@ -1240,7 +1521,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
           {/* Minimal Floating Bottom Icon Dock */}
           <div className="flex items-center justify-center">
             <div
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-full backdrop-blur-md border shadow-xl ${
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-full backdrop-blur-sm border shadow-xl ${
                 isLightNatureBg
                   ? 'bg-white/60 border-[#123126]/12 shadow-[#123126]/5'
                   : 'bg-black/38 border-white/15 shadow-2xl'
@@ -1318,8 +1599,14 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
       {/* Quick Study Notes Modal (In-Lock) */}
       {showNotesDrawer && (
-        <div className="fixed inset-0 z-[105] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="mobile-sheet-enter w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[#121719] border border-white/[0.1] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[105] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowNotesDrawer(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mobile-sheet-enter w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[#121719] border border-white/[0.1] p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4"
+          >
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-[#F5F7F7]">
@@ -1328,6 +1615,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => setShowNotesDrawer(false)}
+                aria-label="Close quick note"
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
               >
                 <X className="w-4 h-4" />
@@ -1337,7 +1625,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               type="text"
               value={quickNoteTitle}
               onChange={(e) => setQuickNoteTitle(e.target.value)}
-              placeholder="Note title (e.g., Key Formula)"
+              placeholder="Note title (optional)"
               className="w-full min-h-[44px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3.5 py-2.5 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]"
             />
             <textarea
@@ -1351,27 +1639,28 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => setShowNotesDrawer(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D1012] text-xs font-medium text-[#929B9B]"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={!quickNoteBody.trim()}
                 onClick={() => {
-                  if (quickNoteBody.trim()) {
-                    onSaveQuickNote(
-                      activeSession.subjectId,
-                      quickNoteTitle.trim() || 'Focus Session Note',
-                      quickNoteBody.trim()
-                    );
-                    setQuickNoteTitle('');
-                    setQuickNoteBody('');
-                    setShowNotesDrawer(false);
-                  }
+                  if (!quickNoteBody.trim()) return;
+                  onSaveQuickNote(
+                    activeSession.subjectId,
+                    quickNoteTitle.trim() || 'Focus Session Note',
+                    quickNoteBody.trim()
+                  );
+                  setQuickNoteTitle('');
+                  setQuickNoteBody('');
+                  setShowNotesDrawer(false);
+                  setActionToast('Note saved');
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Save Locally
+                Save Note
               </button>
             </div>
           </div>
@@ -1512,6 +1801,9 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                         type="text"
                         value={unlockPhrase}
                         onChange={(e) => setUnlockPhrase(e.target.value)}
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        spellCheck={false}
                         placeholder="Type UNLOCK STUDY"
                         className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-red-500/30 px-3 text-xs font-mono text-[#F5F7F7]"
                       />

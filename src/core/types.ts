@@ -114,6 +114,7 @@ export interface ScheduledFocusRule {
   enabled: boolean;
   autoFullscreen: boolean;
   allowPdfInsideLock: boolean;
+  oneTimeDate?: string; // YYYY-MM-DD for single-day auto-lock rules
   createdAt: string;
 }
 
@@ -133,6 +134,7 @@ export interface ActiveFocusState {
   mode: FocusModeType;
   plannedMinutes: number;
   remainingSeconds: number;
+  initialRemainingSeconds?: number; // Exact starting countdown (for late-join scheduled blocks)
   endsAtMs: number | null; // Wall-clock timestamp for strict drift-free countdown
   isRunning: boolean;
   isPaused: boolean;
@@ -801,7 +803,7 @@ export interface VitalProState {
 }
 
 // 15. STUDY PLAN MASTER Models (Independent from Health)
-export type StudyPlanDurationPreset = 15 | 30 | 50 | 60 | 90 | 'custom';
+export type StudyPlanDurationPreset = 7 | 15 | 30 | 45 | 50 | 60 | 90 | 'custom';
 export type StudyPlanTaskStatus = 'pending' | 'completed' | 'missed';
 export type StudyPlanTaskType = 'Concept' | 'Practice' | 'Revision' | 'Mock Test';
 export type StudyPlanTaskPriority = 'High' | 'Medium' | 'Normal';
