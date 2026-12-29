@@ -578,7 +578,7 @@ export const CalcChartsView: React.FC<CalcChartsViewProps> = ({
                 Practice Powers
               </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {POWERS_GROUPS.map((grp) => (
                 <div
                   key={grp.title}

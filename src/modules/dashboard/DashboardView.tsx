@@ -728,7 +728,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         return (
           <div
             key={sectionId}
-            className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch"
+            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-stretch"
           >
             {/* D. Timetable Widget */}
             <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
@@ -1079,7 +1079,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h2 className="text-sm font-semibold text-[#F5F7F7]">
                 Quick Tools &amp; Modules
               </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                 {(
                   [
                     { id: 'focus', label: 'Focus Lock', icon: Shield },
@@ -1363,21 +1363,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {isCalmMode ? (
         <div className="space-y-6">
           {/* Calm 3-Metric Study Strip with Circular Target Ring */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <div className="text-xs font-medium text-[#929B9B]">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+            <div className="min-w-0 overflow-hidden rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="text-xs font-medium text-[#929B9B] truncate">
                   Today&apos;s Study Focus
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7] whitespace-nowrap">
                     {formatMinutesAsHours(todayStudyMinutes)}
                   </span>
-                  <span className="text-xs font-mono tabular-nums text-[#929B9B]">
+                  <span className="text-xs font-mono tabular-nums text-[#929B9B] whitespace-nowrap">
                     / {formatMinutesAsHours(targetMinutes)}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#929B9B] tabular-nums">
+                <p className="text-[11px] text-[#929B9B] tabular-nums whitespace-nowrap">
                   {targetCompletionPct}% of daily goal
                 </p>
               </div>
@@ -1412,19 +1412,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between text-xs text-[#929B9B]">
-                <span>Library Attendance</span>
-                <span className="font-mono tabular-nums text-[#00D68F]">
+            <div className="min-w-0 overflow-hidden rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2 text-xs text-[#929B9B] min-w-0">
+                <span className="truncate">Library Attendance</span>
+                <span className="font-mono tabular-nums text-[#00D68F] whitespace-nowrap shrink-0">
                   {attendanceMetrics.currentStreak}d streak
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+                <div className="min-w-0">
+                  <div className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7] leading-tight whitespace-nowrap">
                     {attToday ? formatDurationSeconds(attLiveSecs) : 'Not Checked In'}
                   </div>
-                  <div className="text-[11px] text-[#929B9B]">
+                  <div className="text-[11px] text-[#929B9B] mt-0.5 truncate">
                     {attActive ? 'In library now' : attToday ? 'Completed today' : 'Tap to check in'}
                   </div>
                 </div>
@@ -1432,7 +1432,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={onLibraryCheckIn}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold shrink-0"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold whitespace-nowrap shrink-0"
                   >
                     Check In
                   </button>
@@ -1440,7 +1440,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={onLibraryCheckOut}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-semibold text-[#F5F7F7] shrink-0"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-semibold text-[#F5F7F7] whitespace-nowrap shrink-0"
                   >
                     Check Out
                   </button>
@@ -1455,15 +1455,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? setDetailsExam(nearestExamItem.exam)
                   : onOpenExamTracker('upcoming')
               }
-              className="text-left rounded-2xl bg-[#121719] border border-white/[0.08] hover:border-white/[0.16] p-5 flex flex-col justify-between gap-2 transition-colors"
+              className="min-w-0 overflow-hidden md:col-span-2 xl:col-span-1 text-left rounded-2xl bg-[#121719] border border-white/[0.08] hover:border-white/[0.16] p-5 flex flex-col justify-between gap-2 transition-colors"
             >
-              <div className="flex items-center justify-between text-xs text-[#929B9B]">
+              <div className="flex items-center justify-between gap-2 text-xs text-[#929B9B] min-w-0">
                 <span className="truncate">
                   {nearestExamItem ? nearestExamItem.exam.examName : 'Next Exam'}
                 </span>
                 <CalendarClock className="w-4 h-4 text-[#438BFF] shrink-0" />
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7]">
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#F5F7F7] whitespace-nowrap">
                 {nearestExamItem?.countdown.isToday ? 'TODAY' : `${daysUntilExam}d left`}
               </div>
               <div className="text-[11px] text-[#929B9B] truncate">

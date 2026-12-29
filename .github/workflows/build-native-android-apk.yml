@@ -1,0 +1,72 @@
+name: Build LEARVEXA Native Android APK
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "native-android/**"
+      - ".github/workflows/build-native-android-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build-native-apk:
+    name: Build Pure Native Android APK (Kotlin + Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Configure pre-installed Android SDK (Platform 35)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > native-android/local.properties
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            CMDLINE_BIN="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -n "$CMDLINE_BIN" ]; then
+              SDKMANAGER="$CMDLINE_BIN"
+            fi
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build Pure Native Debug APK
+        working-directory: native-android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p out
+          cp native-android/app/build/outputs/apk/debug/app-debug.apk out/LEARVEXA-Native-Android.apk
+          ls -lh out/LEARVEXA-Native-Android.apk
+
+      - name: Upload LEARVEXA Native Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEARVEXA-Native-Android-APK
+          path: out/LEARVEXA-Native-Android.apk
+          retention-days: 30

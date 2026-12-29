@@ -1915,9 +1915,9 @@ export default function App() {
     !isDistractionLess && db.preferences.showBrandTagline !== false;
 
   return (
-    <div className="min-h-[100dvh] w-full max-w-full bg-[#050607] text-[#F5F7F7] flex flex-col md:flex-row overflow-x-clip">
+    <div className="min-h-[100dvh] w-full max-w-full bg-[#050607] text-[#F5F7F7] flex flex-col lg:flex-row overflow-x-clip">
       {/* Desktop Sidebar Navigation */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#0D1012] border-r border-white/[0.07] px-3.5 py-5 justify-between z-30 overflow-y-auto">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0D1012] border-r border-white/[0.07] px-3.5 py-5 justify-between z-30 overflow-y-auto">
         <div className="space-y-5">
           <div className="px-2 space-y-3">
             <div className="min-w-0">
@@ -2070,7 +2070,7 @@ export default function App() {
       </aside>
 
       {/* Mobile Native Top App Bar */}
-      <header className="md:hidden sticky top-0 z-30 min-h-[56px] pt-[env(safe-area-inset-top)] px-3.5 py-1.5 premium-glass-bar border-b border-white/[0.07] flex items-center justify-between gap-2">
+      <header className="lg:hidden sticky top-0 z-30 min-h-[56px] pt-[env(safe-area-inset-top)] px-3.5 py-1.5 premium-glass-bar border-b border-white/[0.07] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {activeSection !== 'dashboard' ? (
             <>
@@ -2163,8 +2163,8 @@ export default function App() {
       {!isStrictFocusActive && <PWAUpdateBanner />}
 
       {/* Main Content Viewport */}
-      <main className="flex-1 md:pl-64 w-full max-w-full min-w-0 overflow-x-clip">
-        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 overflow-x-clip">
+      <main className="flex-1 lg:pl-64 w-full max-w-full min-w-0 overflow-x-clip">
+        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10 overflow-x-clip">
           <ErrorBoundary resetKey={activeSection}>
           {activeSection === 'dashboard' && (
             <DashboardView
@@ -3187,7 +3187,7 @@ export default function App() {
             />
           )}
           </ErrorBoundary>
-          <footer className="mt-10 pt-5 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B]/80 md:hidden whitespace-nowrap">
+          <footer className="mt-10 pt-5 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B]/80 lg:hidden whitespace-nowrap">
             <span>Made in India</span>
             <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" aria-label="heart" />
           </footer>
@@ -3197,7 +3197,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom)] premium-glass-bar border-t border-white/[0.08] grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom)] premium-glass-bar border-t border-white/[0.08] grid grid-cols-5 items-center"
       >
         {mobilePrimaryTabs.map((item) => {
           const Icon = item.icon;
@@ -3253,7 +3253,7 @@ export default function App() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileMoreOpen(false);
           }}
-          className="md:hidden fixed inset-0 z-50 bg-[#06080B]/70 backdrop-blur-md flex items-end"
+          className="lg:hidden fixed inset-0 z-50 bg-[#06080B]/70 backdrop-blur-md flex items-end"
         >
           <div
             ref={moreSheetRef}

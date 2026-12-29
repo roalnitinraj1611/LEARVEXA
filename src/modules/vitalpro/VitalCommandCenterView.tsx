@@ -604,7 +604,7 @@ export const VitalCommandCenterView: React.FC<VitalCommandCenterViewProps> = ({
               Wellness notifications are currently paused in your Notification Center.
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 text-xs">
               {activeReminders.map((rem) => (
                 <button
                   key={rem.label}

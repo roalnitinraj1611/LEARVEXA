@@ -446,7 +446,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
       </div>
 
       {/* Attendance & Duration Dashboard KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4">
           <p className="text-xs text-[#929B9B]">Total Present Days</p>
           <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-[#00D68F]">
