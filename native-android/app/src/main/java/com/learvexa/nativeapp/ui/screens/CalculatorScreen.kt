@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.learvexa.nativeapp.data.AppState
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -143,7 +144,7 @@ private fun formatCalcResult(value: Double): String {
     return if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e12) {
         value.toLong().toString()
     } else {
-        String.format("%.6f", value).trimEnd('0').trimEnd('.')
+        String.format(Locale.US, "%.6f", value).trimEnd('0').trimEnd('.')
     }
 }
 

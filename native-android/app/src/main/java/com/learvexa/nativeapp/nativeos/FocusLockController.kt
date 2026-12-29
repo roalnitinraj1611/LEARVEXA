@@ -32,6 +32,29 @@ object FocusLockController {
         }
     }
 
+    /**
+     * Restores user's original DND policy if a previous Focus Lock session was killed by the OS.
+     */
+    fun restoreDndIfStuck(context: Context) {
+        restoreDnd(context)
+    }
+
+    fun reapplyImmersiveBars(activity: Activity, mode: FocusMode) {
+        if (mode == FocusMode.FLEXIBLE) return
+        activity.runOnUiThread {
+            try {
+                val controller = WindowCompat.getInsetsController(
+                    activity.window,
+                    activity.window.decorView
+                )
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     fun enterFocusLock(activity: Activity, mode: FocusMode) {
         activity.runOnUiThread {
             try {
@@ -46,7 +69,8 @@ object FocusLockController {
                     controller.hide(WindowInsetsCompat.Type.systemBars())
 
                     val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                    val alreadyPinned = am?.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+                    val alreadyPinned = am != null &&
+                        am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
                     if (!alreadyPinned) {
                         runCatching { activity.startLockTask() }
                     }
@@ -63,7 +87,10 @@ object FocusLockController {
         restoreDnd(activity)
         activity.runOnUiThread {
             try {
-                runCatching { activity.stopLockTask() }
+                val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                if (am != null && am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) {
+                    runCatching { activity.stopLockTask() }
+                }
                 val controller = WindowCompat.getInsetsController(
                     activity.window,
                     activity.window.decorView
@@ -80,7 +107,6 @@ object FocusLockController {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
             if (!nm.isNotificationPolicyAccessGranted) return
-
             val prefs = context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
             if (!prefs.getBoolean("saved", false)) {
                 val prevPolicy = nm.notificationPolicy
@@ -95,7 +121,6 @@ object FocusLockController {
                     apply()
                 }
             }
-
             if (mode == FocusMode.KIOSK) {
                 val baseCategories = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
                     NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES

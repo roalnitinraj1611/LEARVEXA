@@ -209,7 +209,11 @@ fun PdfToolsScreen(onBack: () -> Unit) {
                             scope.launch {
                                 val bytes = withContext(Dispatchers.IO) {
                                     val bmps = imageUris.mapNotNull { MediaExportHelper.decodeSampledBitmap(context, it, 1500) }
-                                    if (bmps.isEmpty()) null else MediaExportHelper.bitmapsToPdfBytes(bmps, imgQuality)
+                                    try {
+                                        if (bmps.isEmpty()) null else MediaExportHelper.bitmapsToPdfBytes(bmps, imgQuality)
+                                    } finally {
+                                        bmps.forEach { if (!it.isRecycled) it.recycle() }
+                                    }
                                 }
                                 busy = false
                                 if (bytes != null) {

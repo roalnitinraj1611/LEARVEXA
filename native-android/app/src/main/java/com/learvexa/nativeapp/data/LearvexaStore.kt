@@ -26,6 +26,14 @@ class LearvexaStore(context: Context) {
         root.put("darkMode", state.darkMode)
         root.put("dailyTargetMinutes", state.dailyTargetMinutes)
         root.put("waterGoalMl", state.waterGoalMl)
+        root.put("focusWallpaperId", state.focusWallpaperId)
+        if (!state.focusCustomWallpaperPath.isNullOrBlank()) {
+            root.put("focusCustomWallpaperPath", state.focusCustomWallpaperPath)
+        }
+        root.put("appBlockerEnabled", state.appBlockerEnabled)
+        val blockedArr = JSONArray()
+        state.blockedAppPackages.forEach { blockedArr.put(it) }
+        root.put("blockedAppPackages", blockedArr)
 
         val subjectsArr = JSONArray()
         state.subjects.forEach {
@@ -414,6 +422,20 @@ class LearvexaStore(context: Context) {
             }
         }
 
+        val blockedAppPackages = if (root.has("blockedAppPackages")) {
+            buildSet {
+                val bArr = root.optJSONArray("blockedAppPackages")
+                if (bArr != null) {
+                    for (i in 0 until bArr.length()) {
+                        val pkg = bArr.optString(i, "")
+                        if (pkg.isNotBlank()) add(pkg)
+                    }
+                }
+            }
+        } else {
+            DefaultBlockedAppPackages
+        }
+
         return AppState(
             darkMode = root.optBoolean("darkMode", true),
             dailyTargetMinutes = root.optInt("dailyTargetMinutes", 360),
@@ -427,7 +449,11 @@ class LearvexaStore(context: Context) {
             calcTape = calcTape,
             examHistory = examHistory,
             vitalLogs = vitalLogs,
-            waterGoalMl = root.optInt("waterGoalMl", 3000)
+            waterGoalMl = root.optInt("waterGoalMl", 3000),
+            focusWallpaperId = root.optString("focusWallpaperId", "default").ifBlank { "default" },
+            focusCustomWallpaperPath = root.optString("focusCustomWallpaperPath", "").ifBlank { null },
+            appBlockerEnabled = root.optBoolean("appBlockerEnabled", true),
+            blockedAppPackages = blockedAppPackages
         )
     }
 

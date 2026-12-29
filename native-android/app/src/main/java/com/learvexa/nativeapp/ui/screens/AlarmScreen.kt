@@ -1,6 +1,10 @@
 package com.learvexa.nativeapp.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,8 +40,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,10 +55,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.learvexa.nativeapp.data.AlarmItem
 import com.learvexa.nativeapp.data.AppState
 import com.learvexa.nativeapp.nativeos.AlarmScheduler
+import com.learvexa.nativeapp.ui.theme.AmberWarn
 import com.learvexa.nativeapp.ui.theme.DangerRed
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 private val WeekdayLabels = listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 7 to "S")
 private val WeekdayShort = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
@@ -62,7 +77,44 @@ fun AlarmScreen(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var showAddDialog by remember { mutableStateOf(false) }
+    var editingAlarm by remember { mutableStateOf<AlarmItem?>(null) }
+    var showDialog by remember { mutableStateOf(false) }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var exactAllowed by remember { mutableStateOf(AlarmScheduler.canScheduleExactAlarms(context)) }
+    var fullScreenAllowed by remember { mutableStateOf(AlarmScheduler.canUseFullScreenIntent(context)) }
+    var ignoringBattery by remember { mutableStateOf(AlarmScheduler.isIgnoringBatteryOptimizations(context)) }
+    var notifAllowed by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                nowMillis = System.currentTimeMillis()
+                exactAllowed = AlarmScheduler.canScheduleExactAlarms(context)
+                fullScreenAllowed = AlarmScheduler.canUseFullScreenIntent(context)
+                ignoringBattery = AlarmScheduler.isIgnoringBatteryOptimizations(context)
+                notifAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -82,13 +134,16 @@ fun AlarmScreen(
                     color = colors.onBackground
                 )
                 Text(
-                    "Native lock-screen alarms with Math Challenge",
+                    "Tap any alarm to edit · Math Challenge ready",
                     fontSize = 12.sp,
                     color = colors.onSurfaceVariant
                 )
             }
             Button(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    editingAlarm = null
+                    showDialog = true
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.primary,
@@ -113,7 +168,7 @@ fun AlarmScreen(
             Text("Test Ring Now", fontWeight = FontWeight.SemiBold)
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Column(
             modifier = Modifier
@@ -121,6 +176,35 @@ fun AlarmScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Permission reliability banners (only shown if needed)
+            if (!exactAllowed) {
+                PermissionWarningCard(
+                    message = "Allow Exact Alarms so alarms ring on the exact minute.",
+                    actionLabel = "Allow",
+                    onAction = { AlarmScheduler.openExactAlarmSettings(context) }
+                )
+            }
+            if (!notifAllowed) {
+                PermissionWarningCard(
+                    message = "Enable Notifications so ringing alarms can display.",
+                    actionLabel = "Enable",
+                    onAction = { AlarmScheduler.openNotificationSettings(context) }
+                )
+            } else if (!fullScreenAllowed) {
+                PermissionWarningCard(
+                    message = "Allow Full-Screen Alarms to wake the lock screen automatically.",
+                    actionLabel = "Allow",
+                    onAction = { AlarmScheduler.openFullScreenIntentSettings(context) }
+                )
+            }
+            if (!ignoringBattery) {
+                PermissionWarningCard(
+                    message = "Turn off Battery Optimization so alarms keep working in the background.",
+                    actionLabel = "Fix",
+                    onAction = { AlarmScheduler.openBatteryOptimizationSettings(context) }
+                )
+            }
+
             if (state.alarms.isEmpty()) {
                 Surface(
                     color = colors.surface,
@@ -149,6 +233,10 @@ fun AlarmScreen(
                         alarm.repeatDays.size == 7 -> "Every day"
                         else -> alarm.repeatDays.sorted().mapNotNull { WeekdayShort[it] }.joinToString(", ")
                     }
+                    val countdownText = if (alarm.enabled) {
+                        val nextAt = AlarmScheduler.computeNextTriggerMillis(alarm, nowMillis)
+                        AlarmScheduler.formatCountdownTo(nextAt, nowMillis)
+                    } else null
 
                     Surface(
                         color = colors.surface,
@@ -157,7 +245,12 @@ fun AlarmScreen(
                             1.dp,
                             if (alarm.enabled) colors.primary.copy(alpha = 0.45f) else colors.outline
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                editingAlarm = alarm
+                                showDialog = true
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -166,13 +259,27 @@ fun AlarmScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    alarm.formattedTime(),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (alarm.enabled) colors.onSurface else colors.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        alarm.formattedTime(),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (alarm.enabled) colors.onSurface else colors.onSurfaceVariant
+                                    )
+                                    if (countdownText != null) {
+                                        Text(
+                                            countdownText,
+                                            fontSize = 11.sp,
+                                            color = colors.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(bottom = 3.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     alarm.label,
                                     fontSize = 13.sp,
@@ -224,77 +331,151 @@ fun AlarmScreen(
         }
     }
 
-    if (showAddDialog) {
-        AddAlarmDialog(
-            onDismiss = { showAddDialog = false },
-            onSave = { newAlarm ->
-                onAlarmsChanged(state.alarms + newAlarm)
-                showAddDialog = false
+    if (showDialog) {
+        AddEditAlarmDialog(
+            initialAlarm = editingAlarm,
+            onDismiss = {
+                showDialog = false
+                editingAlarm = null
+            },
+            onSave = { savedAlarm ->
+                val exists = state.alarms.any { it.id == savedAlarm.id }
+                val updatedList = if (exists) {
+                    state.alarms.map { if (it.id == savedAlarm.id) savedAlarm else it }
+                } else {
+                    state.alarms + savedAlarm
+                }
+                onAlarmsChanged(updatedList)
+                showDialog = false
+                editingAlarm = null
             }
         )
     }
 }
 
 @Composable
-private fun AddAlarmDialog(
+private fun PermissionWarningCard(
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = AmberWarn.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, AmberWarn.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = AmberWarn, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(message, fontSize = 12.sp, color = colors.onSurface)
+            }
+            TextButton(onClick = onAction) {
+                Text(actionLabel, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddEditAlarmDialog(
+    initialAlarm: AlarmItem?,
     onDismiss: () -> Unit,
     onSave: (AlarmItem) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    var hour24 by remember { mutableIntStateOf(5) }
-    var minute by remember { mutableIntStateOf(30) }
-    var label by remember { mutableStateOf("Morning Study") }
-    var repeatDays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5, 6, 7)) }
-    var mathChallenge by remember { mutableStateOf(true) }
-    var snoozeMinutes by remember { mutableIntStateOf(5) }
+    var hour24 by remember(initialAlarm?.id) { mutableIntStateOf(initialAlarm?.hour ?: 5) }
+    var minute by remember(initialAlarm?.id) { mutableIntStateOf(initialAlarm?.minute ?: 30) }
+    var label by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.label ?: "Morning Study") }
+    var repeatDays by remember(initialAlarm?.id) {
+        mutableStateOf(initialAlarm?.repeatDays ?: setOf(1, 2, 3, 4, 5, 6, 7))
+    }
+    var mathChallenge by remember(initialAlarm?.id) { mutableStateOf(initialAlarm?.mathChallenge ?: true) }
+    var snoozeMinutes by remember(initialAlarm?.id) { mutableIntStateOf(initialAlarm?.snoozeMinutes ?: 5) }
 
     val displayHour = if (hour24 % 12 == 0) 12 else hour24 % 12
     val isPm = hour24 >= 12
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Alarm", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (initialAlarm == null) "New Alarm" else "Edit Alarm",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Time stepper row
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Time stepper row with exact 1-minute precision
                 Surface(
                     color = colors.surfaceVariant,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 10.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            TextButton(onClick = { hour24 = (hour24 + 1) % 24 }) { Text("+", fontSize = 18.sp) }
-                            Text(
-                                String.format("%02d", displayHour),
-                                fontSize = 26.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                            TextButton(onClick = { hour24 = (hour24 + 23) % 24 }) { Text("−", fontSize = 18.sp) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                TextButton(onClick = { hour24 = (hour24 + 1) % 24 }) { Text("+", fontSize = 18.sp) }
+                                Text(
+                                    String.format(Locale.US, "%02d", displayHour),
+                                    fontSize = 26.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = { hour24 = (hour24 + 23) % 24 }) { Text("−", fontSize = 18.sp) }
+                            }
+                            Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                TextButton(onClick = { minute = (minute + 1) % 60 }) { Text("+", fontSize = 18.sp) }
+                                Text(
+                                    String.format(Locale.US, "%02d", minute),
+                                    fontSize = 26.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = { minute = (minute + 59) % 60 }) { Text("−", fontSize = 18.sp) }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(
+                                    selected = !isPm,
+                                    onClick = { if (isPm) hour24 = (hour24 + 12) % 24 },
+                                    label = { Text("AM", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = isPm,
+                                    onClick = { if (!isPm) hour24 = (hour24 + 12) % 24 },
+                                    label = { Text("PM", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                                )
+                            }
                         }
-                        Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            TextButton(onClick = { minute = (minute + 5) % 60 }) { Text("+", fontSize = 18.sp) }
-                            Text(
-                                String.format("%02d", minute),
-                                fontSize = 26.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                            TextButton(onClick = { minute = (minute + 55) % 60 }) { Text("−", fontSize = 18.sp) }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { minute = (minute + 55) % 60 }) { Text("−5m", fontSize = 11.sp) }
+                            TextButton(onClick = { minute = (minute + 5) % 60 }) { Text("+5m", fontSize = 11.sp) }
                         }
-                        FilterChip(
-                            selected = isPm,
-                            onClick = { hour24 = (hour24 + 12) % 24 },
-                            label = { Text(if (isPm) "PM" else "AM", fontWeight = FontWeight.Bold) }
-                        )
                     }
                 }
 
@@ -355,7 +536,17 @@ private fun AddAlarmDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(
+                    val saved = if (initialAlarm != null) {
+                        initialAlarm.copy(
+                            label = label.trim().ifEmpty { "Wake Up" },
+                            hour = hour24,
+                            minute = minute,
+                            enabled = true,
+                            repeatDays = repeatDays,
+                            mathChallenge = mathChallenge,
+                            snoozeMinutes = snoozeMinutes
+                        )
+                    } else {
                         AlarmItem(
                             label = label.trim().ifEmpty { "Wake Up" },
                             hour = hour24,
@@ -365,13 +556,19 @@ private fun AddAlarmDialog(
                             mathChallenge = mathChallenge,
                             snoozeMinutes = snoozeMinutes
                         )
-                    )
+                    }
+                    onSave(saved)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.primary,
                     contentColor = colors.onPrimary
                 )
-            ) { Text("Save Alarm", fontWeight = FontWeight.Bold) }
+            ) {
+                Text(
+                    if (initialAlarm == null) "Save Alarm" else "Update",
+                    fontWeight = FontWeight.Bold
+                )
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

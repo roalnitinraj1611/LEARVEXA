@@ -381,7 +381,15 @@ fun StudyPlanScreen(
             when (activeTab) {
                 0 -> {
                     val selectedDay = activePlan.days.firstOrNull { it.dayNumber == selectedDayNumber }
-                        ?: activePlan.days.first()
+                        ?: activePlan.days.firstOrNull()
+                    if (selectedDay == null) {
+                        Text(
+                            "No days found in this plan. Tap Replace to create a fresh plan.",
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                        return@Column
+                    }
 
                     Column(
                         modifier = Modifier

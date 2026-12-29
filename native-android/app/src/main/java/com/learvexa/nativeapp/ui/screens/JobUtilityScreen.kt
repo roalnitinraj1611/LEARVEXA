@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.learvexa.nativeapp.nativeos.MediaExportHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.Period
 import java.time.temporal.ChronoUnit
@@ -67,6 +71,7 @@ private val ExamPhotoPresets = listOf(
 @Composable
 fun JobUtilityScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var tab by remember { mutableIntStateOf(0) } // 0=Photo Resizer, 1=Age Calc, 2=CGPA/%
 
@@ -90,12 +95,21 @@ fun JobUtilityScreen(onBack: () -> Unit) {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val bmp = MediaExportHelper.decodeSampledBitmap(context, uri, 1600)
-            if (bmp != null) {
-                sourceBmp = bmp
-                val out = MediaExportHelper.compressImageToTargetKb(bmp, preset.w, preset.h, preset.maxKb)
-                resultBytes = out
-                status = "Resized to ${preset.w}×${preset.h} · ${out.size / 1024} KB (limit ${preset.maxKb} KB)"
+            status = "Processing image…"
+            val activePreset = preset
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    val bmp = MediaExportHelper.decodeSampledBitmap(context, uri, 1600) ?: return@withContext null
+                    val out = MediaExportHelper.compressImageToTargetKb(bmp, activePreset.w, activePreset.h, activePreset.maxKb)
+                    bmp to out
+                }
+                if (res != null) {
+                    sourceBmp = res.first
+                    resultBytes = res.second
+                    status = "Resized to ${activePreset.w}×${activePreset.h} · ${res.second.size / 1024} KB (limit ${activePreset.maxKb} KB)"
+                } else {
+                    status = "Could not open image"
+                }
             }
         }
     }
@@ -148,9 +162,14 @@ fun JobUtilityScreen(onBack: () -> Unit) {
                                 onClick = {
                                     preset = p
                                     sourceBmp?.let { bmp ->
-                                        val out = MediaExportHelper.compressImageToTargetKb(bmp, p.w, p.h, p.maxKb)
-                                        resultBytes = out
-                                        status = "Resized to ${p.w}×${p.h} · ${out.size / 1024} KB (limit ${p.maxKb} KB)"
+                                        status = "Resizing for ${p.name}…"
+                                        scope.launch {
+                                            val out = withContext(Dispatchers.IO) {
+                                                MediaExportHelper.compressImageToTargetKb(bmp, p.w, p.h, p.maxKb)
+                                            }
+                                            resultBytes = out
+                                            status = "Resized to ${p.w}×${p.h} · ${out.size / 1024} KB (limit ${p.maxKb} KB)"
+                                        }
                                     }
                                 },
                                 label = { Text("${p.name} (≤${p.maxKb}KB)", fontSize = 11.sp) }

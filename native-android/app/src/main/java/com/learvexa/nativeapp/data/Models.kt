@@ -81,7 +81,7 @@ data class AlarmItem(
     fun formattedTime(): String {
         val h12 = if (hour % 12 == 0) 12 else hour % 12
         val amPm = if (hour < 12) "AM" else "PM"
-        return String.format("%d:%02d %s", h12, minute, amPm)
+        return String.format(java.util.Locale.US, "%d:%02d %s", h12, minute, amPm)
     }
 
     fun requestCode(): Int = (id.hashCode() and 0x7FFFFFFF) % 90000 + 1000
@@ -163,7 +163,11 @@ data class AppState(
     val calcTape: List<String> = emptyList(),
     val examHistory: List<ExamRecord> = emptyList(),
     val vitalLogs: List<VitalDayLog> = emptyList(),
-    val waterGoalMl: Int = 3000
+    val waterGoalMl: Int = 3000,
+    val focusWallpaperId: String = "default",
+    val focusCustomWallpaperPath: String? = null,
+    val appBlockerEnabled: Boolean = true,
+    val blockedAppPackages: Set<String> = DefaultBlockedAppPackages
 )
 
 val SubjectPalette = listOf(
@@ -193,6 +197,36 @@ val DefaultVitalHabits = listOf(
     "No Junk Food"
 )
 
+data class BlockableApp(
+    val packageName: String,
+    val label: String,
+    val category: String
+)
+
+val DefaultBlockedAppPackages = setOf(
+    "com.instagram.android",
+    "com.facebook.katana",
+    "com.google.android.youtube"
+)
+
+val PopularBlockableApps = listOf(
+    BlockableApp("com.instagram.android", "Instagram", "Social"),
+    BlockableApp("com.instagram.lite", "Instagram Lite", "Social"),
+    BlockableApp("com.google.android.youtube", "YouTube", "Video"),
+    BlockableApp("com.facebook.katana", "Facebook", "Social"),
+    BlockableApp("com.facebook.lite", "Facebook Lite", "Social"),
+    BlockableApp("com.facebook.orca", "Messenger", "Social"),
+    BlockableApp("com.snapchat.android", "Snapchat", "Social"),
+    BlockableApp("com.twitter.android", "X / Twitter", "Social"),
+    BlockableApp("com.reddit.frontpage", "Reddit", "Social"),
+    BlockableApp("com.pinterest", "Pinterest", "Social"),
+    BlockableApp("org.telegram.messenger", "Telegram", "Chat"),
+    BlockableApp("com.netflix.mediaclient", "Netflix", "Video"),
+    BlockableApp("com.pubg.imobile", "BGMI", "Game"),
+    BlockableApp("com.dts.freefireth", "Free Fire", "Game"),
+    BlockableApp("com.dts.freefiremax", "Free Fire MAX", "Game")
+)
+
 fun todayDateStr(): String = LocalDate.now().toString()
 
 fun formatShortDate(dateStr: String): String {
@@ -218,8 +252,8 @@ fun formatDurationSeconds(seconds: Long): String {
     val h = s / 3600
     val m = (s % 3600) / 60
     val sec = s % 60
-    return if (h > 0) String.format("%dh %02dm %02ds", h, m, sec)
-    else String.format("%02d:%02d", m, sec)
+    return if (h > 0) String.format(java.util.Locale.US, "%dh %02dm %02ds", h, m, sec)
+    else String.format(java.util.Locale.US, "%02d:%02d", m, sec)
 }
 
 fun formatMinutesCompact(minutes: Int): String {

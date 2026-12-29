@@ -96,7 +96,10 @@ object MediaExportHelper {
                 val margin = 20
                 val availW = a4W - margin * 2
                 val availH = a4H - margin * 2
-                val ratio = minOf(availW.toFloat() / decoded.width, availH.toFloat() / decoded.height)
+                val ratio = minOf(
+                    availW.toFloat() / decoded.width.coerceAtLeast(1),
+                    availH.toFloat() / decoded.height.coerceAtLeast(1)
+                )
                 val drawW = (decoded.width * ratio).toInt()
                 val drawH = (decoded.height * ratio).toInt()
                 val left = (a4W - drawW) / 2
@@ -130,7 +133,10 @@ object MediaExportHelper {
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex < 0 || pageIndex >= renderer.pageCount) return null
                     renderer.openPage(pageIndex).use { page ->
-                        val ratio = minOf(maxDim.toFloat() / page.width, maxDim.toFloat() / page.height)
+                        val ratio = minOf(
+                            maxDim.toFloat() / page.width.coerceAtLeast(1),
+                            maxDim.toFloat() / page.height.coerceAtLeast(1)
+                        )
                         val w = (page.width * ratio).toInt().coerceAtLeast(1)
                         val h = (page.height * ratio).toInt().coerceAtLeast(1)
                         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -159,7 +165,10 @@ object MediaExportHelper {
                     PdfRenderer(pfd).use { renderer ->
                         for (i in 0 until renderer.pageCount) {
                             renderer.openPage(i).use { page ->
-                                val ratio = minOf(maxDim.toFloat() / page.width, maxDim.toFloat() / page.height)
+                                val ratio = minOf(
+                                    maxDim.toFloat() / page.width.coerceAtLeast(1),
+                                    maxDim.toFloat() / page.height.coerceAtLeast(1)
+                                )
                                 val rw = (page.width * ratio).toInt().coerceAtLeast(1)
                                 val rh = (page.height * ratio).toInt().coerceAtLeast(1)
                                 val bmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
@@ -247,7 +256,10 @@ object MediaExportHelper {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Share $fileName"))
+            val chooser = Intent.createChooser(intent, "Share $fileName").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
         } catch (_: Exception) {
         }
     }

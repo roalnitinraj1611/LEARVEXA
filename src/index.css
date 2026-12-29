@@ -696,6 +696,51 @@ html:not(.dark) .focus-complete-ring {
   animation: focusRainDrift 3.4s linear infinite;
 }
 
+/* Smooth GPU-composited Focus Lock wallpaper layer (zero flicker/re-decode on rotation) */
+.focus-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.focus-bg-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 44%;
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (orientation: landscape) {
+  .focus-bg-media {
+    object-position: center 38%;
+  }
+}
+
+/* Freeze heavy decorative animations & transitions during the exact rotation frame */
+.focus-overlay-rotating .focus-rain-veil,
+.focus-overlay-rotating .focus-rain-veil-dark,
+.focus-overlay-rotating .focus-timer-breathe {
+  animation-play-state: paused !important;
+}
+
+.focus-overlay-rotating *,
+.focus-overlay-rotating *::before,
+.focus-overlay-rotating *::after {
+  transition-duration: 0ms !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

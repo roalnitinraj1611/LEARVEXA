@@ -8,6 +8,9 @@ on:
       - ".github/workflows/build-native-android-apk.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-native-apk:
     name: Build Pure Native Android APK (Kotlin + Compose)
@@ -18,18 +21,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java JDK 21
+      - name: Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
-      - name: Configure pre-installed Android SDK (Platform 35)
+      - name: Configure Android SDK (Platform 35)
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "sdk.dir=$SDK_ROOT" > native-android/local.properties
+
+          MISSING=()
+          [ -d "$SDK_ROOT/platform-tools" ] || MISSING+=("platform-tools")
+          [ -d "$SDK_ROOT/platforms/android-35" ] || MISSING+=("platforms;android-35")
+          [ -d "$SDK_ROOT/build-tools/35.0.0" ] || MISSING+=("build-tools;35.0.0")
+
+          if [ "${#MISSING[@]}" -eq 0 ]; then
+            echo "Android SDK Platform 35 and build-tools 35.0.0 already installed at $SDK_ROOT"
+            exit 0
+          fi
+
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -41,22 +56,48 @@ jobs:
             fi
           fi
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found under $SDK_ROOT"
+            echo "ERROR: sdkmanager not found under $SDK_ROOT (missing: ${MISSING[*]})"
             exit 1
           fi
+          echo "Installing missing SDK packages via $SDKMANAGER: ${MISSING[*]}"
           set +o pipefail
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "${MISSING[@]}"
 
       - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+          cache-cleanup: on-success
+          add-job-summary: always
 
       - name: Build Pure Native Debug APK
         working-directory: native-android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
+
+      - name: Summarize Gradle failure
+        if: failure()
+        run: |
+          if [ -f gradle-build.log ]; then
+            {
+              echo "### Gradle Build Failure (last 120 lines)"
+              echo '```text'
+              tail -n 120 gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Gradle build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEARVEXA-Native-Gradle-Failure-Log
+          path: gradle-build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Stage APK artifact
         run: |
@@ -69,4 +110,5 @@ jobs:
         with:
           name: LEARVEXA-Native-Android-APK
           path: out/LEARVEXA-Native-Android.apk
+          if-no-files-found: error
           retention-days: 30

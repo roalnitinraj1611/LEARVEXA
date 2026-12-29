@@ -44,6 +44,10 @@ import {
   DEFAULT_FOCUS_BG_PRESET,
   FOCUS_BG_PRESETS,
   FOCUS_PRO_ACCESS,
+  clearCachedCustomBackground,
+  optimizeCustomWallpaperFile,
+  preloadFocusWallpaper,
+  setCachedCustomBackground,
 } from '../../core/focusProBackground';
 import { AboutUserGuideSection } from './AboutUserGuideSection';
 import { PWAInstallButton } from '../../components/PWAControls';
@@ -795,12 +799,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         key={preset.id}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (preset.imageUrl) {
+                            void preloadFocusWallpaper(preset.imageUrl);
+                          }
                           onUpdatePreferences({
                             ...db.preferences,
                             focusBgPreset: preset.id,
-                          })
-                        }
+                          });
+                        }}
                         className={`group rounded-xl overflow-hidden border text-left transition-colors ${
                           active
                             ? 'border-[#00D68F] ring-1 ring-[#00D68F]/40'
@@ -812,12 +819,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <img
                               src={preset.imageUrl}
                               alt={preset.name}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           ) : (
                             <div className="w-full h-full bg-[#050607] flex items-center justify-center text-[10px] text-[#929B9B]">
-                              Matte
+                              Hidden
                             </div>
                           )}
                           {active && (
@@ -873,6 +882,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
+                            clearCachedCustomBackground();
                             await deleteFocusBackgroundBlob().catch(() => {});
                             onUpdatePreferences({
                               ...db.preferences,
@@ -912,18 +922,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             return;
                           }
                           try {
-                            const data = await file.arrayBuffer();
+                            const optimized = await optimizeCustomWallpaperFile(file);
+                            const updatedAt = new Date().toISOString();
                             await saveFocusBackgroundBlob({
                               name: file.name,
-                              mimeType: file.type,
-                              data,
-                              updatedAt: new Date().toISOString(),
+                              mimeType: optimized.mimeType,
+                              data: optimized.data,
+                              updatedAt,
                             });
+                            setCachedCustomBackground(
+                              optimized.data,
+                              file.name,
+                              optimized.mimeType,
+                              updatedAt
+                            );
                             onUpdatePreferences({
                               ...db.preferences,
                               focusBgPreset: 'custom',
                               focusBgCustomName: file.name,
-                              focusBgCustomMime: file.type,
+                              focusBgCustomMime: optimized.mimeType,
                             });
                           } catch {
                             // Ignore IndexedDB quota failures gracefully

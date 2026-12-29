@@ -7,8 +7,12 @@ import {
   Calculator as CalcIcon,
   CheckCircle2,
   Coffee,
+  Eye,
+  EyeOff,
   FileText,
   Headphones,
+  Image as ImageIcon,
+  ImageOff,
   Lock,
   Maximize2,
   Minimize2,
@@ -49,11 +53,15 @@ import {
   focusAmbientEngine,
   getAmbientSoundInfo,
 } from '../../core/focusAmbientEngine';
-import { getFocusBackgroundBlob } from '../../core/storage';
 import {
   DEFAULT_FOCUS_BG_PRESET,
+  getCachedCustomBgSync,
   isLightNaturePreset,
   isRainyPreset,
+  isWallpaperDecoded,
+  loadCachedCustomBackground,
+  preloadAllFocusWallpapers,
+  preloadFocusWallpaper,
   resolvePresetBgUrl,
 } from '../../core/focusProBackground';
 
@@ -302,7 +310,10 @@ interface FocusBackgroundLayerProps {
 
 const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
   ({ bgUrl, isVideo, isLightNatureBg, isRainyBg, bgDimPercent, rainPaused }) => (
-    <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden contain-strict">
+    <div
+      className="focus-bg-layer"
+      style={{ backgroundColor: isLightNatureBg ? '#DCEEE2' : '#070A0D' }}
+    >
       {isVideo ? (
         <video
           key={bgUrl}
@@ -311,7 +322,9 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
           loop
           muted
           playsInline
-          className="w-full h-full object-cover object-center transform-gpu"
+          preload="auto"
+          disablePictureInPicture
+          className="focus-bg-media"
         />
       ) : (
         <img
@@ -319,8 +332,10 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          decoding="async"
-          className="w-full h-full object-cover object-center scale-[1.01] transform-gpu"
+          loading="eager"
+          decoding="sync"
+          draggable={false}
+          className="focus-bg-media"
         />
       )}
       <div
@@ -405,6 +420,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const isBreakActive = Boolean(activeSession.emergencyBreak?.active);
   const [ambientMuted, setAmbientMuted] = useState(false);
   const [dndGranted, setDndGranted] = useState(false);
+  const [hideBgImage, setHideBgImage] = useState(false);
+  const [hideUiForWallpaper, setHideUiForWallpaper] = useState(false);
 
   // Calm Pro Full-Screen Background (preset 4K natural image or saved custom image/video)
   const bgPreset = db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET;
@@ -419,14 +436,26 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   );
   const autoPortraitForTools = db.preferences.focusAutoPortraitForTools !== false;
   const [orientationToast, setOrientationToast] = useState('');
-  const [isRotating, setIsRotating] = useState(false);
   const rotationTimerRef = React.useRef<number | null>(null);
+  const overlayRootRef = React.useRef<HTMLDivElement | null>(null);
+  const rotateFreezeTimerRef = React.useRef<number | null>(null);
+  const lastIsLandscapeRef = React.useRef<boolean>(
+    typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
+  );
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
-  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
-  const [customBgMime, setCustomBgMime] = useState<string>('');
+  const initialCustomBg =
+    bgPreset === 'custom'
+      ? getCachedCustomBgSync(db.preferences.focusBgCustomName)
+      : null;
+  const [customBgUrl, setCustomBgUrl] = useState<string | null>(
+    () => initialCustomBg?.url ?? null
+  );
+  const [customBgMime, setCustomBgMime] = useState<string>(
+    () => initialCustomBg?.mimeType ?? ''
+  );
   const [currentClockText, setCurrentClockText] = useState(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
@@ -436,17 +465,74 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   }, [savedOrientationMode]);
 
   useEffect(() => {
-    const updateViewport = () => {
-      setViewport({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
+    let rafId: number | null = null;
+    const pulseRotationFreeze = () => {
+      const node = overlayRootRef.current;
+      if (!node) return;
+      node.classList.add('focus-overlay-rotating');
+      if (rotateFreezeTimerRef.current !== null) {
+        window.clearTimeout(rotateFreezeTimerRef.current);
+      }
+      rotateFreezeTimerRef.current = window.setTimeout(() => {
+        rotateFreezeTimerRef.current = null;
+        overlayRootRef.current?.classList.remove('focus-overlay-rotating');
+      }, 170);
     };
-    window.addEventListener('resize', updateViewport);
-    window.addEventListener('orientationchange', updateViewport);
+
+    const commitViewport = () => {
+      rafId = null;
+      const w = window.visualViewport ? Math.round(window.visualViewport.width) : window.innerWidth;
+      const h = window.visualViewport ? Math.round(window.visualViewport.height) : window.innerHeight;
+      const nowLandscape = w > h;
+      if (nowLandscape !== lastIsLandscapeRef.current) {
+        lastIsLandscapeRef.current = nowLandscape;
+        pulseRotationFreeze();
+      }
+      setViewport((prev) =>
+        prev.width === w && prev.height === h ? prev : { width: w, height: h }
+      );
+    };
+
+    const scheduleViewportUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(commitViewport);
+    };
+
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(orientation: landscape)')
+        : null;
+    const onMqChange = () => {
+      pulseRotationFreeze();
+      scheduleViewportUpdate();
+    };
+
+    window.addEventListener('resize', scheduleViewportUpdate, { passive: true });
+    window.addEventListener('orientationchange', onMqChange, { passive: true });
+    window.visualViewport?.addEventListener('resize', scheduleViewportUpdate, { passive: true });
+    if (mq) {
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', onMqChange);
+      } else {
+        mq.addListener(onMqChange);
+      }
+    }
     return () => {
-      window.removeEventListener('resize', updateViewport);
-      window.removeEventListener('orientationchange', updateViewport);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (rotateFreezeTimerRef.current !== null) {
+        window.clearTimeout(rotateFreezeTimerRef.current);
+        rotateFreezeTimerRef.current = null;
+      }
+      window.removeEventListener('resize', scheduleViewportUpdate);
+      window.removeEventListener('orientationchange', onMqChange);
+      window.visualViewport?.removeEventListener('resize', scheduleViewportUpdate);
+      if (mq) {
+        if (typeof mq.removeEventListener === 'function') {
+          mq.removeEventListener('change', onMqChange);
+        } else {
+          mq.removeListener(onMqChange);
+        }
+      }
     };
   }, []);
 
@@ -528,46 +614,70 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     return () => window.clearInterval(id);
   }, [showCurrentClock]);
 
+  // Load custom wallpaper through singleton cache (zero IndexedDB re-read or revoke flash)
   useEffect(() => {
     let active = true;
-    let objectUrl: string | null = null;
     if (bgPreset !== 'custom') {
-      setCustomBgUrl(null);
-      setCustomBgMime('');
       return;
     }
-    getFocusBackgroundBlob()
-      .then((stored) => {
-        if (!active) return;
-        if (!stored || !stored.data) {
-          setCustomBgUrl(null);
-          setCustomBgMime('');
-          return;
-        }
-        const blob = new Blob([stored.data], {
-          type: stored.mimeType || 'image/jpeg',
-        });
-        objectUrl = URL.createObjectURL(blob);
-        setCustomBgUrl(objectUrl);
-        setCustomBgMime(stored.mimeType || 'image/jpeg');
-      })
-      .catch(() => {
-        if (active) {
-          setCustomBgUrl(null);
-          setCustomBgMime('');
-        }
-      });
+    const syncHit = getCachedCustomBgSync(db.preferences.focusBgCustomName);
+    if (syncHit) {
+      setCustomBgUrl(syncHit.url);
+      setCustomBgMime(syncHit.mimeType);
+      return;
+    }
+    loadCachedCustomBackground(db.preferences.focusBgCustomName).then((cached) => {
+      if (!active) return;
+      if (!cached) {
+        setCustomBgUrl(null);
+        setCustomBgMime('');
+        return;
+      }
+      setCustomBgUrl(cached.url);
+      setCustomBgMime(cached.mimeType);
+    });
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [bgPreset, db.preferences.focusBgCustomName]);
 
   const presetBgUrl = resolvePresetBgUrl(bgPreset);
-  const effectiveBgUrl =
+  const targetBgUrl =
     bgPreset === 'custom' && customBgUrl ? customBgUrl : presetBgUrl;
-  const effectiveIsVideo =
+  const targetIsVideo =
     bgPreset === 'custom' && Boolean(customBgUrl) && customBgMime.startsWith('video/');
+
+  // Keep previous wallpaper visible until the new one finishes decoding (zero blank frame)
+  const [displayedBg, setDisplayedBg] = useState<{ url: string | null; isVideo: boolean }>(() => ({
+    url: targetBgUrl,
+    isVideo: targetIsVideo,
+  }));
+
+  useEffect(() => {
+    preloadAllFocusWallpapers(targetBgUrl);
+  }, [targetBgUrl]);
+
+  useEffect(() => {
+    if (targetBgUrl === displayedBg.url && targetIsVideo === displayedBg.isVideo) {
+      return;
+    }
+    if (!targetBgUrl || targetIsVideo || isWallpaperDecoded(targetBgUrl)) {
+      setDisplayedBg({ url: targetBgUrl, isVideo: targetIsVideo });
+      return;
+    }
+    let cancelled = false;
+    preloadFocusWallpaper(targetBgUrl).then(() => {
+      if (!cancelled) {
+        setDisplayedBg({ url: targetBgUrl, isVideo: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetBgUrl, targetIsVideo, displayedBg.url, displayedBg.isVideo]);
+
+  const effectiveBgUrl = displayedBg.url;
+  const effectiveIsVideo = displayedBg.isVideo;
 
   const selectedAmbientId: AmbientSoundId =
     db.preferences.focusAmbientSound ?? 'none';
@@ -679,7 +789,18 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     const nextIdx = (order.indexOf(localOrientationMode) + 1) % order.length;
     const nextMode = order[nextIdx];
 
-    setIsRotating(true);
+    const node = overlayRootRef.current;
+    if (node) {
+      node.classList.add('focus-overlay-rotating');
+      if (rotateFreezeTimerRef.current !== null) {
+        window.clearTimeout(rotateFreezeTimerRef.current);
+      }
+      rotateFreezeTimerRef.current = window.setTimeout(() => {
+        rotateFreezeTimerRef.current = null;
+        overlayRootRef.current?.classList.remove('focus-overlay-rotating');
+      }, 170);
+    }
+
     setLocalOrientationMode(nextMode);
     onUpdateOrientationMode?.(nextMode);
 
@@ -694,10 +815,6 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     } else {
       setOrientationToast('Auto-Rotate');
     }
-
-    window.setTimeout(() => {
-      setIsRotating(false);
-    }, 260);
   };
 
   // Watch browser fullscreen & enforce automatic fullscreen in Strict / Kiosk modes (no manual button)
@@ -849,19 +966,20 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
   return createPortal(
     <div
+      ref={overlayRootRef}
       className="fixed inset-0 h-[100dvh] z-[90] bg-[#070A0D] text-white flex flex-col justify-between overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Focus Lock Active"
     >
       {/* Full HD Calm Background Layer (Memoized so 1s timer ticks never repaint bg image) */}
-      {effectiveBgUrl && !isBreakActive && (
+      {effectiveBgUrl && !hideBgImage && !isBreakActive && (
         <FocusBackgroundLayer
           bgUrl={effectiveBgUrl}
           isVideo={effectiveIsVideo}
           isLightNatureBg={isLightNatureBg}
           isRainyBg={isRainyBg}
-          bgDimPercent={bgDimPercent}
+          bgDimPercent={hideUiForWallpaper ? 10 : bgDimPercent}
           rainPaused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
         />
       )}
@@ -1021,14 +1139,33 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       ) : (
         /* Ultra-Clean Serene Locked Study Screen (Portrait + Horizontal Desk Clock) */
         <div
+          onClick={
+            hideUiForWallpaper && !isToolOpen
+              ? () => setHideUiForWallpaper(false)
+              : undefined
+          }
           className={`relative z-10 flex-1 flex flex-col justify-between ${
             useHorizontalDeskLayout
               ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'px-4 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
-          }`}
+          } ${hideUiForWallpaper ? 'cursor-pointer' : ''}`}
         >
+          {hideUiForWallpaper && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setHideUiForWallpaper(false);
+              }}
+              aria-label="Show focus controls"
+              className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[96] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-black/45 border border-white/20 backdrop-blur-md text-xs font-medium text-white/90 hover:bg-black/60"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#00D68F]" />
+              <span>Tap anywhere to show timer</span>
+            </button>
+          )}
           {/* Minimal Top Controls — optional current clock only when enabled in Settings (OFF by default) */}
-          <div className="flex items-center justify-between gap-3 min-h-[38px]">
+          <div className={`flex items-center justify-between gap-3 min-h-[38px] transition-opacity duration-200 ${hideUiForWallpaper ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
             <div className="min-w-0 flex items-center gap-2 flex-wrap">
               {showCurrentClock && (
                 <span
@@ -1186,6 +1323,52 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   </>
                 )}
               </div>
+
+              {effectiveBgUrl && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHideBgImage((prev) => {
+                        const next = !prev;
+                        if (next) setHideUiForWallpaper(false);
+                        return next;
+                      });
+                    }}
+                    title={hideBgImage ? 'Show background image' : 'Hide background image'}
+                    aria-label={hideBgImage ? 'Show background image' : 'Hide background image'}
+                    className={`w-10 h-10 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors ${
+                      hideBgImage
+                        ? 'bg-black/45 border-[#00D68F]/45 text-[#00D68F]'
+                        : isLightNatureBg
+                        ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
+                        : 'bg-black/35 border-white/15 text-white/75 hover:text-white'
+                    }`}
+                  >
+                    {hideBgImage ? (
+                      <ImageIcon className="w-4 h-4" />
+                    ) : (
+                      <ImageOff className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  {!hideBgImage && (
+                    <button
+                      type="button"
+                      onClick={() => setHideUiForWallpaper(true)}
+                      title="Hide timer & controls (view full wallpaper)"
+                      aria-label="Hide timer and controls"
+                      className={`w-10 h-10 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors ${
+                        isLightNatureBg
+                          ? 'bg-white/55 border-[#123126]/12 text-[#123126]/75 hover:bg-white/75 hover:text-[#123126]'
+                          : 'bg-black/35 border-white/15 text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <EyeOff className="w-4 h-4" />
+                    </button>
+                  )}
+                </>
+              )}
 
               <button
                 type="button"
@@ -1348,15 +1531,13 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             </div>
           )}
 
-          {/* Unified Persistent Timer Container — GPU-composited swap prevents unmount/remount lag */}
+          {/* Unified Persistent Timer Container — zero unmount/remount or opacity flash on rotate */}
           <div
-            className={`my-auto flex items-center justify-center transform-gpu will-change-transform ${
-              isRotating ? 'transition-none opacity-95' : 'transition-opacity duration-200 opacity-100'
-            } ${
+            className={`my-auto flex items-center justify-center transform-gpu transition-opacity duration-200 ${
               useHorizontalDeskLayout
                 ? 'flex-row gap-7 sm:gap-12 lg:gap-16 px-2'
                 : 'flex-col gap-0'
-            }`}
+            } ${hideUiForWallpaper ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
           >
             <FocusTimerRing
               remainingSeconds={activeSession.remainingSeconds}
@@ -1519,7 +1700,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
           </div>
 
           {/* Minimal Floating Bottom Icon Dock */}
-          <div className="flex items-center justify-center">
+          <div className={`flex items-center justify-center transition-opacity duration-200 ${hideUiForWallpaper ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
             <div
               className={`inline-flex items-center gap-2 px-3 py-2 rounded-full backdrop-blur-sm border shadow-xl ${
                 isLightNatureBg

@@ -905,14 +905,13 @@ export type FocusCompletionToneId =
 
 export type FocusBackgroundPresetId =
   | 'mossy_forest_rain'
-  | 'sage_rain_glass'
-  | 'jade_rain_mist'
-  | 'sage_meadow'
-  | 'bamboo_zen'
-  | 'sage_leaves'
-  | 'rain_window'
-  | 'misty_forest'
-  | 'night_sky'
+  | 'crystal_wave'
+  | 'cobalt_gold'
+  | 'sakura_zen'
+  | 'emerald_calm'
+  | 'sunlit_forest'
+  | 'lake_sunrise'
+  | 'rain_leaves'
   | 'minimal_dark'
   | 'custom';
 

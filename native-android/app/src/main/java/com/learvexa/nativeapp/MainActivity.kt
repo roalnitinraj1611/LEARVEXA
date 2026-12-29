@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -25,6 +26,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,14 +35,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.learvexa.nativeapp.data.AlarmItem
 import com.learvexa.nativeapp.data.AppState
 import com.learvexa.nativeapp.data.AttendanceRecord
 import com.learvexa.nativeapp.data.LearvexaStore
 import com.learvexa.nativeapp.data.todayDateStr
 import com.learvexa.nativeapp.nativeos.AlarmScheduler
+import com.learvexa.nativeapp.nativeos.AppBlockerManager
+import com.learvexa.nativeapp.nativeos.FocusLockController
 import com.learvexa.nativeapp.ui.screens.AlarmScreen
 import com.learvexa.nativeapp.ui.screens.AnalyticsScreen
 import com.learvexa.nativeapp.ui.screens.AttendanceScreen
@@ -93,13 +101,16 @@ class MainActivity : ComponentActivity() {
 
         val store = LearvexaStore(applicationContext)
         val initialState = store.load()
+        FocusLockController.restoreDndIfStuck(applicationContext)
+        AppBlockerManager.stop(applicationContext)
         AlarmScheduler.syncAll(applicationContext, initialState.alarms)
 
         setContent {
             LearvexaRootApp(
                 initialState = initialState,
                 onPersist = { updated -> store.save(updated) },
-                onSyncAlarms = { alarms -> AlarmScheduler.syncAll(applicationContext, alarms) }
+                onSyncAlarms = { alarms -> AlarmScheduler.syncAll(applicationContext, alarms) },
+                onReloadAlarms = { store.load().alarms }
             )
         }
     }
@@ -109,13 +120,28 @@ class MainActivity : ComponentActivity() {
 private fun LearvexaRootApp(
     initialState: AppState,
     onPersist: (AppState) -> Unit,
-    onSyncAlarms: (List<AlarmItem>) -> Unit
+    onSyncAlarms: (List<AlarmItem>) -> Unit,
+    onReloadAlarms: () -> List<AlarmItem>
 ) {
     var state by remember { mutableStateOf(initialState) }
     var activeTab by remember { mutableIntStateOf(0) }
     var activeTool by remember { mutableStateOf(ToolRoute.HUB) }
     var isFocusLocked by remember { mutableStateOf(false) }
     var pendingFocusLaunch by remember { mutableStateOf<PendingFocusLaunch?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val latestAlarms = onReloadAlarms()
+                if (latestAlarms != state.alarms) {
+                    state = state.copy(alarms = latestAlarms)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun updateState(transform: (AppState) -> AppState) {
         val next = transform(state)
@@ -206,7 +232,7 @@ private fun LearvexaRootApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(if (isFocusLocked) PaddingValues(0.dp) else innerPadding)
             ) {
                 when (activeTab) {
                     0 -> HomeScreen(
@@ -227,6 +253,22 @@ private fun LearvexaRootApp(
                         onSessionCompleted = { record ->
                             updateState { cur ->
                                 cur.copy(focusSessions = cur.focusSessions + record)
+                            }
+                        },
+                        onUpdateWallpaper = { wallpaperId, customPath ->
+                            updateState { cur ->
+                                cur.copy(
+                                    focusWallpaperId = wallpaperId,
+                                    focusCustomWallpaperPath = customPath
+                                )
+                            }
+                        },
+                        onUpdateBlockedApps = { enabled, packages ->
+                            updateState { cur ->
+                                cur.copy(
+                                    appBlockerEnabled = enabled,
+                                    blockedAppPackages = packages
+                                )
                             }
                         }
                     )

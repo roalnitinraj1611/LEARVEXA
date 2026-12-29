@@ -211,8 +211,14 @@ fun ScannerScreen(onBack: () -> Unit) {
                 onClick = {
                     scope.launch {
                         val bytes = withContext(Dispatchers.IO) {
-                            val processed = pages.map { MediaExportHelper.applyDocumentFilter(it, filterName) }
-                            MediaExportHelper.bitmapsToPdfBytes(processed, 84)
+                            val pairs = pages.map { raw -> raw to MediaExportHelper.applyDocumentFilter(raw, filterName) }
+                            try {
+                                MediaExportHelper.bitmapsToPdfBytes(pairs.map { it.second }, 84)
+                            } finally {
+                                pairs.forEach { (raw, proc) ->
+                                    if (proc !== raw && !proc.isRecycled) proc.recycle()
+                                }
+                            }
                         }
                         pendingPdf = bytes
                         status = "PDF ready (${bytes.size / 1024} KB)"

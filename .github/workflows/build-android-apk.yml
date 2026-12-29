@@ -1,8 +1,8 @@
 name: Build LEARVEXA Android APK
 
+# Legacy Capacitor WebView workflow — kept for manual runs only.
+# Active Pure Native Android builds run via build-native-android-apk.yml.
 on:
-  push:
-    branches: [main, master]
   workflow_dispatch:
 
 jobs:
