@@ -1,11 +1,8 @@
 name: Build LEARVEXA Native Android APK
 
+# Optional separate Kotlin/Compose prototype — manual runs only.
+# Default push APK (exact preview UI) builds via build-android-apk.yml.
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - "native-android/**"
-      - ".github/workflows/build-native-android-apk.yml"
   workflow_dispatch:
 
 permissions:
