@@ -82,6 +82,36 @@ interface LearvexaLockPlugin {
   restoreFocusDnd?: () => Promise<{ restored: boolean }>;
 }
 
+interface LearvexaAppBlockerPlugin {
+  getInstalledApps: () => Promise<{
+    apps: Array<{
+      packageName: string;
+      appName: string;
+      recommended?: boolean;
+      icon?: string;
+    }>;
+  }>;
+  getStatus: () => Promise<{
+    supported: boolean;
+    accessibilityEnabled: boolean;
+    batteryUnrestricted: boolean;
+    active: boolean;
+    blockedCount: number;
+    attemptCount: number;
+    lastBlockedApp: string;
+  }>;
+  openAccessibilitySettings: () => Promise<{ opened: boolean }>;
+  requestBatteryOptimizationExemption: () => Promise<{ requested: boolean; alreadyIgnored?: boolean }>;
+  syncState: (options: {
+    enabled: boolean;
+    active: boolean;
+    endsAtMs: number;
+    blockedPackages: string[];
+  }) => Promise<{ synced: boolean; blockedCount: number; active: boolean }>;
+  stopBlocking: () => Promise<{ stopped: boolean }>;
+  resetStats: () => Promise<{ reset: boolean }>;
+}
+
 interface CapacitorAndroidGlobal {
   Plugins?: {
     StatusBar?: StatusBarPlugin;
@@ -93,6 +123,7 @@ interface CapacitorAndroidGlobal {
     Share?: SharePlugin;
     NativeBiometric?: NativeBiometricPlugin;
     LearvexaLock?: LearvexaLockPlugin;
+    LearvexaAppBlocker?: LearvexaAppBlockerPlugin;
   };
 }
 
@@ -218,6 +249,7 @@ export interface NativeDeepLinkPayload {
   tab: 'focus' | 'alarm' | 'notes';
   alarmId?: string;
   action?: string;
+  skipSplash?: boolean;
 }
 
 let launchUrlHandled = false;
@@ -238,18 +270,20 @@ export function registerNativeShortcutListener(
       const tab = parsed.searchParams.get('tab');
       const alarmId = parsed.searchParams.get('alarmId') || undefined;
       const action = parsed.searchParams.get('action') || undefined;
+      const skipSplash = parsed.searchParams.get('skipSplash') === '1';
       if (tab === 'focus' || tab === 'alarm' || tab === 'notes') {
-        onOpen({ tab, alarmId, action });
+        onOpen({ tab, alarmId, action, skipSplash });
       }
     } catch {
-      if (rawUrl.includes('tab=focus')) onOpen({ tab: 'focus' });
+      const skipSplash = rawUrl.includes('skipSplash=1');
+      if (rawUrl.includes('tab=focus')) onOpen({ tab: 'focus', skipSplash });
       else if (rawUrl.includes('tab=alarm')) {
         const match = rawUrl.match(/alarmId=([^&]+)/);
         const alarmId = match ? decodeURIComponent(match[1]) : undefined;
         const actionMatch = rawUrl.match(/action=([^&]+)/);
         const action = actionMatch ? decodeURIComponent(actionMatch[1]) : undefined;
-        onOpen({ tab: 'alarm', alarmId, action });
-      } else if (rawUrl.includes('tab=notes')) onOpen({ tab: 'notes' });
+        onOpen({ tab: 'alarm', alarmId, action, skipSplash });
+      } else if (rawUrl.includes('tab=notes')) onOpen({ tab: 'notes', skipSplash });
     }
   };
 
@@ -660,3 +694,139 @@ export async function setNativeScreenOrientation(
   }
   return false;
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Native Android Flexible Mode App Blocker (AccessibilityService Bridge)    */
+/* -------------------------------------------------------------------------- */
+
+export interface NativeInstalledApp {
+  packageName: string;
+  appName: string;
+  recommended: boolean;
+  icon?: string;
+}
+
+export interface NativeAppBlockerStatus {
+  supported: boolean;
+  accessibilityEnabled: boolean;
+  batteryUnrestricted: boolean;
+  active: boolean;
+  blockedCount: number;
+  attemptCount: number;
+  lastBlockedApp: string;
+}
+
+export async function getNativeAppBlockerStatus(): Promise<NativeAppBlockerStatus> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.getStatus) {
+    return {
+      supported: false,
+      accessibilityEnabled: false,
+      batteryUnrestricted: true,
+      active: false,
+      blockedCount: 0,
+      attemptCount: 0,
+      lastBlockedApp: '',
+    };
+  }
+  try {
+    const res = await plugin.getStatus();
+    return {
+      supported: Boolean(res?.supported),
+      accessibilityEnabled: Boolean(res?.accessibilityEnabled),
+      batteryUnrestricted: Boolean(res?.batteryUnrestricted),
+      active: Boolean(res?.active),
+      blockedCount: Number(res?.blockedCount || 0),
+      attemptCount: Number(res?.attemptCount || 0),
+      lastBlockedApp: typeof res?.lastBlockedApp === 'string' ? res.lastBlockedApp : '',
+    };
+  } catch {
+    return {
+      supported: false,
+      accessibilityEnabled: false,
+      batteryUnrestricted: false,
+      active: false,
+      blockedCount: 0,
+      attemptCount: 0,
+      lastBlockedApp: '',
+    };
+  }
+}
+
+export async function getNativeInstalledApps(): Promise<NativeInstalledApp[]> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.getInstalledApps) return [];
+  try {
+    const res = await plugin.getInstalledApps();
+    if (!Array.isArray(res?.apps)) return [];
+    return res.apps
+      .filter((a) => a && typeof a.packageName === 'string' && a.packageName.trim().length > 0)
+      .map((a) => ({
+        packageName: a.packageName,
+        appName: a.appName || a.packageName,
+        recommended: Boolean(a.recommended),
+        icon: typeof a.icon === 'string' && a.icon.length > 0 ? a.icon : undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function openNativeAccessibilitySettings(): Promise<boolean> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.openAccessibilitySettings) return false;
+  try {
+    const res = await plugin.openAccessibilitySettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeBlockerBatteryExemption(): Promise<boolean> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.requestBatteryOptimizationExemption) return false;
+  try {
+    const res = await plugin.requestBatteryOptimizationExemption();
+    return Boolean(res?.requested || res?.alreadyIgnored);
+  } catch {
+    return false;
+  }
+}
+
+export async function syncNativeAppBlockerState(options: {
+  enabled: boolean;
+  active: boolean;
+  endsAtMs: number;
+  blockedPackages: string[];
+}): Promise<boolean> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.syncState) return false;
+  try {
+    const res = await plugin.syncState(options);
+    return Boolean(res?.synced);
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativeAppBlocker(): Promise<void> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.stopBlocking) return;
+  try {
+    await plugin.stopBlocking();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function resetNativeAppBlockerStats(): Promise<void> {
+  const plugin = getPlugins()?.LearvexaAppBlocker;
+  if (!plugin?.resetStats) return;
+  try {
+    await plugin.resetStats();
+  } catch {
+    // Ignore
+  }
+}
+

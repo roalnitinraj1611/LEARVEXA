@@ -152,15 +152,13 @@ export interface ActiveFocusState {
 }
 
 export type AlarmRingtoneCategory =
-  | 'vip'
-  | 'traditional'
-  | 'digital'
-  | 'bell'
-  | 'electronic'
-  | 'nature'
+  | 'hard'
+  | 'medium'
+  | 'soft'
   | 'custom';
 
 export type AlarmSoundId =
+  | 'learvexa_bass_wake'
   | 'vip_golden_horizon'
   | 'vip_royal_carillon'
   | 'vip_apex_pulse'
@@ -1046,6 +1044,9 @@ export interface AppDatabaseState {
     focusShowCurrentClock?: boolean;
     focusOrientationMode?: FocusOrientationMode;
     focusAutoPortraitForTools?: boolean;
+    focusAppBlockerEnabled?: boolean;
+    focusBlockedAppPackages?: string[];
+    focusBlockedAppLabels?: Record<string, string>;
     keepScreenOnDuringFocus?: boolean;
     biometricLockEnabled?: boolean;
     dashboardCardOrder?: DashboardCardId[];

@@ -90,8 +90,8 @@ export function parseCustomDateTriggerMs(customDate?: string, timeHHMM?: string)
 
 export const DEFAULT_ALARM_PRO_SETTINGS = {
   defaultCategory: 'wake_up' as AlarmCategory,
-  defaultSoundId: 'classic_twin_bell' as const,
-  defaultVolumePercent: 95,
+  defaultSoundId: 'learvexa_bass_wake' as const,
+  defaultVolumePercent: 100,
   defaultVibrationMode: 'strong' as const,
   defaultSnoozeMinutes: 5,
   defaultMaxSnoozeCount: 0,

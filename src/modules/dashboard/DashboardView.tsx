@@ -52,6 +52,7 @@ import { getEnabledMainModules } from '../../core/moduleControls';
 import { summarizeVitalDay } from '../../core/vitalEngine';
 import { computeStudyPlanAnalytics } from '../../core/studyPlanEngine';
 import { getNextAlarmOccurrence } from '../../core/alarmUtils';
+import { getTodayDateKey } from '../../core/focusLockEngine';
 import { getRingtoneInfo } from '../../core/alarmAudioEngine';
 import { partitionExams } from '../../core/examTracker';
 import { UpcomingExamWidget } from '../exam/UpcomingExamWidget';
@@ -195,7 +196,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Focus metrics
   const todayFocusSessions = db.focusSessions.filter(
-    (s) => !s.isSampleData && s.startTime.slice(0, 10) === today
+    (s) => !s.isSampleData && getTodayDateKey(new Date(s.startTime).getTime()) === today
   );
   const completedFocusToday = todayFocusSessions.filter(
     (s) => s.status === 'completed'

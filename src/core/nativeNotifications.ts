@@ -105,6 +105,22 @@ export interface AndroidAlarmReliabilityStatus {
   ignoringBatteryOptimizations: boolean;
   canDrawOverlays: boolean;
   canScheduleExactAlarms: boolean;
+  alarmStreamVolume?: number;
+  alarmStreamMaxVolume?: number;
+  hasPendingMission?: boolean;
+}
+
+export interface NativePendingMission {
+  alarmId: string;
+  label: string;
+  time?: string;
+  dismissedAtMs: number;
+}
+
+export interface NativeAlarmDiagnosticEntry {
+  ts: number;
+  tag: string;
+  detail: string;
 }
 
 interface LearvexaAlarmPlugin {
@@ -113,6 +129,10 @@ interface LearvexaAlarmPlugin {
   stopActiveAlarm: () => Promise<{ stopped: boolean }>;
   drainPendingEvents?: () => Promise<{ events?: NativeAlarmEvent[] }>;
   cancelSnooze?: (options: { alarmId: string }) => Promise<{ cancelled: boolean }>;
+  getPendingMission?: () => Promise<{ mission?: NativePendingMission | null }>;
+  clearPendingMission?: () => Promise<{ cleared: boolean }>;
+  getDiagnostics?: () => Promise<{ logs?: NativeAlarmDiagnosticEntry[] }>;
+  clearDiagnostics?: () => Promise<{ cleared: boolean }>;
   canUseFullScreenIntent?: () => Promise<{ allowed: boolean }>;
   openFullScreenIntentSettings?: () => Promise<{ opened: boolean }>;
   requestBatteryOptimizationExemption?: () => Promise<{ opened: boolean; alreadyIgnoring?: boolean }>;
@@ -973,8 +993,61 @@ export async function getAndroidAlarmReliabilityStatus(): Promise<AndroidAlarmRe
       ignoringBatteryOptimizations: Boolean(res?.ignoringBatteryOptimizations),
       canDrawOverlays: Boolean(res?.canDrawOverlays),
       canScheduleExactAlarms: res?.canScheduleExactAlarms !== false,
+      alarmStreamVolume: typeof res?.alarmStreamVolume === 'number' ? res.alarmStreamVolume : undefined,
+      alarmStreamMaxVolume: typeof res?.alarmStreamMaxVolume === 'number' ? res.alarmStreamMaxVolume : undefined,
+      hasPendingMission: Boolean(res?.hasPendingMission),
     };
   } catch {
     return null;
+  }
+}
+
+/** Read a durable pending post-dismiss Morning Mission saved natively if OS blocked immediate launch */
+export async function getNativePendingMission(): Promise<NativePendingMission | null> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.getPendingMission) return null;
+  try {
+    const res = await Promise.resolve(nativeAlarm.getPendingMission());
+    const m = res?.mission;
+    if (m && typeof m.alarmId === 'string' && typeof m.dismissedAtMs === 'number') {
+      return m;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Clear durable native pending mission flag and dismiss its fallback notification */
+export async function clearNativePendingMission(): Promise<void> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.clearPendingMission) return;
+  try {
+    await Promise.resolve(nativeAlarm.clearPendingMission());
+  } catch {
+    // Ignore
+  }
+}
+
+/** Read offline native alarm diagnostic ring buffer (last 30 events) for QA debugging */
+export async function getNativeAlarmDiagnostics(): Promise<NativeAlarmDiagnosticEntry[]> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.getDiagnostics) return [];
+  try {
+    const res = await Promise.resolve(nativeAlarm.getDiagnostics());
+    return Array.isArray(res?.logs) ? res.logs : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Clear offline native alarm diagnostic ring buffer */
+export async function clearNativeAlarmDiagnostics(): Promise<void> {
+  const nativeAlarm = getNativeAlarmPlugin();
+  if (!nativeAlarm?.clearDiagnostics) return;
+  try {
+    await Promise.resolve(nativeAlarm.clearDiagnostics());
+  } catch {
+    // Ignore
   }
 }

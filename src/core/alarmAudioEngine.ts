@@ -35,146 +35,157 @@ export interface RingtoneCatalogItem {
   name: string;
   category: AlarmRingtoneCategory;
   categoryLabel: string;
-  loudnessLabel: 'Very Loud' | 'Loud' | 'Balanced';
+  loudnessLabel: 'Very Loud' | 'Loud' | 'Soft';
   description: string;
-  isVip?: boolean;
+  isDefault?: boolean;
 }
 
+/** 100% original, copyright-free procedural tones organized into Hard, Medium, and Soft. */
 export const ALARM_RINGTONE_CATALOG: RingtoneCatalogItem[] = [
+  // HARD — Maximum clean wake-up power
   {
-    id: 'vip_golden_horizon',
-    name: 'Golden Horizon',
-    category: 'vip',
-    categoryLabel: 'VIP Collection',
-    loudnessLabel: 'Loud',
-    description: 'Warm layered fifth chords with a bright rising wake shimmer.',
-    isVip: true,
-  },
-  {
-    id: 'vip_royal_carillon',
-    name: 'Royal Carillon',
-    category: 'vip',
-    categoryLabel: 'VIP Collection',
-    loudnessLabel: 'Loud',
-    description: 'Crystalline concert bell arpeggio with rich resonant overtones.',
-    isVip: true,
-  },
-  {
-    id: 'vip_apex_pulse',
-    name: 'Apex Pulse',
-    category: 'vip',
-    categoryLabel: 'VIP Collection',
+    id: 'learvexa_bass_wake',
+    name: 'Wake Pulse Pro',
+    category: 'hard',
+    categoryLabel: 'Hard',
     loudnessLabel: 'Very Loud',
-    description: 'Precision dual-register executive pulse engineered for deep sleepers.',
-    isVip: true,
-  },
-  {
-    id: 'vip_zen_crystal',
-    name: 'Zen Crystal',
-    category: 'vip',
-    categoryLabel: 'VIP Collection',
-    loudnessLabel: 'Balanced',
-    description: 'Harmonic singing-bowl bloom with gentle crystalline high partials.',
-    isVip: true,
-  },
-  {
-    id: 'vip_velvet_sunrise',
-    name: 'Velvet Sunrise',
-    category: 'vip',
-    categoryLabel: 'VIP Collection',
-    loudnessLabel: 'Balanced',
-    description: 'Smooth ascending major-7th progression for a calm, focused start.',
-    isVip: true,
+    description: 'Default signature alarm with deep punchy bass and crisp wake chimes.',
+    isDefault: true,
   },
   {
     id: 'classic_twin_bell',
     name: 'Classic Twin Bell',
-    category: 'traditional',
-    categoryLabel: 'Traditional Alarm',
+    category: 'hard',
+    categoryLabel: 'Hard',
     loudnessLabel: 'Very Loud',
     description: 'Rapid metallic hammer strike between dual brass bells.',
   },
   {
-    id: 'mechanical_ring',
-    name: 'Mechanical Brass Ring',
-    category: 'traditional',
-    categoryLabel: 'Traditional Alarm',
-    loudnessLabel: 'Loud',
-    description: 'Vintage wind-up clock resonance with crisp upper harmonics.',
-  },
-  {
     id: 'urgent_beacon',
-    name: 'Digital Siren Beacon',
-    category: 'digital',
-    categoryLabel: 'Digital Alarm',
+    name: 'Dual Siren Beacon',
+    category: 'hard',
+    categoryLabel: 'Hard',
     loudnessLabel: 'Very Loud',
-    description: 'High-penetration dual-tone digital siren for heavy sleepers.',
+    description: 'High-penetration alternating dual-tone siren for deep sleepers.',
   },
+  // MEDIUM — Strong, composed wake-up
   {
-    id: 'emerald_pulse',
-    name: 'Emerald Digital Pulse',
-    category: 'digital',
-    categoryLabel: 'Digital Alarm',
+    id: 'vip_golden_horizon',
+    name: 'Golden Horizon',
+    category: 'medium',
+    categoryLabel: 'Medium',
     loudnessLabel: 'Loud',
-    description: 'Crisp repeating 4-beat digital watch chime.',
+    description: 'Warm layered fifth chords with a bright rising wake shimmer.',
   },
   {
-    id: 'sharp_quartz_beep',
-    name: 'Sharp Quartz Beep',
-    category: 'digital',
-    categoryLabel: 'Digital Alarm',
-    loudnessLabel: 'Very Loud',
-    description: 'Classic rapid quadruple-beep bedside digital clock pattern.',
+    id: 'vip_apex_pulse',
+    name: 'Apex Pulse',
+    category: 'medium',
+    categoryLabel: 'Medium',
+    loudnessLabel: 'Loud',
+    description: 'Balanced dual-register morning pulse engineered for clear waking.',
   },
   {
     id: 'temple_bronze_bell',
-    name: 'Temple Bronze Bell',
-    category: 'bell',
-    categoryLabel: 'Bell',
+    name: 'Bronze Temple Bell',
+    category: 'medium',
+    categoryLabel: 'Medium',
     loudnessLabel: 'Loud',
-    description: 'Rich, bright strike bell with strong penetrating sustain.',
+    description: 'Rich resonant strike bell with warm sustaining overtones.',
+  },
+  // SOFT — Gentle, calm morning start
+  {
+    id: 'vip_zen_crystal',
+    name: 'Zen Crystal',
+    category: 'soft',
+    categoryLabel: 'Soft',
+    loudnessLabel: 'Soft',
+    description: 'Calm harmonic singing-bowl bloom for peaceful waking.',
   },
   {
-    id: 'deep_chime',
-    name: 'Resonant Morning Bell',
-    category: 'bell',
-    categoryLabel: 'Bell',
-    loudnessLabel: 'Balanced',
-    description: 'Clear harmonic bell chord with warm overtones.',
-  },
-  {
-    id: 'hyper_synth_alarm',
-    name: 'Hyper Synth Arpeggio',
-    category: 'electronic',
-    categoryLabel: 'Electronic',
-    loudnessLabel: 'Very Loud',
-    description: 'Rising high-energy electronic synth sequence.',
-  },
-  {
-    id: 'cyber_siren_pro',
-    name: 'Electronic Pulse Pro',
-    category: 'electronic',
-    categoryLabel: 'Electronic',
-    loudnessLabel: 'Very Loud',
-    description: 'Alternating square-wave electro alarm cadence.',
+    id: 'vip_velvet_sunrise',
+    name: 'Velvet Sunrise',
+    category: 'soft',
+    categoryLabel: 'Soft',
+    loudnessLabel: 'Soft',
+    description: 'Smooth ascending major-7th progression for a gentle start.',
   },
   {
     id: 'dawn_birdsong_chime',
-    name: 'Dawn Birdsong Chime',
-    category: 'nature',
-    categoryLabel: 'Nature-Inspired',
-    loudnessLabel: 'Balanced',
-    description: 'Bright morning warble paired with gentle wake chimes.',
-  },
-  {
-    id: 'mountain_stream_rise',
-    name: 'Morning Cascade Rise',
-    category: 'nature',
-    categoryLabel: 'Nature-Inspired',
-    loudnessLabel: 'Balanced',
-    description: 'Ascending acoustic nature intervals designed for calm focus.',
+    name: 'Dawn Birdsong',
+    category: 'soft',
+    categoryLabel: 'Soft',
+    loudnessLabel: 'Soft',
+    description: 'Light morning warble paired with soft wake chimes.',
   },
 ];
+
+const LEGACY_RINGTONE_META: Record<string, RingtoneCatalogItem> = {
+  vip_royal_carillon: {
+    id: 'vip_royal_carillon',
+    name: 'Royal Carillon',
+    category: 'medium',
+    categoryLabel: 'Medium',
+    loudnessLabel: 'Loud',
+    description: 'Resonant bell arpeggio with clear overtones.',
+  },
+  mechanical_ring: {
+    id: 'mechanical_ring',
+    name: 'Mechanical Ring',
+    category: 'hard',
+    categoryLabel: 'Hard',
+    loudnessLabel: 'Loud',
+    description: 'Wind-up clock resonance with crisp upper harmonics.',
+  },
+  emerald_pulse: {
+    id: 'emerald_pulse',
+    name: 'Emerald Pulse',
+    category: 'medium',
+    categoryLabel: 'Medium',
+    loudnessLabel: 'Loud',
+    description: 'Crisp repeating digital watch chime.',
+  },
+  sharp_quartz_beep: {
+    id: 'sharp_quartz_beep',
+    name: 'Quartz Beep',
+    category: 'hard',
+    categoryLabel: 'Hard',
+    loudnessLabel: 'Very Loud',
+    description: 'Rapid quadruple-beep bedside digital clock pattern.',
+  },
+  deep_chime: {
+    id: 'deep_chime',
+    name: 'Morning Bell',
+    category: 'soft',
+    categoryLabel: 'Soft',
+    loudnessLabel: 'Soft',
+    description: 'Clear harmonic bell chord with warm overtones.',
+  },
+  hyper_synth_alarm: {
+    id: 'hyper_synth_alarm',
+    name: 'Synth Arpeggio',
+    category: 'hard',
+    categoryLabel: 'Hard',
+    loudnessLabel: 'Very Loud',
+    description: 'Rising high-energy synth sequence.',
+  },
+  cyber_siren_pro: {
+    id: 'cyber_siren_pro',
+    name: 'Electro Pulse',
+    category: 'hard',
+    categoryLabel: 'Hard',
+    loudnessLabel: 'Very Loud',
+    description: 'Alternating electronic alarm cadence.',
+  },
+  mountain_stream_rise: {
+    id: 'mountain_stream_rise',
+    name: 'Morning Cascade',
+    category: 'soft',
+    categoryLabel: 'Soft',
+    loudnessLabel: 'Soft',
+    description: 'Ascending acoustic intervals for a calm focus.',
+  },
+};
 
 export function getRingtoneInfo(soundId: AlarmSoundId, customName?: string): RingtoneCatalogItem {
   if (soundId === 'custom_audio') {
@@ -182,15 +193,15 @@ export function getRingtoneInfo(soundId: AlarmSoundId, customName?: string): Rin
       id: 'custom_audio',
       name: customName || 'Custom Local Audio',
       category: 'custom',
-      categoryLabel: 'Custom Ringtone',
+      categoryLabel: 'Custom',
       loudnessLabel: 'Loud',
       description: 'User-selected audio file stored locally on your device.',
     };
   }
   return (
     ALARM_RINGTONE_CATALOG.find((item) => item.id === soundId) ||
-    ALARM_RINGTONE_CATALOG.find((item) => item.id === 'urgent_beacon') ||
-    ALARM_RINGTONE_CATALOG[2]
+    LEGACY_RINGTONE_META[soundId] ||
+    ALARM_RINGTONE_CATALOG[0]
   );
 }
 
@@ -223,6 +234,8 @@ export interface PlaybackResult {
 class SmartAlarmAudioEngine {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private bassBoost: BiquadFilterNode | null = null;
+  private limiter: WaveShaperNode | null = null;
   private masterGain: GainNode | null = null;
   private loopTimer: number | null = null;
   private vibrationTimer: number | null = null;
@@ -233,22 +246,44 @@ class SmartAlarmAudioEngine {
   private activeNodes: AudioNode[] = [];
   private playbackToken = 0;
 
+  private buildSoftLimiterCurve(): Float32Array<ArrayBuffer> {
+    const samples = 1024;
+    const curve = new Float32Array(new ArrayBuffer(samples * 4));
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / (samples - 1) - 1;
+      // Smooth studio soft-knee limiter capped safely at 0.94 to avoid speaker distortion
+      curve[i] = Math.tanh(x * 1.35) * 0.94;
+    }
+    return curve;
+  }
+
   private ensureGraph(): { ctx: AudioContext; destination: AudioNode; masterGain: GainNode } {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!this.ctx || this.ctx.state === 'closed') {
       this.ctx = new AudioCtx();
+      this.bassBoost = this.ctx.createBiquadFilter();
+      this.bassBoost.type = 'lowshelf';
+      this.bassBoost.frequency.setValueAtTime(175, this.ctx.currentTime);
+      this.bassBoost.gain.setValueAtTime(4.5, this.ctx.currentTime);
+
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+      this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(10, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(10, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.002, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+
+      this.limiter = this.ctx.createWaveShaper();
+      this.limiter.curve = this.buildSoftLimiterCurve();
+      this.limiter.oversample = '2x';
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.connect(this.compressor);
-      this.compressor.connect(this.ctx.destination);
+      this.masterGain.connect(this.bassBoost);
+      this.bassBoost.connect(this.compressor);
+      this.compressor.connect(this.limiter);
+      this.limiter.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -260,10 +295,10 @@ class SmartAlarmAudioEngine {
     };
   }
 
-  private computeTargetGain(volumePercent = 90, highVolumeBoost = true): number {
+  private computeTargetGain(volumePercent = 100, highVolumeBoost = true): number {
     const normalized = Math.max(0.08, Math.min(1, volumePercent / 100));
-    const boostMultiplier = highVolumeBoost ? 1.45 : 0.85;
-    return Math.min(1.5, normalized * boostMultiplier);
+    const boostMultiplier = highVolumeBoost ? 1.55 : 0.9;
+    return Math.min(1.6, normalized * boostMultiplier);
   }
 
   private scheduleSynthBurst(soundId: AlarmSoundId, dest: AudioNode, ctx: AudioContext): number {
@@ -305,6 +340,24 @@ class SmartAlarmAudioEngine {
     };
 
     switch (soundId) {
+      case 'learvexa_bass_wake': {
+        // Signature full-bass + crisp wake-up transient (safe studio loudness)
+        const hits = [
+          { t: 0.0, bass: 110.0, chime: 1760.0, d: 0.22 },
+          { t: 0.24, bass: 146.83, chime: 2349.32, d: 0.22 },
+          { t: 0.50, bass: 164.81, chime: 2637.02, d: 0.28 },
+          { t: 0.82, bass: 146.83, chime: 2093.0, d: 0.2 },
+        ];
+        hits.forEach(({ t, bass, chime, d }) => {
+          // Deep bass punch + warm octave harmonic (audible even on small phone speakers)
+          triggerTone(bass, t, d, 'sine', 0.78, bass * 0.92);
+          triggerTone(bass * 2, t, d * 0.85, 'triangle', 0.56);
+          // Ear-sensitive crisp wake transient (cuts straight through sleep)
+          triggerTone(chime, t, d * 0.7, 'sawtooth', 0.34);
+          triggerTone(chime * 0.5, t, d * 0.78, 'triangle', 0.38);
+        });
+        return 1180;
+      }
       case 'vip_golden_horizon': {
         const chordNotes = [
           { f: 392.0, t: 0.0, d: 0.9 },
@@ -583,14 +636,14 @@ class SmartAlarmAudioEngine {
           if (!stored || !stored.data || stored.data.byteLength === 0) {
             customFallbackUsed = true;
             customFallbackReason =
-              'Custom ringtone file not found on device — using fallback alarm tone (Digital Siren Beacon).';
+              'Custom ringtone file not found on device — using fallback alarm tone (Wake Pulse Pro).';
           } else {
             const blob = new Blob([stored.data], { type: stored.mimeType || 'audio/mpeg' });
             this.customObjectUrl = URL.createObjectURL(blob);
             const el = new Audio(this.customObjectUrl);
             el.loop = shouldLoop;
             el.preload = 'auto';
-            const targetVol = Math.min(1, Math.max(0.05, (opts.volumePercent ?? 90) / 100));
+            const targetVol = Math.min(1, Math.max(0.05, (opts.volumePercent ?? 100) / 100));
             const startVol = Math.min(targetVol, 0.2);
             el.volume = opts.gradualVolume && shouldLoop ? startVol : targetVol;
             this.customAudioEl = el;
@@ -604,11 +657,11 @@ class SmartAlarmAudioEngine {
                   this.customObjectUrl = null;
                 }
                 opts.onCustomFallback?.(
-                  'Custom ringtone could not be played — using fallback alarm tone (Digital Siren Beacon).'
+                  'Custom ringtone could not be played — using fallback alarm tone (Wake Pulse Pro).'
                 );
                 void this.startPlayback({
                   ...opts,
-                  soundId: 'urgent_beacon',
+                  soundId: 'learvexa_bass_wake',
                   gradualVolume: false,
                   customRingtoneId: undefined,
                   onCustomFallback: undefined,
@@ -686,7 +739,7 @@ class SmartAlarmAudioEngine {
           }
           customFallbackUsed = true;
           customFallbackReason =
-            'Custom ringtone could not be decoded — using fallback alarm tone (Digital Siren Beacon).';
+            'Custom ringtone could not be decoded — using fallback alarm tone (Wake Pulse Pro).';
         }
       }
     }
@@ -704,7 +757,7 @@ class SmartAlarmAudioEngine {
       }
 
       const effectiveSound: AlarmSoundId =
-        opts.soundId === 'custom_audio' ? 'urgent_beacon' : opts.soundId;
+        opts.soundId === 'custom_audio' ? 'learvexa_bass_wake' : opts.soundId;
 
       const intervalMs = this.scheduleSynthBurst(effectiveSound, destination, ctx);
 

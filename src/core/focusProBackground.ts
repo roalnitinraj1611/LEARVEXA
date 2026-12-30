@@ -216,15 +216,17 @@ export function preloadAllFocusWallpapers(priorityUrl?: string | null): void {
     step();
   };
 
-  const ric = (window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-  }).requestIdleCallback;
+  window.setTimeout(() => {
+    const ric = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }).requestIdleCallback;
 
-  if (typeof ric === 'function') {
-    ric(runBatch, { timeout: 1500 });
-  } else {
-    window.setTimeout(runBatch, 600);
-  }
+    if (typeof ric === 'function') {
+      ric(runBatch, { timeout: 2000 });
+    } else {
+      runBatch();
+    }
+  }, 1800);
 }
 
 /* -------------------------------------------------------------------------- */

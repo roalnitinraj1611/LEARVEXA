@@ -17,7 +17,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Crown,
   Download,
   Flame,
   Flashlight,
@@ -100,7 +99,6 @@ import {
   openOverlayPermissionSettings,
   requestIgnoreBatteryOptimizations,
   requestNativeNotificationPermission,
-  scheduleTestAlarmNotification,
 } from '../../core/nativeNotifications';
 import {
   CustomRingtoneMeta,
@@ -136,7 +134,6 @@ interface SmartAlarmViewProps {
   onStartPowerNap?: (minutes: number) => void;
   onCancelPowerNap?: () => void;
   onStartFocusAfterAlarm?: (minutes: number, label: string) => void;
-  onTriggerTestAlarm: (alarm: AlarmConfiguration) => void;
   onSnoozeAlarm: (alarm: AlarmConfiguration, minutes: SnoozeMinutesOption) => void;
   onCancelSnooze?: (alarmId: string) => void;
   onDismissAlarm: (historyEntry: Omit<AlarmHistory, 'id'>, sourceAlarm?: AlarmConfiguration) => void;
@@ -152,14 +149,10 @@ const ALL_DAYS: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const SNOOZE_OPTIONS: SnoozeMinutesOption[] = [5, 10, 15];
 const VIBRATION_MODES: AlarmVibrationMode[] = ['strong', 'continuous', 'pulse'];
 
-const CATEGORY_TABS: Array<{ id: 'all' | AlarmRingtoneCategory; label: string }> = [
-  { id: 'all', label: 'All Tones' },
-  { id: 'vip', label: 'VIP' },
-  { id: 'traditional', label: 'Traditional' },
-  { id: 'digital', label: 'Digital' },
-  { id: 'bell', label: 'Bell' },
-  { id: 'electronic', label: 'Electronic' },
-  { id: 'nature', label: 'Nature' },
+const CATEGORY_TABS: Array<{ id: AlarmRingtoneCategory; label: string }> = [
+  { id: 'hard', label: 'Hard' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'soft', label: 'Soft' },
   { id: 'custom', label: 'Custom' },
 ];
 
@@ -272,7 +265,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   onStartPowerNap,
   onCancelPowerNap,
   onStartFocusAfterAlarm,
-  onTriggerTestAlarm,
   onSnoozeAlarm,
   onCancelSnooze,
   onDismissAlarm,
@@ -307,7 +299,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [editingAlarm]);
-  const [ringtoneCategory, setRingtoneCategory] = useState<'all' | AlarmRingtoneCategory>('all');
+  const [ringtoneCategory, setRingtoneCategory] = useState<AlarmRingtoneCategory>('hard');
   const [previewingSoundId, setPreviewingSoundId] = useState<AlarmSoundId | null>(null);
   const [previewingCustomId, setPreviewingCustomId] = useState<string | null>(null);
   const [customLibrary, setCustomLibrary] = useState<CustomRingtoneMeta[]>([]);
@@ -341,7 +333,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   });
   const [reliabilityStatus, setReliabilityStatus] =
     useState<AndroidAlarmReliabilityStatus | null>(null);
-  const [testAlarmNotice, setTestAlarmNotice] = useState('');
   const refreshReliability = async () => {
     if (!isNativeCapacitor()) return;
     const [perm, rel] = await Promise.all([
@@ -892,7 +883,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           ...editingAlarm,
           soundId:
             editingAlarm.soundId === 'custom_audio'
-              ? 'vip_golden_horizon'
+              ? 'learvexa_bass_wake'
               : editingAlarm.soundId,
           customRingtoneId: undefined,
           customRingtoneName: undefined,
@@ -905,7 +896,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
           onSaveAlarm({
             ...a,
             soundId:
-              a.soundId === 'custom_audio' ? 'vip_golden_horizon' : a.soundId,
+              a.soundId === 'custom_audio' ? 'learvexa_bass_wake' : a.soundId,
             customRingtoneId: undefined,
             customRingtoneName: undefined,
             customRingtoneNativePath: undefined,
@@ -1712,6 +1703,8 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setQrSetupOpen(method === 'qr');
     setShowMissionsSection(false);
     setShowRingtoneSection(false);
+    const alarmToneInfo = getRingtoneInfo(alarm.soundId, alarm.customRingtoneName);
+    setRingtoneCategory(alarmToneInfo.category);
     setShowAlertSection(false);
     setShowDiscardConfirm(false);
     setDuplicateWarning(null);
@@ -2025,7 +2018,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
   }, [db.alarmHistory, now]);
 
   const filteredCatalog = useMemo(() => {
-    if (ringtoneCategory === 'all') return ALARM_RINGTONE_CATALOG;
     if (ringtoneCategory === 'custom') return [];
     return ALARM_RINGTONE_CATALOG.filter((t) => t.category === ringtoneCategory);
   }, [ringtoneCategory]);
@@ -2894,96 +2886,80 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         </div>
       )}
 
-      {/* Native Android Lock-Screen Reliability Controls (only visible in Android app) */}
-      {isNativeCapacitor() && reliabilityStatus && (
-        <div className="rounded-xl bg-[#121719] border border-white/[0.08] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#F5F7F7]">
-              <ShieldCheck className="w-4 h-4 text-[#00D68F] shrink-0" />
-              Lock-Screen Alarm Reliability
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                setTestAlarmNotice('Scheduling 5s lock-screen test...');
-                const ok = await scheduleTestAlarmNotification(5);
-                setTestAlarmNotice(
-                  ok
-                    ? 'Test alarm set for 5s — lock your screen now to verify ringing.'
-                    : 'Could not schedule test alarm. Check notifications & exact alarm permissions.'
-                );
-                window.setTimeout(() => setTestAlarmNotice(''), 6000);
-              }}
-              className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] shrink-0"
-            >
-              Test Lock-Screen (5s)
-            </button>
-          </div>
-          {testAlarmNotice && (
-            <p className="text-xs text-[#00D68F]">{testAlarmNotice}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {!reliabilityStatus.canScheduleExactAlarms && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await openExactAlarmSettings();
-                  void refreshReliability();
-                }}
-                className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
-              >
-                Allow Exact Alarms
-              </button>
+      {/* Native Android Alarm Reliability Alerts (shown only when user action is required) */}
+      {isNativeCapacitor() &&
+        reliabilityStatus &&
+        (!reliabilityStatus.canScheduleExactAlarms ||
+          !reliabilityStatus.fullScreenIntentAllowed ||
+          !reliabilityStatus.ignoringBatteryOptimizations ||
+          !reliabilityStatus.canDrawOverlays ||
+          reliabilityStatus.alarmStreamVolume === 0) && (
+          <div className="rounded-xl bg-[#121719] border border-amber-500/25 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#F5F7F7]">
+                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                Alarm Setup Required
+              </span>
+            </div>
+            {reliabilityStatus.alarmStreamVolume === 0 && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-amber-400">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                Your device Alarm volume is muted (0%). Raise it in phone volume settings.
+              </p>
             )}
-            {!reliabilityStatus.fullScreenIntentAllowed && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await openFullScreenIntentSettings();
-                  void refreshReliability();
-                }}
-                className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
-              >
-                Enable Full-Screen Alarm
-              </button>
-            )}
-            {!reliabilityStatus.ignoringBatteryOptimizations && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await requestIgnoreBatteryOptimizations();
-                  void refreshReliability();
-                }}
-                className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-1.5"
-              >
-                <BatteryCharging className="w-3.5 h-3.5 text-[#00D68F]" />
-                Disable Battery Kill
-              </button>
-            )}
-            {!reliabilityStatus.canDrawOverlays && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await openOverlayPermissionSettings();
-                  void refreshReliability();
-                }}
-                className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
-              >
-                Allow Lock-Screen Overlay
-              </button>
-            )}
-            {reliabilityStatus.notificationsEnabled &&
-              reliabilityStatus.fullScreenIntentAllowed &&
-              reliabilityStatus.canScheduleExactAlarms &&
-              reliabilityStatus.ignoringBatteryOptimizations && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-[#00D68F]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Ready for background &amp; lock-screen ringing
-                </span>
+            <div className="flex flex-wrap gap-2">
+              {!reliabilityStatus.canScheduleExactAlarms && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await openExactAlarmSettings();
+                    void refreshReliability();
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
+                >
+                  Allow Exact Alarms
+                </button>
               )}
+              {!reliabilityStatus.fullScreenIntentAllowed && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await openFullScreenIntentSettings();
+                    void refreshReliability();
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-amber-500/12 border border-amber-500/35 text-xs font-medium text-amber-400"
+                >
+                  Enable Full-Screen Alarm
+                </button>
+              )}
+              {!reliabilityStatus.ignoringBatteryOptimizations && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await requestIgnoreBatteryOptimizations();
+                    void refreshReliability();
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7] inline-flex items-center gap-1.5"
+                >
+                  <BatteryCharging className="w-3.5 h-3.5 text-[#00D68F]" />
+                  Disable Battery Kill
+                </button>
+              )}
+              {!reliabilityStatus.canDrawOverlays && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await openOverlayPermissionSettings();
+                    void refreshReliability();
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7]"
+                >
+                  Allow Lock-Screen Overlay
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Next Alarm & Active Snooze (snooze shown only while active) */}
       <div className={`grid grid-cols-1 ${snoozedAlarms.length > 0 ? 'md:grid-cols-2' : ''} gap-4`}>
@@ -4059,7 +4035,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             </div>
           </div>
 
-          {/* 2. VIP Ringtone Selector & Custom Alert Sound Manager (Collapsible) */}
+          {/* 2. Ringtone Selector & Custom Alert Sound Library (Collapsible) */}
           <div className="rounded-xl bg-[#0D1012] border border-white/[0.06] overflow-hidden">
             <button
               type="button"
@@ -4068,16 +4044,19 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5">
-                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  Ringtone &amp; Sound Studio
+                  <Music className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                  Ringtone
                 </div>
                 <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
                   {editingAlarm.alertMode === 'vibration_only'
                     ? 'Vibration Only (Sound Muted)'
-                    : getRingtoneInfo(
-                        editingAlarm.soundId,
-                        editingAlarm.customRingtoneName
-                      ).name}
+                    : (() => {
+                        const info = getRingtoneInfo(
+                          editingAlarm.soundId,
+                          editingAlarm.customRingtoneName
+                        );
+                        return `${info.name} · ${info.categoryLabel}`;
+                      })()}
                 </div>
               </div>
               {showRingtoneSection ? (
@@ -4087,47 +4066,25 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               )}
             </button>
             {showRingtoneSection && (
-          <div className="space-y-4 px-4 pb-4 pt-3 border-t border-white/[0.06]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-[#F5F7F7] flex items-center gap-2">
-                  <Crown className="w-4 h-4 text-amber-400" />
-                  VIP Ringtone &amp; Sound Studio
-                </h3>
-                <p className="text-xs text-[#929B9B] truncate">
-                  Selected:{' '}
-                  {editingAlarm.alertMode === 'vibration_only' ? (
-                    'Vibration Only (Sound Muted)'
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[#F5F7F7] font-medium">
-                      {getRingtoneInfo(
-                        editingAlarm.soundId,
-                        editingAlarm.customRingtoneName
-                      ).isVip && <Crown className="w-3 h-3 text-amber-400" />}
-                      {
-                        getRingtoneInfo(
-                          editingAlarm.soundId,
-                          editingAlarm.customRingtoneName
-                        ).name
-                      }
-                    </span>
-                  )}
-                </p>
-              </div>
+          <div className="space-y-3.5 px-4 pb-4 pt-3 border-t border-white/[0.06]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[#929B9B]">
+                Copyright-free built-in tones · Deep-bass default ready
+              </p>
 
-              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <div className="flex flex-wrap items-center gap-2">
                 {db.alarms.length > 1 && (
                   <button
                     type="button"
                     onClick={handleApplyToneToAllAlarms}
-                    className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 whitespace-nowrap"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#121719] border border-white/[0.08] text-[11px] font-medium text-[#F5F7F7] hover:border-[#00D68F]/50 whitespace-nowrap"
                   >
                     Apply to All ({db.alarms.length})
                   </button>
                 )}
-                <label className="min-h-[38px] px-3.5 rounded-xl bg-[#0D1012] border border-amber-400/40 text-xs font-semibold text-amber-400 hover:bg-amber-400/10 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
+                <label className="min-h-[34px] px-3 rounded-lg bg-[#121719] border border-white/[0.1] text-[11px] font-medium text-[#00D68F] hover:bg-[#00D68F]/10 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                   <Upload className="w-3.5 h-3.5" />
-                  Add Custom Sound
+                  Add Audio
                   <input
                     type="file"
                     accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac"
@@ -4143,29 +4100,25 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               </p>
             )}
 
-            {/* Category Tabs */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {/* Simple 4-option Intensity Tabs: Hard | Medium | Soft | Custom */}
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#121719] border border-white/[0.06]">
               {CATEGORY_TABS.map((cat) => {
-                const isVipTab = cat.id === 'vip';
                 const isActive = ringtoneCategory === cat.id;
                 return (
                   <button
                     key={cat.id}
                     type="button"
                     onClick={() => setRingtoneCategory(cat.id)}
-                    className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors inline-flex items-center gap-1.5 ${
+                    className={`min-h-[36px] px-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                       isActive
-                        ? isVipTab
-                          ? 'bg-amber-400/15 border-amber-400 text-amber-400'
-                          : 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                        : 'bg-[#0D1012] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
+                        ? 'bg-[#00D68F]/15 text-[#00D68F] font-semibold'
+                        : 'text-[#929B9B] hover:text-[#F5F7F7]'
                     }`}
                   >
-                    {isVipTab && <Crown className="w-3.5 h-3.5" />}
                     {cat.label}
                     {cat.id === 'custom' && customLibrary.length > 0 && (
-                      <span className="font-mono text-[10px] opacity-80">
-                        ({customLibrary.length})
+                      <span className="ml-1 font-mono text-[10px] opacity-80">
+                        {customLibrary.length}
                       </span>
                     )}
                   </button>
@@ -4173,26 +4126,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               })}
             </div>
 
-            {/* VIP Header Callout when viewing VIP tab */}
-            {ringtoneCategory === 'vip' && (
-              <div className="rounded-xl bg-amber-400/10 border border-amber-400/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-amber-400">
-                    VIP Signature Collection
-                  </p>
-                  <p className="text-[11px] text-[#929B9B]">
-                    Multi-layered studio tones crafted offline for clear, composed mornings.
-                  </p>
-                </div>
-                <span className="text-[11px] font-mono tabular-nums text-amber-400 shrink-0">
-                  {filteredCatalog.length} tones
-                </span>
-              </div>
-            )}
-
-            {/* Built-in & VIP Ringtone Cards */}
+            {/* Clean Category Tone Cards (3 per intensity) */}
             {ringtoneCategory !== 'custom' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {filteredCatalog.map((tone) => {
                   const selected = editingAlarm.soundId === tone.id;
                   const isPreviewing = previewingSoundId === tone.id;
@@ -4201,12 +4137,8 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       key={tone.id}
                       className={`rounded-xl p-3 border flex items-center justify-between gap-2 transition-colors ${
                         selected
-                          ? tone.isVip
-                            ? 'bg-amber-400/10 border-amber-400'
-                            : 'bg-[#00D68F]/10 border-[#00D68F]'
-                          : tone.isVip
-                          ? 'bg-[#0D1012] border-amber-400/25 hover:border-amber-400/50'
-                          : 'bg-[#0D1012] border-white/[0.08]'
+                          ? 'bg-[#00D68F]/10 border-[#00D68F]'
+                          : 'bg-[#121719] border-white/[0.08] hover:border-white/[0.16]'
                       }`}
                     >
                       <button
@@ -4220,22 +4152,18 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                         }
                         className="text-left min-w-0 flex-1"
                       >
-                        <div className="text-xs font-semibold text-[#F5F7F7] flex items-center gap-1.5 min-w-0">
-                          {tone.isVip && (
-                            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-                          )}
-                          <span className="truncate">{tone.name}</span>
+                        <div className="text-xs font-semibold text-[#F5F7F7] truncate">
+                          {tone.name}
                         </div>
                         <div className="text-[11px] text-[#929B9B] truncate mt-0.5">
-                          {tone.categoryLabel} · {tone.loudnessLabel}
+                          {tone.loudnessLabel}
+                          {tone.isDefault ? ' · Default' : ''}
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleTogglePreviewTone(tone.id)}
-                        className={`min-h-[38px] min-w-[38px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center shrink-0 ${
-                          tone.isVip ? 'text-amber-400' : 'text-[#00D68F]'
-                        }`}
+                        className="min-h-[36px] min-w-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 text-[#00D68F]"
                         aria-label={`Preview ${tone.name}`}
                       >
                         {isPreviewing ? (
@@ -5027,13 +4955,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   <div className="flex items-center gap-2 flex-wrap shrink-0">
                     <button
                       type="button"
-                      onClick={() => onTriggerTestAlarm(alarm)}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#438BFF] hover:bg-[#171D20] whitespace-nowrap"
-                    >
-                      Preview
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => handleSelectEditAlarm(alarm)}
                       className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20]"
                     >
@@ -5096,9 +5017,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
             >
               <span className="text-sm font-semibold text-[#F5F7F7]">
-                Alarm History &amp; Missed Records
-                <span className="ml-2 text-xs font-mono text-[#929B9B]">
-                  ({visibleHistory.length})
+                Alarm History
+                <span className="ml-2 text-xs font-normal text-[#929B9B]">
+                  {visibleHistory.length} · Last 30 days
                 </span>
               </span>
               {showHistorySection ? (

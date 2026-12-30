@@ -76,7 +76,9 @@ import { sleepAudioEngine } from './core/sleepAudioEngine';
 import { dispatchBrowserNotification } from './core/notificationEngine';
 import {
   cancelNativeSnooze,
+  clearNativePendingMission,
   drainPendingNativeAlarmEvents,
+  getNativePendingMission,
   hasNativeLockScreenAlarmEngine,
   initNativeNotifications,
   isNativeCapacitor,
@@ -95,7 +97,9 @@ import {
   restoreNativeFocusDnd,
   setKeepScreenOn,
   startStrictScreenLock,
+  stopNativeAppBlocker,
   stopStrictScreenLock,
+  syncNativeAppBlockerState,
   syncNativeStatusBar,
   triggerNativeHaptic,
 } from './core/nativeAndroid';
@@ -107,6 +111,8 @@ import {
   getCurrentDayOfWeek,
   getTodayDateStr,
   loadDatabase,
+  pruneAlarmHistory30Days,
+  pruneFocusSessions30Days,
   saveDatabase,
 } from './core/storage';
 import { ErrorBoundary } from './core/ErrorBoundary';
@@ -341,6 +347,33 @@ export default function App() {
     alarmLabel: string;
     dismissedAtMs: number;
     waterLogged: boolean;
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem('learvexa_pending_mission_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        alarmLabel?: string;
+        dismissedAtMs?: number;
+        waterLogged?: boolean;
+      };
+      if (
+        typeof parsed?.dismissedAtMs === 'number' &&
+        Date.now() - parsed.dismissedAtMs < 6 * 60 * 60_000
+      ) {
+        return {
+          alarmLabel: parsed.alarmLabel || 'Morning Alarm',
+          dismissedAtMs: parsed.dismissedAtMs,
+          waterLogged: Boolean(parsed.waterLogged),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [missedAlarmNotice, setMissedAlarmNotice] = useState<{
+    alarmLabel: string;
+    time: string;
   } | null>(null);
   const triggeredAlarmKeysRef = useRef<Set<string>>(new Set());
   const [biometricLocked, setBiometricLocked] = useState<boolean>(
@@ -420,6 +453,18 @@ export default function App() {
     }
   }, [wakeUpCheckPending]);
 
+  useEffect(() => {
+    try {
+      if (morningBrief) {
+        localStorage.setItem('learvexa_pending_mission_v1', JSON.stringify(morningBrief));
+      } else {
+        localStorage.removeItem('learvexa_pending_mission_v1');
+      }
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [morningBrief]);
+
   // Keep latest navigation/modal state in refs for Android hardware back button handling
   const navStateRef = useRef({
     activeSection,
@@ -443,8 +488,27 @@ export default function App() {
   const [nativeSyncTick, setNativeSyncTick] = useState(0);
 
   const applyPendingNativeAlarmEvents = useRef(async () => {
-    const events = await drainPendingNativeAlarmEvents();
-    if (events.length === 0) return false;
+    const [events, pendingMission] = await Promise.all([
+      drainPendingNativeAlarmEvents(),
+      getNativePendingMission(),
+    ]);
+    if (
+      pendingMission &&
+      Date.now() - pendingMission.dismissedAtMs < 6 * 60 * 60_000
+    ) {
+      setMorningBrief((prev) =>
+        prev && prev.dismissedAtMs >= pendingMission.dismissedAtMs
+          ? prev
+          : {
+              alarmLabel: pendingMission.label || 'Morning Alarm',
+              dismissedAtMs: pendingMission.dismissedAtMs,
+              waterLogged: false,
+            }
+      );
+      // Clear native pending notification once consumed into in-app durable state
+      void clearNativePendingMission();
+    }
+    if (events.length === 0) return Boolean(pendingMission);
 
     const today = getTodayDateStr();
     const freshEvents = events.filter((ev) => {
@@ -597,7 +661,7 @@ export default function App() {
                     : a
                 )
               : prev.alarms,
-          alarmHistory: [...newHistory, ...prev.alarmHistory],
+          alarmHistory: pruneAlarmHistory30Days([...newHistory, ...prev.alarmHistory]),
           analyticsRecords:
             completedCount > 0
               ? recordDailyDelta(prev, { alarmsCompleted: completedCount })
@@ -743,7 +807,10 @@ export default function App() {
       return false;
     });
 
-    const removeShortcuts = registerNativeShortcutListener(({ tab, alarmId, action }) => {
+    const removeShortcuts = registerNativeShortcutListener(({ tab, alarmId, action, skipSplash }) => {
+      if (skipSplash) {
+        setShowSplash(false);
+      }
       if (tab === 'focus') {
         if (!navStateRef.current.ringingAlarm) {
           setActiveSection('focus');
@@ -753,6 +820,7 @@ export default function App() {
         const baseId = alarmId?.startsWith('snooze_') ? alarmId.slice(7) : alarmId;
         void applyPendingNativeAlarmEvents.current();
         if (action === 'ring') {
+          setShowSplash(false);
           focusCompletionRingEngine.stop();
           focusAmbientEngine.stop();
           sleepAudioEngine.stop();
@@ -769,7 +837,25 @@ export default function App() {
               setRingingAlarm(matched);
             }
           }
-        } else if (action === 'dismissed' || action === 'snoozed') {
+        } else if (action === 'dismissed') {
+          setShowSplash(false);
+          void stopNativeActiveAlarm();
+          void clearNativePendingMission();
+          setIsPreviewRing(false);
+          setRingingAlarm(null);
+          const matched = baseId
+            ? alarmsRef.current.find((a) => a.id === baseId)
+            : undefined;
+          setMorningBrief((prev) =>
+            prev && Date.now() - prev.dismissedAtMs < 60_000
+              ? prev
+              : {
+                  alarmLabel: matched?.label || 'Morning Alarm',
+                  dismissedAtMs: Date.now(),
+                  waterLogged: false,
+                }
+          );
+        } else if (action === 'snoozed') {
           void stopNativeActiveAlarm();
           setIsPreviewRing(false);
           setRingingAlarm(null);
@@ -876,6 +962,79 @@ export default function App() {
       }
     };
   }, [activeFocus?.sessionId, activeFocus?.mode]);
+
+  // Keep latest remaining seconds & exact endsAtMs accessible inside visibilitychange sync without re-running every tick
+  const blockerRemainingSecRef = useRef<number>(0);
+  const blockerEndsAtMsRef = useRef<number | null>(null);
+  blockerRemainingSecRef.current = activeFocus?.remainingSeconds ?? 0;
+  blockerEndsAtMsRef.current = activeFocus?.endsAtMs ?? null;
+
+  // Sync native Android Flexible Mode App Blocker with active Focus timer lifecycle
+  const blockerEnabledPref = Boolean(db.preferences.focusAppBlockerEnabled);
+  const blockedPackagesKey = (db.preferences.focusBlockedAppPackages || []).join(',');
+  useEffect(() => {
+    const blockedPackages = blockedPackagesKey
+      ? blockedPackagesKey.split(',').filter(Boolean)
+      : [];
+    const blockerActive = Boolean(
+      activeFocus &&
+        activeFocus.mode === 'Normal' &&
+        activeFocus.isRunning &&
+        !activeFocus.isPaused &&
+        !activeFocus.autoPausedAway &&
+        !activeFocus.emergencyBreak?.active &&
+        blockerEnabledPref &&
+        blockedPackages.length > 0
+    );
+
+    const pushBlockerState = () => {
+      const endsAtMs = blockerActive
+        ? blockerEndsAtMsRef.current && blockerEndsAtMsRef.current > Date.now()
+          ? blockerEndsAtMsRef.current
+          : Date.now() + Math.max(1, blockerRemainingSecRef.current) * 1000
+        : 0;
+      if (blockerActive) {
+        void syncNativeAppBlockerState({
+          enabled: blockerEnabledPref,
+          active: true,
+          endsAtMs,
+          blockedPackages,
+        });
+      } else {
+        void syncNativeAppBlockerState({
+          enabled: blockerEnabledPref,
+          active: false,
+          endsAtMs: 0,
+          blockedPackages,
+        });
+      }
+    };
+
+    pushBlockerState();
+
+    const onVisibilitySync = () => {
+      if (document.visibilityState === 'visible') {
+        pushBlockerState();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilitySync);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilitySync);
+      if (blockerActive) {
+        void stopNativeAppBlocker();
+      }
+    };
+  }, [
+    activeFocus?.sessionId,
+    activeFocus?.mode,
+    activeFocus?.isRunning,
+    activeFocus?.isPaused,
+    activeFocus?.autoPausedAway,
+    activeFocus?.emergencyBreak?.active,
+    activeFocus?.endsAtMs,
+    blockerEnabledPref,
+    blockedPackagesKey,
+  ]);
 
   // Keep screen awake while Focus Lock timer is running (respects Settings preference)
   useEffect(() => {
@@ -1304,9 +1463,24 @@ export default function App() {
           }
         }
         if (missedEntries.length === 0) return prev;
+        const newestMissed = missedEntries[0];
+        const matchedAlarm = prev.alarms.find((a) => a.id === newestMissed.alarmId);
+        const nextNotice = {
+          alarmLabel: newestMissed.alarmLabel || 'Morning Alarm',
+          time: matchedAlarm?.time || '',
+        };
+        queueMicrotask(() => {
+          setMissedAlarmNotice((curr) =>
+            curr &&
+            curr.alarmLabel === nextNotice.alarmLabel &&
+            curr.time === nextNotice.time
+              ? curr
+              : nextNotice
+          );
+        });
         return {
           ...prev,
-          alarmHistory: [...missedEntries, ...prev.alarmHistory],
+          alarmHistory: pruneAlarmHistory30Days([...missedEntries, ...prev.alarmHistory]),
         };
       });
     };
@@ -1556,7 +1730,7 @@ export default function App() {
 
     setDb((prev) => ({
       ...prev,
-      focusSessions: [newSession, ...prev.focusSessions],
+      focusSessions: pruneFocusSessions30Days([newSession, ...prev.focusSessions]),
       analyticsRecords: recordDailyDelta(prev, {
         studyMinutes: actualMinutes,
         completedSessions: 1,
@@ -1661,7 +1835,7 @@ export default function App() {
     focusLifecycleRef.current = 'idle';
     setDb((prev) => ({
       ...prev,
-      focusSessions: [newSession, ...prev.focusSessions],
+      focusSessions: pruneFocusSessions30Days([newSession, ...prev.focusSessions]),
       analyticsRecords: recordDailyDelta(prev, {
         studyMinutes: actualMinutes,
         interruptedSessions: 1,
@@ -2240,6 +2414,18 @@ export default function App() {
                   ),
                 }));
               }}
+              onDeleteFocusSession={(sessionId: string) => {
+                setDb((prev) => ({
+                  ...prev,
+                  focusSessions: prev.focusSessions.filter((s) => s.id !== sessionId),
+                }));
+              }}
+              onClearFocusHistory={() => {
+                setDb((prev) => ({
+                  ...prev,
+                  focusSessions: prev.focusSessions.filter((s) => s.isSampleData),
+                }));
+              }}
               onAddSubject={(subject: Subject) => {
                 setDb((prev) => ({
                   ...prev,
@@ -2286,10 +2472,6 @@ export default function App() {
                 });
                 setActiveSection('focus');
               }}
-              onTriggerTestAlarm={(alarm) => {
-                setIsPreviewRing(true);
-                setRingingAlarm(alarm);
-              }}
               onSnoozeAlarm={(alarm, minutes) => {
                 if (isPreviewRing) {
                   setIsPreviewRing(false);
@@ -2313,7 +2495,7 @@ export default function App() {
                 ]);
                 setDb((prev) => ({
                   ...prev,
-                  alarmHistory: [
+                  alarmHistory: pruneAlarmHistory30Days([
                     {
                       id: `ah_${Date.now()}`,
                       alarmId: alarm.id,
@@ -2329,7 +2511,7 @@ export default function App() {
                       isSampleData: false,
                     },
                     ...prev.alarmHistory,
-                  ],
+                  ]),
                 }));
                 void stopNativeActiveAlarm();
                 setRingingAlarm(null);
@@ -2375,7 +2557,7 @@ export default function App() {
                           a.id === target.id ? { ...a, enabled: false } : a
                         )
                       : prev.alarms,
-                    alarmHistory: [
+                    alarmHistory: pruneAlarmHistory30Days([
                       {
                         ...historyEntry,
                         id: `ah_${Date.now()}`,
@@ -2383,7 +2565,7 @@ export default function App() {
                         isSampleData: false,
                       },
                       ...prev.alarmHistory,
-                    ],
+                    ]),
                     analyticsRecords: recordDailyDelta(prev, {
                       alarmsCompleted:
                         !isNapTimer && historyEntry.outcome === 'completed' ? 1 : 0,
@@ -3776,6 +3958,38 @@ export default function App() {
           </div>
         );
       })()}
+
+      {missedAlarmNotice && !ringingAlarm && !isStrictFocusActive && !morningBrief && (
+        <div className="fixed bottom-20 md:bottom-6 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-[112] rounded-2xl bg-[#121719] border border-amber-500/40 shadow-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-amber-400">Missed Alarm</p>
+            <p className="text-xs text-[#929B9B] truncate">
+              {missedAlarmNotice.alarmLabel}
+              {missedAlarmNotice.time ? ` (${missedAlarmNotice.time})` : ''} — check battery &amp; volume settings.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMissedAlarmNotice(null);
+                setActiveSection('alarm');
+              }}
+              className="min-h-[34px] px-2.5 rounded-lg bg-amber-400 text-[#050607] text-[11px] font-semibold hover:bg-amber-300"
+            >
+              Inspect
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss missed alarm notice"
+              onClick={() => setMissedAlarmNotice(null)}
+              className="p-1.5 rounded-lg text-[#929B9B] hover:text-[#F5F7F7]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {showFirstTimeGuide && !isStrictFocusActive && (
         <FirstTimeGuideModal onClose={() => setShowFirstTimeGuide(false)} />

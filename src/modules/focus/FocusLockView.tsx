@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellOff,
   BellRing,
+  BookOpen,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -25,6 +27,7 @@ import {
   AmbientSoundId,
   AppDatabaseState,
   DayOfWeek,
+  FocusBackgroundPresetId,
   FocusCompletionToneId,
   FocusModeType,
   FocusSession,
@@ -65,6 +68,7 @@ import {
   NativeDndStatus,
   openNativeDndSettings,
 } from '../../core/nativeAndroid';
+import { FlexibleAppBlockerCard } from './FlexibleAppBlockerCard';
 
 interface FocusLockViewProps {
   db: AppDatabaseState;
@@ -83,6 +87,8 @@ interface FocusLockViewProps {
   }) => void;
   onSaveFocusSchedule: (rule: ScheduledFocusRule) => void;
   onDeleteFocusSchedule: (ruleId: string) => void;
+  onDeleteFocusSession?: (sessionId: string) => void;
+  onClearFocusHistory?: () => void;
   onAddSubject?: (subject: Subject) => void;
   onUpdateCompletionAlertPrefs: (patch: {
     focusCompletionSound?: boolean;
@@ -91,6 +97,10 @@ interface FocusLockViewProps {
     focusCompletionVibration?: boolean;
     focusAmbientSound?: AmbientSoundId;
     focusAmbientVolume?: number;
+    focusBgPreset?: FocusBackgroundPresetId;
+    focusAppBlockerEnabled?: boolean;
+    focusBlockedAppPackages?: string[];
+    focusBlockedAppLabels?: Record<string, string>;
   }) => void;
   onNavigate: (section: NavSection) => void;
 }
@@ -156,6 +166,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   onStartSession,
   onSaveFocusSchedule,
   onDeleteFocusSchedule,
+  onDeleteFocusSession,
+  onClearFocusHistory,
   onAddSubject,
   onUpdateCompletionAlertPrefs,
   onNavigate,
@@ -223,8 +235,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     }
     return Notification.permission;
   });
-  const [showAlertsDrawer, setShowAlertsDrawer] = useState(false);
-  const [showSoundDrawer, setShowSoundDrawer] = useState(false);
+  const [openSetting, setOpenSetting] = useState<'sound' | 'alerts' | 'image' | null>(null);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [previewingAmbientId, setPreviewingAmbientId] = useState<AmbientSoundId | null>(null);
   const [activeProtocolId, setActiveProtocolId] = useState<string | null>(null);
   const ambientPreviewTimerRef = useRef<number | null>(null);
@@ -372,7 +384,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       return;
     }
     setPreviewingAmbientId(id);
-    focusAmbientEngine.preview(id, ambientVolume, 4500);
+    focusAmbientEngine.preview(id, localSetupVolume, 4500);
     ambientPreviewTimerRef.current = window.setTimeout(() => {
       setPreviewingAmbientId((curr) => (curr === id ? null : curr));
     }, 4600);
@@ -524,6 +536,11 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     }
     setPreviewingAmbientId(null);
     focusAmbientEngine.stop();
+    if (setupVolumeTimerRef.current !== null) {
+      window.clearTimeout(setupVolumeTimerRef.current);
+      setupVolumeTimerRef.current = null;
+      onUpdateCompletionAlertPrefs({ focusAmbientVolume: localSetupVolume });
+    }
     if (!useCustomWindow && durationMinutes < 1) {
       normalizeDurationInputs();
       return;
@@ -671,12 +688,41 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   const endsAroundLabel = formatHHMMTo12Hour(
     addMinutesToHHMM(getCurrentHHMM(new Date(nowTick)), Math.max(1, durationMinutes))
   );
+  const effectiveCustomStart = startPinnedToNow ? getCurrentHHMM(new Date(nowTick)) : customStart;
+  const isCustomWindowSameTime = useCustomWindow && effectiveCustomStart === customEnd;
+  const activeBgPreset: FocusBackgroundPresetId =
+    db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET;
   const activeBgName =
-    db.preferences.focusBgPreset === 'custom'
-      ? db.preferences.focusBgCustomName || 'Custom Upload'
-      : FOCUS_BG_PRESETS.find(
-          (p) => p.id === (db.preferences.focusBgPreset ?? DEFAULT_FOCUS_BG_PRESET)
-        )?.name ?? 'Mossy Forest Rain';
+    activeBgPreset === 'custom'
+      ? db.preferences.focusBgCustomName || 'Custom Photo'
+      : FOCUS_BG_PRESETS.find((p) => p.id === activeBgPreset)?.name ?? 'Mossy Forest Rain';
+
+  const alertsSummary = useMemo(() => {
+    const channels: string[] = [];
+    if (db.preferences.focusCompletionSound !== false) channels.push('Ring');
+    if (db.preferences.focusCompletionNotification !== false) channels.push('Alert');
+    if (db.preferences.focusCompletionVibration !== false) channels.push('Vibrate');
+    if (channels.length === 0) return 'Muted';
+    return `${channels.join(', ')} · ${getCompletionToneInfo(selectedCompletionToneId).name}`;
+  }, [
+    db.preferences.focusCompletionSound,
+    db.preferences.focusCompletionNotification,
+    db.preferences.focusCompletionVibration,
+    selectedCompletionToneId,
+  ]);
+
+  const formatSessionTimestamp = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const dateKey = getTodayDateKey(d.getTime());
+    const todayKey = getTodayDateKey(nowTick);
+    const yesterdayKey = getTodayDateKey(nowTick - 86_400_000);
+    const timeLabel = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (dateKey === todayKey) return `Today · ${timeLabel}`;
+    if (dateKey === yesterdayKey) return `Yesterday · ${timeLabel}`;
+    const dayLabel = d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    return `${dayLabel} · ${timeLabel}`;
+  };
 
   return (
     <div className="space-y-5 pb-10">
@@ -875,7 +921,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
           {/* Left: Clean Core Setup Card */}
           <div className="lg:col-span-7 rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-6 space-y-5">
             {/* Quick 1-Tap Study Presets */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1012] border border-white/[0.06]">
               {FOCUS_PRESETS.map((preset) => {
                 const active = activeProtocolId === preset.id;
                 return (
@@ -883,16 +929,18 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     key={preset.id}
                     type="button"
                     onClick={() => handleApplyPreset(preset)}
-                    className={`rounded-xl px-2.5 py-2.5 text-left border transition-colors ${
+                    className={`flex-1 min-h-[40px] rounded-lg px-2 py-1.5 text-center transition-colors ${
                       active
-                        ? 'bg-[#00D68F]/12 border-[#00D68F] text-[#00D68F]'
-                        : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.2] text-[#F5F7F7]'
+                        ? 'bg-[#00D68F]/15 text-[#00D68F]'
+                        : 'text-[#929B9B] hover:text-[#F5F7F7]'
                     }`}
                   >
-                    <div className="text-xs font-semibold truncate">{preset.title}</div>
-                    <div className="text-[10px] text-[#929B9B] truncate mt-0.5">
-                      {preset.desc}
-                    </div>
+                    <span className="block text-xs font-medium whitespace-nowrap truncate">
+                      {preset.title}
+                    </span>
+                    <span className="block text-[10px] font-mono tabular-nums opacity-75">
+                      {preset.minutes}m
+                    </span>
                   </button>
                 );
               })}
@@ -1054,8 +1102,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                 <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] p-3.5 space-y-3">
                   {!showCustomStartEditor ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.08] px-3.5 py-2.5">
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="w-2 h-2 rounded-full bg-[#00D68F] shrink-0" />
+                      <div className="flex items-center gap-1.5 text-xs">
                         <span className="text-[#929B9B]">Start:</span>
                         <span className="font-mono tabular-nums font-semibold text-[#F5F7F7]">
                           {startPinnedToNow
@@ -1154,9 +1201,9 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'Strict', title: 'Strict Lock', desc: 'Full DND silence (no calls/msgs)' },
-                    { id: 'DedicatedKiosk', title: 'Kiosk Lock', desc: 'Calls & msgs allowed + pinned' },
-                    { id: 'Normal', title: 'Flexible', desc: 'Pause/minimize, DND untouched' },
+                    { id: 'Strict', title: 'Strict Lock', desc: 'Full DND silence' },
+                    { id: 'DedicatedKiosk', title: 'Kiosk Lock', desc: 'Calls allowed' },
+                    { id: 'Normal', title: 'Flexible', desc: 'Timer only' },
                   ] as const
                 ).map((m) => (
                   <button
@@ -1208,308 +1255,464 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     </button>
                   </div>
                 )}
+              {mode === 'Normal' && (
+                <FlexibleAppBlockerCard
+                  enabled={Boolean(db.preferences.focusAppBlockerEnabled)}
+                  blockedPackages={db.preferences.focusBlockedAppPackages || []}
+                  blockedLabels={db.preferences.focusBlockedAppLabels || {}}
+                  isSessionActive={Boolean(
+                    activeSession &&
+                      activeSession.mode === 'Normal' &&
+                      activeSession.isRunning &&
+                      !activeSession.isPaused &&
+                      !activeSession.autoPausedAway &&
+                      !activeSession.emergencyBreak?.active
+                  )}
+                  onChange={(patch) => onUpdateCompletionAlertPrefs(patch)}
+                />
+              )}
             </div>
 
             {/* Primary Start Button */}
-            <button
-              type="button"
-              disabled={!!activeSession || (!useCustomWindow && durationMinutes < 1)}
-              onClick={handleStart}
-              className="w-full min-h-[48px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2"
-            >
-              {customPlan?.isFutureToday ? (
-                <>
-                  <CalendarClock className="w-4 h-4" />
-                  {`Arm Today (${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)})`}
-                </>
-              ) : (
-                <>
-                  <Lock className="w-4 h-4" />
-                  {activeSession
-                    ? 'Session Running'
-                    : useCustomWindow
-                    ? `Lock Until ${formatHHMMTo12Hour(customEnd)}`
-                    : durationMinutes < 1
-                    ? 'Enter Focus Duration'
-                    : `Start ${formatMinutesAsHours(durationMinutes)} Focus Lock`}
-                </>
+            <div className="space-y-1.5">
+              {isCustomWindowSameTime && (
+                <p className="text-xs text-amber-400">
+                  Start and end time must be different.
+                </p>
               )}
-            </button>
+              <button
+                type="button"
+                disabled={
+                  !!activeSession ||
+                  isCustomWindowSameTime ||
+                  (!useCustomWindow && durationMinutes < 1)
+                }
+                onClick={handleStart}
+                className="w-full min-h-[48px] rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2"
+              >
+                {customPlan?.isFutureToday ? (
+                  <>
+                    <CalendarClock className="w-4 h-4" />
+                    {`Arm Today (${formatHHMMTo12Hour(customStart)} – ${formatHHMMTo12Hour(customEnd)})`}
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-4 h-4" />
+                    {activeSession
+                      ? 'Session Running'
+                      : useCustomWindow
+                      ? `Lock Until ${formatHHMMTo12Hour(customEnd)}`
+                      : durationMinutes < 1
+                      ? 'Enter Focus Duration'
+                      : `Start ${formatMinutesAsHours(durationMinutes)} Focus Lock`}
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          {/* Right: Sound, Alerts, Background & Rest Timer */}
+          {/* Right: Unified Session Settings & Rest Timer */}
           <div className="lg:col-span-5 space-y-4">
-            {/* Compact Focus Settings Stack */}
-            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 space-y-2.5">
-              {/* Ambient Soundscapes Accordion */}
-              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowSoundDrawer((v) => !v)}
-                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left"
-                  aria-expanded={showSoundDrawer}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Headphones className="w-4 h-4 text-[#00D68F] shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#F5F7F7]">Focus Sound</div>
-                      <p className="text-[11px] text-[#929B9B] truncate">
-                        {getAmbientSoundInfo(selectedAmbientId).name}
-                        {selectedAmbientId !== 'none' ? ` · ${ambientVolume}%` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  {showSoundDrawer ? (
-                    <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
-                  )}
-                </button>
-
-                {showSoundDrawer && (
-                  <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] space-y-3">
-                    {selectedAmbientId !== 'none' && (
-                      <div className="flex items-center gap-2 px-1">
-                        {localSetupVolume === 0 ? (
-                          <VolumeX className="w-3.5 h-3.5 text-[#929B9B]" />
-                        ) : (
-                          <Volume2 className="w-3.5 h-3.5 text-[#00D68F]" />
-                        )}
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={localSetupVolume}
-                          aria-label="Ambient sound volume"
-                          onChange={(e) => {
-                            const vol = Number(e.target.value);
-                            setLocalSetupVolume(vol);
-                            if (previewingAmbientId) focusAmbientEngine.setVolume(vol);
-                            if (setupVolumeTimerRef.current !== null) {
-                              window.clearTimeout(setupVolumeTimerRef.current);
-                            }
-                            setupVolumeTimerRef.current = window.setTimeout(() => {
-                              setupVolumeTimerRef.current = null;
-                              onUpdateCompletionAlertPrefs({ focusAmbientVolume: vol });
-                            }, 220);
-                          }}
-                          className="flex-1 accent-[#00D68F]"
-                        />
-                        <span className="text-[11px] font-mono tabular-nums text-[#F5F7F7] w-8 text-right">
-                          {localSetupVolume}%
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
-                      {FOCUS_AMBIENT_SOUNDS.map((sound) => {
-                        const selected = selectedAmbientId === sound.id;
-                        const isPreviewing = previewingAmbientId === sound.id;
-                        return (
-                          <div
-                            key={sound.id}
-                            className={`rounded-xl p-2 border flex items-center justify-between gap-2 ${
-                              selected
-                                ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                                : 'bg-[#121719] border-white/[0.08]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveProtocolId(null);
-                                onUpdateCompletionAlertPrefs({
-                                  focusAmbientSound: sound.id,
-                                });
-                              }}
-                              className="text-left min-w-0 flex-1"
-                            >
-                              <div className="text-xs font-medium text-[#F5F7F7] truncate">
-                                {sound.name}
-                              </div>
-                              <div className="text-[10px] text-[#929B9B] truncate">
-                                {sound.subtitle}
-                              </div>
-                            </button>
-                            {sound.id !== 'none' && (
-                              <button
-                                type="button"
-                                onClick={() => handlePreviewAmbient(sound.id)}
-                                aria-label={`Preview ${sound.name}`}
-                                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
-                              >
-                                {isPreviewing ? (
-                                  <Square className="w-3 h-3" />
-                                ) : (
-                                  <Play className="w-3 h-3" />
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+            {/* Unified Session Settings Card */}
+            <div className="rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/[0.06]">
+                <h2 className="text-xs font-semibold text-[#F5F7F7]">Session Settings</h2>
               </div>
 
-              {/* Alerts & In-Lock Reader Accordion */}
-              <div className="rounded-xl bg-[#0D1012] border border-white/[0.08] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowAlertsDrawer((v) => !v)}
-                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left"
-                  aria-expanded={showAlertsDrawer}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <BellRing className="w-4 h-4 text-[#00D68F] shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#F5F7F7]">
-                        Alerts &amp; In-Lock Tools
+              <div className="divide-y divide-white/[0.06]">
+                {/* 1. Focus Sound */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSetting((curr) => (curr === 'sound' ? null : 'sound'))}
+                    className="w-full min-h-[62px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+                    aria-expanded={openSetting === 'sound'}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0">
+                        <Headphones className="w-4 h-4 text-[#00D68F]" />
                       </div>
-                      <p className="text-[11px] text-[#929B9B] truncate">
-                        {allowPdfInsideLock ? 'Reader On' : 'Reader Off'} ·{' '}
-                        {getCompletionToneInfo(selectedCompletionToneId).name}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#F5F7F7]">Focus Sound</div>
+                        <p className="text-[11px] text-[#929B9B] truncate mt-0.5 tabular-nums">
+                          {getAmbientSoundInfo(selectedAmbientId).name}
+                          {selectedAmbientId !== 'none' ? ` · ${localSetupVolume}%` : ''}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  {showAlertsDrawer ? (
-                    <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                    {openSetting === 'sound' ? (
+                      <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                    )}
+                  </button>
+
+                  {openSetting === 'sound' && (
+                    <div className="px-4 pb-4 pt-2 border-t border-white/[0.05] bg-[#0D1012]/60 space-y-3">
+                      {selectedAmbientId !== 'none' && (
+                        <div className="flex items-center gap-2.5">
+                          {localSetupVolume === 0 ? (
+                            <VolumeX className="w-4 h-4 text-[#929B9B] shrink-0" />
+                          ) : (
+                            <Volume2 className="w-4 h-4 text-[#00D68F] shrink-0" />
+                          )}
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={localSetupVolume}
+                            aria-label="Ambient sound volume"
+                            onChange={(e) => {
+                              const vol = Number(e.target.value);
+                              setLocalSetupVolume(vol);
+                              if (previewingAmbientId) focusAmbientEngine.setVolume(vol);
+                              if (setupVolumeTimerRef.current !== null) {
+                                window.clearTimeout(setupVolumeTimerRef.current);
+                              }
+                              setupVolumeTimerRef.current = window.setTimeout(() => {
+                                setupVolumeTimerRef.current = null;
+                                onUpdateCompletionAlertPrefs({ focusAmbientVolume: vol });
+                              }, 220);
+                            }}
+                            className="flex-1 accent-[#00D68F]"
+                          />
+                          <span className="text-[11px] font-mono tabular-nums text-[#F5F7F7] w-9 text-right">
+                            {localSetupVolume}%
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
+                        {FOCUS_AMBIENT_SOUNDS.map((sound) => {
+                          const selected = selectedAmbientId === sound.id;
+                          const isPreviewing = previewingAmbientId === sound.id;
+                          return (
+                            <div
+                              key={sound.id}
+                              className={`rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-colors ${
+                                selected
+                                  ? 'bg-[#00D68F]/12 text-[#F5F7F7]'
+                                  : 'hover:bg-white/[0.04] text-[#F5F7F7]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveProtocolId(null);
+                                  if (sound.id === 'none') {
+                                    if (ambientPreviewTimerRef.current !== null) {
+                                      window.clearTimeout(ambientPreviewTimerRef.current);
+                                      ambientPreviewTimerRef.current = null;
+                                    }
+                                    focusAmbientEngine.stop();
+                                    setPreviewingAmbientId(null);
+                                  }
+                                  onUpdateCompletionAlertPrefs({
+                                    focusAmbientSound: sound.id,
+                                  });
+                                }}
+                                className="text-left min-w-0 flex-1 flex items-center gap-2"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-xs font-medium truncate">
+                                    {sound.name}
+                                  </span>
+                                  <span className="block text-[10px] text-[#929B9B] truncate">
+                                    {sound.subtitle}
+                                  </span>
+                                </span>
+                                {selected && (
+                                  <Check className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                                )}
+                              </button>
+                              {sound.id !== 'none' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewAmbient(sound.id)}
+                                  aria-label={`Preview ${sound.name}`}
+                                  className="min-h-[34px] min-w-[34px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
+                                >
+                                  {isPreviewing ? (
+                                    <Square className="w-3 h-3" />
+                                  ) : (
+                                    <Play className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
-                </button>
+                </div>
 
-                {showAlertsDrawer && (
-                  <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] space-y-2.5">
-                    <label className="flex items-center justify-between gap-2 rounded-xl bg-[#121719] border border-white/[0.06] px-3 py-2.5 cursor-pointer text-xs text-[#F5F7F7]">
-                      <span>Allow PDF / Ebook Reader inside Lock</span>
-                      <input
-                        type="checkbox"
-                        checked={allowPdfInsideLock}
-                        onChange={(e) => setAllowPdfInsideLock(e.target.checked)}
-                        className="accent-[#00D68F]"
-                      />
-                    </label>
+                {/* 2. Alerts */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSetting((curr) => (curr === 'alerts' ? null : 'alerts'))}
+                    className="w-full min-h-[62px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+                    aria-expanded={openSetting === 'alerts'}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0">
+                        <BellRing className="w-4 h-4 text-[#00D68F]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#F5F7F7]">Alerts</div>
+                        <p className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                          {alertsSummary}
+                        </p>
+                      </div>
+                    </div>
+                    {openSetting === 'alerts' ? (
+                      <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                    )}
+                  </button>
 
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
-                        <span>Ring</span>
-                        <input
-                          type="checkbox"
-                          checked={db.preferences.focusCompletionSound !== false}
-                          onChange={(e) =>
+                  {openSetting === 'alerts' && (
+                    <div className="px-4 pb-4 pt-2 border-t border-white/[0.05] bg-[#0D1012]/60 space-y-3">
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
                             onUpdateCompletionAlertPrefs({
-                              focusCompletionSound: e.target.checked,
+                              focusCompletionSound: db.preferences.focusCompletionSound === false,
                             })
                           }
-                          className="accent-[#00D68F]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
-                        <span>Alert</span>
-                        <input
-                          type="checkbox"
-                          checked={db.preferences.focusCompletionNotification !== false}
-                          onChange={(e) => {
+                          className={`min-h-[38px] rounded-xl text-xs font-medium border transition-colors ${
+                            db.preferences.focusCompletionSound !== false
+                              ? 'bg-[#00D68F]/12 border-[#00D68F]/50 text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          Ring
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = db.preferences.focusCompletionNotification === false;
                             onUpdateCompletionAlertPrefs({
-                              focusCompletionNotification: e.target.checked,
+                              focusCompletionNotification: nextVal,
                             });
-                            if (e.target.checked && notifPermission === 'default') {
+                            if (nextVal && notifPermission === 'default') {
                               void handleRequestNotifPermission();
                             }
                           }}
-                          className="accent-[#00D68F]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-1.5 rounded-xl bg-[#121719] border border-white/[0.06] px-2.5 py-2 cursor-pointer text-[11px] text-[#F5F7F7]">
-                        <span>Vibrate</span>
-                        <input
-                          type="checkbox"
-                          checked={db.preferences.focusCompletionVibration !== false}
-                          onChange={(e) =>
-                            onUpdateCompletionAlertPrefs({
-                              focusCompletionVibration: e.target.checked,
-                            })
-                          }
-                          className="accent-[#00D68F]"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {FOCUS_COMPLETION_TONES.map((tone) => {
-                        const selected = selectedCompletionToneId === tone.id;
-                        return (
-                          <div
-                            key={tone.id}
-                            className={`rounded-xl p-2 border flex items-center justify-between gap-1.5 ${
-                              selected
-                                ? 'bg-[#00D68F]/10 border-[#00D68F]'
-                                : 'bg-[#121719] border-white/[0.06]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveProtocolId(null);
-                                onUpdateCompletionAlertPrefs({
-                                  focusCompletionToneId: tone.id,
-                                  focusCompletionSound: true,
-                                });
-                              }}
-                              className="text-left min-w-0 flex-1 text-[11px] font-medium text-[#F5F7F7] truncate"
-                            >
-                              {tone.name}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                focusCompletionRingEngine.preview(
-                                  db.preferences.focusCompletionVibration !== false,
-                                  tone.id
-                                )
-                              }
-                              aria-label={`Preview ${tone.name}`}
-                              className="min-h-[28px] min-w-[28px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
-                            >
-                              <Play className="w-3 h-3" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {db.preferences.focusCompletionNotification !== false &&
-                      notifPermission === 'default' && (
+                          className={`min-h-[38px] rounded-xl text-xs font-medium border transition-colors ${
+                            db.preferences.focusCompletionNotification !== false
+                              ? 'bg-[#00D68F]/12 border-[#00D68F]/50 text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
+                        >
+                          Alert
+                        </button>
                         <button
                           type="button"
-                          onClick={() => void handleRequestNotifPermission()}
-                          className="w-full min-h-[34px] rounded-lg bg-[#00D68F]/15 border border-[#00D68F]/35 text-[11px] font-semibold text-[#00D68F]"
+                          onClick={() =>
+                            onUpdateCompletionAlertPrefs({
+                              focusCompletionVibration:
+                                db.preferences.focusCompletionVibration === false,
+                            })
+                          }
+                          className={`min-h-[38px] rounded-xl text-xs font-medium border transition-colors ${
+                            db.preferences.focusCompletionVibration !== false
+                              ? 'bg-[#00D68F]/12 border-[#00D68F]/50 text-[#00D68F]'
+                              : 'bg-[#121719] border-white/[0.08] text-[#929B9B]'
+                          }`}
                         >
-                          Enable Browser Alerts
+                          Vibrate
                         </button>
-                      )}
-                  </div>
-                )}
-              </div>
+                      </div>
 
-              {/* Background Theme Shortcut */}
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#0D1012] border border-white/[0.06]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ImageIcon className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
-                  <span className="text-[11px] text-[#929B9B] truncate">
-                    Screen: <strong className="text-[#F5F7F7] font-medium">{activeBgName}</strong>
-                  </span>
+                      <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+                        {FOCUS_COMPLETION_TONES.map((tone) => {
+                          const selected = selectedCompletionToneId === tone.id;
+                          return (
+                            <div
+                              key={tone.id}
+                              className={`rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                                selected
+                                  ? 'bg-[#00D68F]/12 text-[#F5F7F7]'
+                                  : 'hover:bg-white/[0.04] text-[#F5F7F7]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveProtocolId(null);
+                                  onUpdateCompletionAlertPrefs({
+                                    focusCompletionToneId: tone.id,
+                                    focusCompletionSound: true,
+                                  });
+                                }}
+                                className="text-left min-w-0 flex-1 flex items-center justify-between gap-2 text-xs font-medium"
+                              >
+                                <span className="truncate">{tone.name}</span>
+                                {selected && (
+                                  <Check className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  focusCompletionRingEngine.preview(
+                                    db.preferences.focusCompletionVibration !== false,
+                                    tone.id
+                                  )
+                                }
+                                aria-label={`Preview ${tone.name}`}
+                                className="min-h-[32px] min-w-[32px] rounded-lg bg-[#121719] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0"
+                              >
+                                <Play className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {db.preferences.focusCompletionNotification !== false &&
+                        notifPermission === 'default' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRequestNotifPermission()}
+                            className="w-full min-h-[38px] rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/35 text-xs font-medium text-[#00D68F]"
+                          >
+                            Allow Browser Notifications
+                          </button>
+                        )}
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('settings')}
-                  className="text-[11px] font-semibold text-[#00D68F] hover:underline shrink-0"
-                >
-                  Change
-                </button>
+
+                {/* 3. In-Lock Tools */}
+                <div className="min-h-[62px] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0">
+                      <BookOpen className="w-4 h-4 text-[#00D68F]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[#F5F7F7]">In-Lock Tools</div>
+                      <p className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                        PDF &amp; Ebook Reader {allowPdfInsideLock ? 'On' : 'Off'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allowPdfInsideLock}
+                    aria-label="Allow PDF and Ebook Reader inside Focus Lock"
+                    onClick={() => setAllowPdfInsideLock((v) => !v)}
+                    className={`relative shrink-0 w-11 h-6 rounded-full transition-colors border ${
+                      allowPdfInsideLock
+                        ? 'bg-[#00D68F] border-[#00D68F]'
+                        : 'bg-[#181E21] border-white/[0.12]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full shadow transition-transform ${
+                        allowPdfInsideLock
+                          ? 'translate-x-5 bg-[#050607]'
+                          : 'translate-x-0 bg-[#929B9B]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* 4. Background Image */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSetting((curr) => (curr === 'image' ? null : 'image'))}
+                    className="w-full min-h-[62px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+                    aria-expanded={openSetting === 'image'}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0">
+                        <ImageIcon className="w-4 h-4 text-[#00D68F]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#F5F7F7]">Background Image</div>
+                        <p className="text-[11px] text-[#929B9B] truncate mt-0.5">
+                          {activeBgName}
+                        </p>
+                      </div>
+                    </div>
+                    {openSetting === 'image' ? (
+                      <ChevronUp className="w-4 h-4 text-[#00D68F] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#929B9B] shrink-0" />
+                    )}
+                  </button>
+
+                  {openSetting === 'image' && (
+                    <div className="px-4 pb-4 pt-2.5 border-t border-white/[0.05] bg-[#0D1012]/60 space-y-3">
+                      <div className="grid grid-cols-3 gap-2">
+                        {FOCUS_BG_PRESETS.map((preset) => {
+                          const selected = activeBgPreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateCompletionAlertPrefs({ focusBgPreset: preset.id })
+                              }
+                              className={`relative overflow-hidden rounded-xl border text-left transition-colors ${
+                                selected
+                                  ? 'border-[#00D68F] ring-1 ring-[#00D68F]/40'
+                                  : 'border-white/[0.08] hover:border-white/[0.22]'
+                              }`}
+                            >
+                              <div className="aspect-[16/10] w-full bg-[#121719] relative">
+                                {preset.imageUrl ? (
+                                  <img
+                                    src={preset.imageUrl}
+                                    alt={preset.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full bg-[#090C0E] flex items-center justify-center text-[10px] text-[#929B9B]">
+                                    Dark
+                                  </div>
+                                )}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                                {selected && (
+                                  <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#00D68F] text-[#050607] flex items-center justify-center">
+                                    <Check className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
+                                <span className="absolute bottom-1 left-1.5 right-1.5 text-[10px] font-medium text-[#F5F7F7] truncate">
+                                  {preset.id === 'minimal_dark' ? 'None' : preset.name}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                        <span className="text-[#929B9B]">
+                          {activeBgPreset === 'custom'
+                            ? `Using custom photo: ${activeBgName}`
+                            : 'Want your own wallpaper?'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('settings')}
+                          className="font-medium text-[#00D68F] hover:underline whitespace-nowrap shrink-0"
+                        >
+                          Upload in Settings
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1729,11 +1932,47 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
           </div>
 
           <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-6">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold text-[#F5F7F7]">Session History</h2>
-              <span className="text-xs font-mono tabular-nums text-[#929B9B]">
-                {visibleHistory.length} records
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#F5F7F7]">Session History</h2>
+                <p className="text-[11px] text-[#929B9B] mt-0.5 tabular-nums">
+                  {visibleHistory.length} records · Last 30 days (auto-cleaned)
+                </p>
+              </div>
+
+              {onClearFocusHistory && visibleHistory.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  {confirmClearHistory ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearHistory(false)}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.1] text-xs text-[#929B9B]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearFocusHistory();
+                          setConfirmClearHistory(false);
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-red-500 text-white text-xs font-semibold"
+                      >
+                        Clear All
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearHistory(true)}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B] hover:text-red-400 transition-colors"
+                    >
+                      Clear History
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {visibleHistory.length === 0 ? (
@@ -1744,25 +1983,39 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
               <div className="divide-y divide-white/[0.06] max-h-[60dvh] overflow-y-auto pr-1">
                 {visibleHistory.map((item) => {
                   const sub = db.subjects.find((s) => s.id === item.subjectId);
+                  const ts = formatSessionTimestamp(item.startTime);
                   return (
                     <div
                       key={item.id}
-                      className="py-3 flex items-start justify-between gap-3"
+                      className="py-3 flex items-center justify-between gap-3"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-[#F5F7F7] truncate">
                           {sub?.name || 'General Study'}
                         </p>
                         <p className="text-xs text-[#929B9B] truncate mt-0.5">
                           {item.studyTarget}
                         </p>
-                        <p className="text-[11px] text-[#929B9B] mt-1">
+                        <p className="text-[11px] text-[#929B9B] mt-0.5 tabular-nums">
+                          {ts ? `${ts} · ` : ''}
                           {item.mode} · {item.status.replace('_', ' ')}
                         </p>
                       </div>
-                      <span className="text-xs font-mono tabular-nums font-semibold text-[#00D68F] shrink-0">
-                        {item.actualMinutes}m
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-[#00D68F]">
+                          {item.actualMinutes}m
+                        </span>
+                        {onDeleteFocusSession && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteFocusSession(item.id)}
+                            aria-label={`Delete ${item.studyTarget}`}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#929B9B] hover:text-red-400 hover:bg-white/[0.04] transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

@@ -1,4 +1,5 @@
 import {
+  AlarmHistory,
   AppDatabaseState,
   AnalyticsRecord,
   DashboardCardId,
@@ -31,6 +32,34 @@ const JOB_DOC_STORE = 'job_doc_blobs';
 const RINGTONE_STORE = 'alarm_ringtones';
 const FOCUS_BG_STORE = 'focus_backgrounds';
 const IDB_VERSION = 4;
+export const ROLLING_HISTORY_RETENTION_DAYS = 30;
+const ROLLING_HISTORY_RETENTION_MS = ROLLING_HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+/** Keeps Focus Session History on a rolling 30-day window without affecting Analytics totals. */
+export function pruneFocusSessions30Days(
+  sessions: FocusSession[],
+  nowMs = Date.now()
+): FocusSession[] {
+  const cutoffMs = nowMs - ROLLING_HISTORY_RETENTION_MS;
+  return sessions.filter((s) => {
+    if (s.isSampleData) return true;
+    const ts = Date.parse(s.startTime || s.endTime || '');
+    return Number.isNaN(ts) || ts >= cutoffMs;
+  });
+}
+
+/** Keeps Smart Alarm History on a rolling 30-day window without affecting Analytics totals. */
+export function pruneAlarmHistory30Days(
+  history: AlarmHistory[],
+  nowMs = Date.now()
+): AlarmHistory[] {
+  const cutoffMs = nowMs - ROLLING_HISTORY_RETENTION_MS;
+  return history.filter((h) => {
+    if (h.isSampleData) return true;
+    const ts = Date.parse(h.triggeredAt || h.dismissedAt || '');
+    return Number.isNaN(ts) || ts >= cutoffMs;
+  });
+}
 
 export const DEFAULT_VITAL_WIDGETS: VitalDashboardWidget[] = [
   { id: 'daily_overview', label: 'Daily Wellness Overview', visible: true },
@@ -249,6 +278,9 @@ export function createInitialSampleState(): AppDatabaseState {
       showBrandTagline: true,
       focusOrientationMode: 'portrait',
       focusAutoPortraitForTools: true,
+      focusAppBlockerEnabled: false,
+      focusBlockedAppPackages: [],
+      focusBlockedAppLabels: {},
       dashboardCardOrder: [...DEFAULT_DASHBOARD_CARD_ORDER],
     },
   };
@@ -264,8 +296,12 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
   }
 
   const cleanTimetable = (raw.timetable || []).filter((t) => !t.isSampleData);
-  const cleanFocus = (raw.focusSessions || []).filter((f) => !f.isSampleData);
-  const cleanAlarmHistory = (raw.alarmHistory || []).filter((h) => !h.isSampleData);
+  const cleanFocus = pruneFocusSessions30Days(
+    (raw.focusSessions || []).filter((f) => !f.isSampleData)
+  );
+  const cleanAlarmHistory = pruneAlarmHistory30Days(
+    (raw.alarmHistory || []).filter((h) => !h.isSampleData)
+  );
   const cleanAnalytics = (raw.analyticsRecords || []).filter((r) => !r.isSampleData);
 
   const rawVital = (raw.vitalPro || {}) as Partial<VitalProState>;
@@ -489,6 +525,21 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
           ? raw.preferences.focusOrientationMode
           : 'portrait',
       focusAutoPortraitForTools: raw.preferences?.focusAutoPortraitForTools ?? true,
+      focusAppBlockerEnabled: Boolean(raw.preferences?.focusAppBlockerEnabled),
+      focusBlockedAppPackages: Array.isArray(raw.preferences?.focusBlockedAppPackages)
+        ? Array.from(
+            new Set(
+              raw.preferences.focusBlockedAppPackages.filter(
+                (p): p is string => typeof p === 'string' && p.trim().length > 0
+              )
+            )
+          )
+        : [],
+      focusBlockedAppLabels:
+        raw.preferences?.focusBlockedAppLabels &&
+        typeof raw.preferences.focusBlockedAppLabels === 'object'
+          ? { ...raw.preferences.focusBlockedAppLabels }
+          : {},
       dashboardCardOrder: (() => {
         const saved = Array.isArray(raw.preferences?.dashboardCardOrder)
           ? raw.preferences.dashboardCardOrder.filter((id): id is DashboardCardId =>

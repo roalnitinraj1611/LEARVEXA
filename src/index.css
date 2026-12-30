@@ -648,7 +648,8 @@ html:not(.dark) .focus-complete-ring {
 }
 
 .focus-timer-arc-glow {
-  filter: drop-shadow(0 0 12px rgba(0, 214, 143, 0.3));
+  /* Zero-cost GPU rendering: breathing radial-gradient aura behind the ring
+     replaces expensive SVG filter: drop-shadow() which stalls Android WebView rotation. */
 }
 
 /* Whisper-soft GPU-composited rain overlay (zero software repaints on Android WebView) */
@@ -703,7 +704,9 @@ html:not(.dark) .focus-complete-ring {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  transform: translateZ(0);
+  contain: layout style paint;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
@@ -728,17 +731,25 @@ html:not(.dark) .focus-complete-ring {
   }
 }
 
-/* Freeze heavy decorative animations & transitions during the exact rotation frame */
+/* Freeze heavy decorative animations, blur, shadows & transitions during rotation */
 .focus-overlay-rotating .focus-rain-veil,
 .focus-overlay-rotating .focus-rain-veil-dark,
 .focus-overlay-rotating .focus-timer-breathe {
   animation-play-state: paused !important;
 }
 
+.focus-overlay-rotating .focus-rain-veil,
+.focus-overlay-rotating .focus-rain-veil-dark {
+  opacity: 0.15 !important;
+}
+
 .focus-overlay-rotating *,
 .focus-overlay-rotating *::before,
 .focus-overlay-rotating *::after {
   transition-duration: 0ms !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
