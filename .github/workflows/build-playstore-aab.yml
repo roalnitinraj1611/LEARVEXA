@@ -786,7 +786,7 @@ jobs:
                   return SNOOZE_NOTIF_BASE_ID + (requestCodeForKey("snot_" + baseId) % 50000);
               }
 
-              private static void clearTriggerDebounce(String baseId) {
+              public static void clearTriggerDebounce(String baseId) {
                   synchronized (LAST_TRIGGER_MS) {
                       LAST_TRIGGER_MS.remove(normalizeBaseAlarmId(baseId));
                   }

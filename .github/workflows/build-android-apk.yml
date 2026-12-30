@@ -831,7 +831,7 @@ jobs:
                   return SNOOZE_NOTIF_BASE_ID + (requestCodeForKey("snot_" + baseId) % 50000);
               }
 
-              private static void clearTriggerDebounce(String baseId) {
+              public static void clearTriggerDebounce(String baseId) {
                   synchronized (LAST_TRIGGER_MS) {
                       LAST_TRIGGER_MS.remove(normalizeBaseAlarmId(baseId));
                   }
@@ -3236,12 +3236,19 @@ jobs:
         run: |
           {
             echo "### LEARVEXA APK Build Failure Summary"
-            for log in build-logs/gradle-build.log build-logs/capacitor-setup.log build-logs/web-build.log build-logs/npm-install.log; do
+            if [ -f build-logs/gradle-build.log ]; then
+              echo ""
+              echo "#### Exact Gradle error (stacktrace frames stripped)"
+              echo '```text'
+              grep -vE '^\s+at ' build-logs/gradle-build.log | tail -n 120
+              echo '```'
+            fi
+            for log in build-logs/capacitor-setup.log build-logs/web-build.log build-logs/npm-install.log; do
               if [ -f "$log" ]; then
                 echo ""
-                echo "#### \`$log\` (last 100 lines)"
+                echo "#### \`$log\` (last 60 lines)"
                 echo '```text'
-                tail -n 100 "$log"
+                tail -n 60 "$log"
                 echo '```'
               fi
             done
