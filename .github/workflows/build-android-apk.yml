@@ -69,26 +69,55 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "${MISSING[@]}"
 
       - name: Install web dependencies
-        run: npm install --legacy-peer-deps
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          npm install --legacy-peer-deps 2>&1 | tee build-logs/npm-install.log
 
       - name: Build LEARVEXA web bundle
-        run: npm run build
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          npm run build 2>&1 | tee build-logs/web-build.log
 
       - name: Create isolated Capacitor Android project
         run: |
-          rm -rf capacitor-build
-          mkdir -p capacitor-build
-          cp -r dist capacitor-build/dist
-          cp capacitor.config.json capacitor-build/capacitor.config.json
-          cd capacitor-build
-          npm init -y > /dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/geolocation@7 @capacitor-community/keep-awake@7 @capgo/capacitor-native-biometric@7
-          npx cap add android
-          npx cap sync android
+          set -o pipefail
+          mkdir -p build-logs
+          {
+            rm -rf capacitor-build
+            mkdir -p capacitor-build
+            cp -r dist capacitor-build/dist
+            cp capacitor.config.json capacitor-build/capacitor.config.json
+            cd capacitor-build
+            npm init -y > /dev/null
+            npm install --legacy-peer-deps --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 @capacitor/splash-screen@7 @capacitor/haptics@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/geolocation@7 @capacitor-community/keep-awake@7 @capgo/capacitor-native-biometric@7
+            npx cap add android
+            npx cap sync android
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            printf 'sdk.dir=%s\n' "$SDK_ROOT" > android/local.properties
+            if [ -f android/gradle.properties ]; then
+              if grep -q '^org\.gradle\.jvmargs=' android/gradle.properties; then
+                sed -i 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8/' android/gradle.properties
+              else
+                printf '\norg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8\n' >> android/gradle.properties
+              fi
+              if ! grep -q '^org\.gradle\.parallel=' android/gradle.properties; then
+                printf 'org.gradle.parallel=true\n' >> android/gradle.properties
+              fi
+            fi
+            echo "=== Capacitor variables.gradle ==="
+            cat android/variables.gradle || true
+            echo "=== Gradle wrapper ==="
+            cat android/gradle/wrapper/gradle-wrapper.properties || true
+          } 2>&1 | tee build-logs/capacitor-setup.log
 
       - name: Configure Android permissions, shortcuts & LEARVEXA icons
         run: |
-          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --break-system-packages pillow
+          python3 -c "import PIL" 2>/dev/null \
+            || python3 -m pip install --quiet --break-system-packages pillow \
+            || python3 -m pip install --quiet pillow \
+            || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
           python3 - <<'PY'
           import os
           import xml.etree.ElementTree as ET
@@ -3198,27 +3227,32 @@ jobs:
         working-directory: capacitor-build/android
         run: |
           set -o pipefail
+          mkdir -p ../../build-logs
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../../gradle-build.log
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../../build-logs/gradle-build.log
 
-      - name: Summarize Gradle failure
+      - name: Summarize build failure
         if: failure()
         run: |
-          if [ -f gradle-build.log ]; then
-            {
-              echo "### Gradle Build Failure (last 120 lines)"
-              echo '```text'
-              tail -n 120 gradle-build.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          {
+            echo "### LEARVEXA APK Build Failure Summary"
+            for log in build-logs/gradle-build.log build-logs/capacitor-setup.log build-logs/web-build.log build-logs/npm-install.log; do
+              if [ -f "$log" ]; then
+                echo ""
+                echo "#### \`$log\` (last 100 lines)"
+                echo '```text'
+                tail -n 100 "$log"
+                echo '```'
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Gradle build log on failure
+      - name: Upload build failure logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: LEARVEXA-Gradle-Failure-Log
-          path: gradle-build.log
+          name: LEARVEXA-Build-Failure-Logs
+          path: build-logs/
           if-no-files-found: ignore
           retention-days: 7
 
