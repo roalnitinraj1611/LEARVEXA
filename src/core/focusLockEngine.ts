@@ -45,7 +45,7 @@ export function computeWindowDurationMinutes(startHHMM: string, endHHMM: string)
   const e = parseTimeToMinutes(endHHMM);
   let diff = e - s;
   if (diff <= 0) diff += 24 * 60;
-  return Math.max(5, Math.min(480, diff));
+  return Math.max(5, Math.min(1440, diff));
 }
 
 export function loadActiveFocusState(nowMs = Date.now()): ActiveFocusState | null {
@@ -182,7 +182,7 @@ export function startEmergencyBreakState(
   reason: string,
   nowMs = Date.now()
 ): ActiveFocusState {
-  if (state.emergencyBreakUsedCount >= state.maxEmergencyBreaks) {
+  if (state.emergencyBreak?.active || state.emergencyBreakUsedCount >= state.maxEmergencyBreaks) {
     return state;
   }
 
@@ -302,7 +302,7 @@ export function togglePauseFocusState(
   state: ActiveFocusState,
   nowMs = Date.now()
 ): ActiveFocusState {
-  if (state.emergencyBreak?.active) return state;
+  if (state.emergencyBreak?.active || state.autoPausedAway) return state;
   if (!state.isPaused) {
     const rem = state.endsAtMs
       ? Math.max(1, Math.ceil((state.endsAtMs - nowMs) / 1000))
@@ -419,6 +419,7 @@ export function evaluateDueScheduledAutoLock(
 
     const startMin = parseTimeToMinutes(rule.startTime);
     const endMin = parseTimeToMinutes(rule.endTime);
+    if (startMin === endMin) continue;
     const startSec = startMin * 60;
     const endSec = endMin * 60;
 
@@ -523,6 +524,8 @@ export function getNextArmedAutoLock(
     if (!r.oneTimeDate && r.days.length > 0 && !r.days.includes(todayDay)) continue;
     if (handled.has(`${todayKey}_${r.id}`)) continue;
     const startMin = parseTimeToMinutes(r.startTime);
+    const endMin = parseTimeToMinutes(r.endTime);
+    if (startMin === endMin) continue;
     if (startMin > nowMins) {
       const diff = startMin - nowMins;
       if (!best || diff < best.startsInMinutes) {
@@ -619,9 +622,33 @@ class FocusCompletionRingEngine {
     }
   }
 
-  private playBellCycle(toneId: FocusCompletionToneId = 'classic_chime'): void {
+  private playBellCycle(
+    toneId: FocusCompletionToneId = 'classic_chime',
+    allowWhenStopped = false
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      const gen = this.generation;
+      ctx
+        .resume()
+        .then(() => {
+          if (!allowWhenStopped && (!this.playing || this.generation !== gen)) return;
+          if (allowWhenStopped && this.generation !== gen) return;
+          this.scheduleBellStrikes(ctx, toneId);
+        })
+        .catch(() => {});
+      return;
+    }
+    this.scheduleBellStrikes(ctx, toneId);
+  }
+
+  private generation = 0;
+
+  private scheduleBellStrikes(
+    ctx: AudioContext,
+    toneId: FocusCompletionToneId = 'classic_chime'
+  ): void {
     try {
       const now = ctx.currentTime;
 
@@ -713,7 +740,7 @@ class FocusCompletionRingEngine {
     withVibration = false,
     toneId: FocusCompletionToneId = 'classic_chime'
   ): void {
-    this.playBellCycle(toneId);
+    this.playBellCycle(toneId, true);
     if (withVibration) this.triggerVibration();
   }
 
@@ -749,6 +776,7 @@ class FocusCompletionRingEngine {
 
   public stop(): void {
     this.playing = false;
+    this.generation += 1;
     if (this.loopTimer !== null) {
       window.clearInterval(this.loopTimer);
       this.loopTimer = null;

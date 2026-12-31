@@ -301,22 +301,27 @@ export function evaluateDueReminders(
       const targetMl = db.vitalPro.settings.dailyHydrationTargetMl || 2500;
 
       if (todayHydrationMl < targetMl) {
-        const lastPing = Number(localStorage.getItem(LAST_HYDRATION_PING_KEY) || '0');
-        if (!lastPing) {
-          // Initialize baseline without firing immediately on very first app load
-          localStorage.setItem(LAST_HYDRATION_PING_KEY, String(nowMs));
-        } else if (nowMs - lastPing >= freqMs) {
-          localStorage.setItem(LAST_HYDRATION_PING_KEY, String(nowMs));
-          due.push({
-            id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            dedupeKey: `hydration_${Math.floor(nowMs / freqMs)}`,
-            category: 'hydration',
-            title: 'Hydration Reminder',
-            body: `Today: ${todayHydrationMl} / ${targetMl} ml logged. Drink a glass of water and stay sharp!`,
-            targetSection: 'health',
-            createdAtIso: nowIso,
-            read: false,
-          });
+        let lastPing = 0;
+        try {
+          lastPing = Number(localStorage.getItem(LAST_HYDRATION_PING_KEY) || '0') || 0;
+          if (!lastPing) {
+            // Initialize baseline without firing immediately on very first app load
+            localStorage.setItem(LAST_HYDRATION_PING_KEY, String(nowMs));
+          } else if (nowMs - lastPing >= freqMs) {
+            localStorage.setItem(LAST_HYDRATION_PING_KEY, String(nowMs));
+            due.push({
+              id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              dedupeKey: `hydration_${Math.floor(nowMs / freqMs)}`,
+              category: 'hydration',
+              title: 'Hydration Reminder',
+              body: `Today: ${todayHydrationMl} / ${targetMl} ml logged. Drink a glass of water and stay sharp!`,
+              targetSection: 'health',
+              createdAtIso: nowIso,
+              read: false,
+            });
+          }
+        } catch {
+          // Ignore storage quota / access errors
         }
       }
     }
@@ -325,21 +330,25 @@ export function evaluateDueReminders(
     if (vitalNotif.categories.movement && nowMinutes >= 8 * 60 && nowMinutes <= 22 * 60) {
       const moveIntervalMs =
         Math.max(30, db.vitalPro.settings.sittingReminderMinutes || 60) * 60_000;
-      const lastMovePing = Number(localStorage.getItem(LAST_MOVEMENT_PING_KEY) || '0');
-      if (!lastMovePing) {
-        localStorage.setItem(LAST_MOVEMENT_PING_KEY, String(nowMs));
-      } else if (nowMs - lastMovePing >= moveIntervalMs) {
-        localStorage.setItem(LAST_MOVEMENT_PING_KEY, String(nowMs));
-        due.push({
-          id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          dedupeKey: `movement_${Math.floor(nowMs / moveIntervalMs)}`,
-          category: 'health',
-          title: 'Posture & 20-20-20 Eye Rest',
-          body: 'Stand up for 2 minutes, stretch your shoulders, and look 20 feet away for 20 seconds.',
-          targetSection: 'health',
-          createdAtIso: nowIso,
-          read: false,
-        });
+      try {
+        const lastMovePing = Number(localStorage.getItem(LAST_MOVEMENT_PING_KEY) || '0') || 0;
+        if (!lastMovePing) {
+          localStorage.setItem(LAST_MOVEMENT_PING_KEY, String(nowMs));
+        } else if (nowMs - lastMovePing >= moveIntervalMs) {
+          localStorage.setItem(LAST_MOVEMENT_PING_KEY, String(nowMs));
+          due.push({
+            id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            dedupeKey: `movement_${Math.floor(nowMs / moveIntervalMs)}`,
+            category: 'health',
+            title: 'Posture & 20-20-20 Eye Rest',
+            body: 'Stand up for 2 minutes, stretch your shoulders, and look 20 feet away for 20 seconds.',
+            targetSection: 'health',
+            createdAtIso: nowIso,
+            read: false,
+          });
+        }
+      } catch {
+        // Ignore storage quota / access errors
       }
     }
 

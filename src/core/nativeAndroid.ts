@@ -75,6 +75,8 @@ interface NativeBiometricPlugin {
 interface LearvexaLockPlugin {
   startLockTask: () => Promise<{ locked: boolean; error?: string }>;
   stopLockTask: () => Promise<{ locked: boolean }>;
+  isScreenInteractive?: () => Promise<{ interactive: boolean }>;
+  cancelFocusNotifications?: () => Promise<{ cancelled: boolean }>;
   setOrientation?: (options: { mode: 'portrait' | 'landscape' | 'auto' }) => Promise<{ mode: string; applied?: boolean }>;
   getDndStatus?: () => Promise<{ supported: boolean; granted: boolean }>;
   openDndSettings?: () => Promise<{ opened: boolean }>;
@@ -589,6 +591,33 @@ export async function stopStrictScreenLock(): Promise<void> {
     await lock.stopLockTask();
   } catch {
     // Ignore if already unpinned
+  }
+}
+
+/**
+ * Returns true if the device screen is currently ON / interactive, false if the user turned
+ * the screen off (so Focus Lock does NOT falsely auto-pause a 1–2h timer as an "app switch").
+ * On web or older runtimes returns true safely.
+ */
+export async function isNativeScreenInteractive(): Promise<boolean> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.isScreenInteractive) return true;
+  try {
+    const res = await lock.isScreenInteractive();
+    return res?.interactive !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Immediately cancel any active/scheduled native Focus completion/break/ongoing notifications */
+export async function cancelNativeFocusNotificationsBridge(): Promise<void> {
+  const lock = getPlugins()?.LearvexaLock;
+  if (!lock?.cancelFocusNotifications) return;
+  try {
+    await lock.cancelFocusNotifications();
+  } catch {
+    // Ignore
   }
 }
 

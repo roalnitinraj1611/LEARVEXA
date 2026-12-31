@@ -5,6 +5,8 @@ import { parseCustomDateTriggerMs } from './alarmUtils';
 export type NativeChannelId =
   | 'learvexa_alarms_v1'
   | 'learvexa_focus_v1'
+  | 'learvexa_focus_v2'
+  | 'learvexa_focus_v3'
   | 'learvexa_ongoing_v1'
   | 'learvexa_general_v1';
 
@@ -70,11 +72,14 @@ interface LocalNotificationsPlugin {
 interface NativeAlarmPayload {
   id: string;
   label: string;
+  notes?: string;
   time: string;
   repeatDays: DayOfWeek[];
   challengesEnabled: boolean;
   snoozeEnabled?: boolean;
   snoozeMinutes: number;
+  maxSnoozeCount?: number;
+  snoozeCount?: number;
   soundId?: string;
   soundName?: string;
   customRingtonePath?: string;
@@ -85,6 +90,7 @@ interface NativeAlarmPayload {
   volumePercent?: number;
   highVolumeBoost?: boolean;
   gradualVolume?: boolean;
+  gradualAfterSnooze?: boolean;
   triggerAtMs?: number;
   isSnooze?: boolean;
 }
@@ -190,6 +196,11 @@ export function hasNativeLockScreenAlarmEngine(): boolean {
   return Boolean(getNativeAlarmPlugin());
 }
 
+/** Prefer native-created DND-bypassing USAGE_ALARM channel on Android so Strict/Kiosk DND never silences Focus completion alerts */
+export function getFocusAlertChannelId(): NativeChannelId {
+  return hasNativeLockScreenAlarmEngine() ? 'learvexa_focus_v3' : 'learvexa_focus_v2';
+}
+
 /** Deterministic positive 32-bit signed integer ID (safe for Android AlarmManager) */
 function hashToNotifId(key: string, min = 1000, max = 800000000): number {
   let hash = 2166136261;
@@ -247,6 +258,19 @@ async function ensureChannels(plugin: LocalNotificationsPlugin): Promise<void> {
       lights: true,
       lightColor: '#00D68F',
     });
+    if (!hasNativeLockScreenAlarmEngine()) {
+      await plugin.createChannel({
+        id: 'learvexa_focus_v2',
+        name: 'Focus Lock Completion Alerts',
+        description: 'Audible exact alerts when a Focus Lock session or break completes, even under DND or screen-off',
+        importance: 5,
+        visibility: 1,
+        sound: 'default',
+        vibration: true,
+        lights: true,
+        lightColor: '#00D68F',
+      });
+    }
     await plugin.createChannel({
       id: 'learvexa_ongoing_v1',
       name: 'Live Focus Timer',
@@ -401,7 +425,8 @@ export async function syncNativeAlarmSchedules(
   alarms: AlarmConfiguration[],
   snoozedAlarms: Array<{ alarmId: string; alarmLabel?: string; wakeAtMs: number; snoozeMinutes?: number }>,
   notificationsEnabled: boolean,
-  activeNapEndsAtMs: number | null = null
+  activeNapEndsAtMs: number | null = null,
+  snoozeUsedByAlarmId: Record<string, number> = {}
 ): Promise<void> {
   const nativeAlarm = getNativeAlarmPlugin();
   const plugin = getLocalNotifications();
@@ -434,6 +459,7 @@ export async function syncNativeAlarmSchedules(
           payload.push({
             id: alarm.id,
             label: alarm.label || 'Smart Alarm',
+            notes: (alarm.notes || '').trim(),
             time: alarm.time,
             repeatDays: alarm.customDate
               ? []
@@ -443,6 +469,8 @@ export async function syncNativeAlarmSchedules(
             challengesEnabled: Boolean(alarm.challengesEnabled),
             snoozeEnabled: alarm.snoozeEnabled !== false,
             snoozeMinutes: Math.max(1, Number(alarm.snoozeMinutes) || 5),
+            maxSnoozeCount: Math.max(0, Number(alarm.maxSnoozeCount) || 0),
+            snoozeCount: Math.max(0, Number(snoozeUsedByAlarmId[alarm.id]) || 0),
             soundId: alarm.soundId,
             soundName: toneInfo.name,
             customRingtonePath:
@@ -455,6 +483,7 @@ export async function syncNativeAlarmSchedules(
             volumePercent: alarm.volumePercent ?? 90,
             highVolumeBoost: alarm.highVolumeBoost ?? true,
             gradualVolume: alarm.gradualVolume ?? false,
+            gradualAfterSnooze: alarm.gradualAfterSnooze !== false,
             ...(customTriggerAtMs ? { triggerAtMs: customTriggerAtMs } : {}),
           });
         }
@@ -467,16 +496,20 @@ export async function syncNativeAlarmSchedules(
           const wakeHHMM = `${String(wakeDate.getHours()).padStart(2, '0')}:${String(
             wakeDate.getMinutes()
           ).padStart(2, '0')}`;
-          const toneId = matched?.soundId || 'urgent_beacon';
+          const toneId = matched?.soundId || 'learvexa_bass_wake';
           const toneInfo = getRingtoneInfo(toneId, matched?.customRingtoneName);
+          const usedCount = Math.max(0, Number(snoozeUsedByAlarmId[snooze.alarmId]) || 0);
           payload.push({
             id: `snooze_${snooze.alarmId}`,
             label: matched?.label || snooze.alarmLabel || 'Snoozed Alarm',
+            notes: (matched?.notes || '').trim(),
             time: wakeHHMM,
             repeatDays: [],
             challengesEnabled: Boolean(matched?.challengesEnabled),
             snoozeEnabled: matched ? matched.snoozeEnabled !== false : true,
             snoozeMinutes: Math.max(1, Number(snooze.snoozeMinutes ?? matched?.snoozeMinutes) || 5),
+            maxSnoozeCount: Math.max(0, Number(matched?.maxSnoozeCount) || 0),
+            snoozeCount: usedCount,
             soundId: toneId,
             soundName: toneInfo.name,
             customRingtonePath:
@@ -489,6 +522,7 @@ export async function syncNativeAlarmSchedules(
             volumePercent: matched?.volumePercent ?? 90,
             highVolumeBoost: matched?.highVolumeBoost ?? true,
             gradualVolume: matched?.gradualVolume ?? false,
+            gradualAfterSnooze: matched ? matched.gradualAfterSnooze !== false : true,
             triggerAtMs: snooze.wakeAtMs,
             isSnooze: true,
           });
@@ -506,6 +540,8 @@ export async function syncNativeAlarmSchedules(
             challengesEnabled: false,
             snoozeEnabled: false,
             snoozeMinutes: 5,
+            maxSnoozeCount: 0,
+            snoozeCount: 0,
             soundId: 'dawn_birdsong_chime',
             soundName: getRingtoneInfo('dawn_birdsong_chime').name,
             alertMode: 'sound_vibration',
@@ -514,6 +550,7 @@ export async function syncNativeAlarmSchedules(
             volumePercent: 90,
             highVolumeBoost: true,
             gradualVolume: true,
+            gradualAfterSnooze: false,
             triggerAtMs: activeNapEndsAtMs,
             isSnooze: false,
           });
@@ -712,7 +749,7 @@ export async function syncNativeFocusSchedule(
               id: FOCUS_BREAK_END_NOTIF_ID,
               title: 'Emergency Break Over',
               body: `Return to LEARVEXA to resume ${subjectName} Focus Lock.`,
-              channelId: 'learvexa_focus_v1',
+              channelId: getFocusAlertChannelId(),
               sound: 'default',
               autoCancel: true,
               extra: { kind: 'focus' },
@@ -742,7 +779,7 @@ export async function syncNativeFocusSchedule(
             title: `Focus Lock Complete · ${subjectName}`,
             body,
             largeBody: body,
-            channelId: 'learvexa_focus_v1',
+            channelId: getFocusAlertChannelId(),
             sound: 'default',
             autoCancel: true,
             extra: { kind: 'focus' },
@@ -756,6 +793,23 @@ export async function syncNativeFocusSchedule(
     }
   } catch {
     // Ignore native scheduling errors
+  }
+}
+
+/** Cancel all scheduled/shown native Focus completion, break-end, and ongoing notifications */
+export async function cancelAllNativeFocusNotifications(): Promise<void> {
+  const plugin = getLocalNotifications();
+  if (!plugin) return;
+  try {
+    await plugin.cancel({
+      notifications: [
+        { id: FOCUS_COMPLETE_NOTIF_ID },
+        { id: FOCUS_BREAK_END_NOTIF_ID },
+        { id: FOCUS_ONGOING_NOTIF_ID },
+      ],
+    });
+  } catch {
+    // Ignore cancel failures
   }
 }
 

@@ -286,7 +286,9 @@ export function computeAttendanceMetrics(
     let activeSpanEnd: string | null = null;
     let activeCount = 0;
 
-    while (cursor <= today) {
+    let spanGuard = 0;
+    while (cursor <= today && spanGuard < 3650) {
+      spanGuard++;
       if (isValidPresentDay(cursor)) {
         if (!activeSpanStart) activeSpanStart = cursor;
         activeSpanEnd = cursor;

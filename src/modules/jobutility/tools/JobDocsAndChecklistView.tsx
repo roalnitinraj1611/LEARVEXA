@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Upload,
@@ -92,12 +92,35 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
     }
   };
 
+  const previewUrlRef = useRef<string | null>(null);
+  previewUrlRef.current = previewDoc?.url || null;
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        try {
+          URL.revokeObjectURL(previewUrlRef.current);
+        } catch {
+          // ignore
+        }
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
+
   const handlePreview = async (doc: JobDocumentRecord) => {
     setErrorMsg('');
     const buf = await getJobDocBlob(doc.id);
     if (!buf) {
       setErrorMsg('Local binary file not found in device storage.');
       return;
+    }
+    if (previewDoc?.url) {
+      try {
+        URL.revokeObjectURL(previewDoc.url);
+      } catch {
+        // ignore
+      }
     }
     const blob = new Blob([buf], { type: doc.mimeType });
     const url = URL.createObjectURL(blob);
@@ -113,8 +136,12 @@ export const JobDocsManagerTool: React.FC<JobDocsManagerProps> = ({
     if (share && typeof navigator !== 'undefined' && navigator.share) {
       const file = new File([buf], doc.fileName, { type: doc.mimeType });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: doc.title, files: [file] });
-        return;
+        try {
+          await navigator.share({ title: doc.title, files: [file] });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+        }
       }
     }
     triggerDownloadBytes(buf, doc.fileName, doc.mimeType);

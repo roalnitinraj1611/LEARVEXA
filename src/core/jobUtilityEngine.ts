@@ -43,8 +43,14 @@ export async function shareOrPrintPdfBytes(
       type: 'application/pdf',
     });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ title, files: [file] });
-      return 'Shared PDF via system share sheet.';
+      try {
+        await navigator.share({ title, files: [file] });
+        return 'Shared PDF via system share sheet.';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'Share cancelled.';
+        }
+      }
     }
   }
   if (mode === 'print') {

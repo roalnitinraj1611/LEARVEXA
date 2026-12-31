@@ -4,6 +4,9 @@ import { PdfAnnotationTool, PdfPageAnnotation } from '../../core/types';
 
 export type PdfReadingTheme = 'original' | 'sepia' | 'night';
 
+export const PDF_MIN_ZOOM = 0.6;
+export const PDF_MAX_ZOOM = 2.5;
+
 interface PdfPageCanvasEditorProps {
   pdfCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   renderTick: number;
@@ -254,6 +257,7 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
   } | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
+  const pinchResetTimerRef = useRef<number | null>(null);
   const pendingPinchResetRef = useRef(false);
   const lastTouchEndMsRef = useRef(0);
 
@@ -286,22 +290,33 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
     drawAnnotationList(ctx, w, h, listToDraw);
   }, [pdfCanvasRef, renderTick, annotations, draftAnn]);
 
-  // Clear temporary GPU pinch transform once the crisp re-rendered canvas arrives
+  // Clear temporary GPU pinch transform ONLY once the crisp re-rendered canvas arrives
   useEffect(() => {
     if (!pendingPinchResetRef.current) return;
     pendingPinchResetRef.current = false;
+    if (pinchResetTimerRef.current !== null) {
+      window.clearTimeout(pinchResetTimerRef.current);
+      pinchResetTimerRef.current = null;
+    }
     const el = stageRef.current;
     if (el) {
       el.style.transition = '';
       el.style.transform = '';
       el.style.transformOrigin = '';
     }
-  }, [renderTick, zoomScale]);
+  }, [renderTick]);
 
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current !== null) {
         window.clearTimeout(singleTapTimerRef.current);
+      }
+      if (pinchResetTimerRef.current !== null) {
+        window.clearTimeout(pinchResetTimerRef.current);
+      }
+      if (overlayRef.current) {
+        overlayRef.current.width = 0;
+        overlayRef.current.height = 0;
       }
     };
   }, []);
@@ -499,13 +514,18 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
+      if (pinchResetTimerRef.current !== null) {
+        window.clearTimeout(pinchResetTimerRef.current);
+        pinchResetTimerRef.current = null;
+      }
+      pendingPinchResetRef.current = false;
       const dx = e.touches[1].clientX - e.touches[0].clientX;
       const dy = e.touches[1].clientY - e.touches[0].clientY;
       const dist = Math.max(20, Math.hypot(dx, dy));
       pinchRef.current = {
         startDist: dist,
         startZoom: zoomScale,
-        lastRatio: 1,
+        lastRatio: zoomScale,
         active: true,
       };
       if (stageRef.current) {
@@ -528,7 +548,10 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
     const dx = e.touches[1].clientX - e.touches[0].clientX;
     const dy = e.touches[1].clientY - e.touches[0].clientY;
     const dist = Math.max(20, Math.hypot(dx, dy));
-    const rawZoom = Math.min(3.0, Math.max(0.6, pinch.startZoom * (dist / pinch.startDist)));
+    const rawZoom = Math.min(
+      PDF_MAX_ZOOM,
+      Math.max(PDF_MIN_ZOOM, pinch.startZoom * (dist / pinch.startDist))
+    );
     const visualRatio = rawZoom / Math.max(0.1, pinch.startZoom);
     pinch.lastRatio = rawZoom;
     if (stageRef.current) {
@@ -542,23 +565,32 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
     const pinch = pinchRef.current;
     if (pinch?.active) {
       if (e.touches.length < 2) {
-        const committed = Math.min(3.0, Math.max(0.6, +pinch.lastRatio.toFixed(2)));
+        const committed = Math.min(
+          PDF_MAX_ZOOM,
+          Math.max(PDF_MIN_ZOOM, +pinch.lastRatio.toFixed(2))
+        );
         pinchRef.current = null;
         onLiveZoomPreview?.(null);
         if (Math.abs(committed - zoomScale) >= 0.04 && onZoomChange) {
           pendingPinchResetRef.current = true;
           onZoomChange(committed);
-          // Safety fallback reset if scale didn't change canvas tick
-          window.setTimeout(() => {
+          if (pinchResetTimerRef.current !== null) {
+            window.clearTimeout(pinchResetTimerRef.current);
+          }
+          // Safety fallback reset if render tick did not fire (e.g. cancelled or cached)
+          pinchResetTimerRef.current = window.setTimeout(() => {
+            pinchResetTimerRef.current = null;
             if (pendingPinchResetRef.current && stageRef.current) {
               pendingPinchResetRef.current = false;
               stageRef.current.style.transform = '';
               stageRef.current.style.transition = '';
+              stageRef.current.style.transformOrigin = '';
             }
-          }, 260);
+          }, 420);
         } else if (stageRef.current) {
           stageRef.current.style.transform = '';
           stageRef.current.style.transition = '';
+          stageRef.current.style.transformOrigin = '';
         }
       }
       touchSwipeRef.current = null;
@@ -582,6 +614,11 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
       Math.abs(dx) >= 48 &&
       Math.abs(dx) > Math.abs(dy) * 1.35
     ) {
+      if (stageRef.current) {
+        stageRef.current.style.transform = '';
+        stageRef.current.style.transition = '';
+        stageRef.current.style.transformOrigin = '';
+      }
       if (dx < 0 && canNext && onNextPage) {
         onNextPage();
       } else if (dx > 0 && canPrev && onPrevPage) {
@@ -640,7 +677,9 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
     if (!(e.ctrlKey || e.metaKey) || !onZoomChange) return;
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.15 : -0.15;
-    onZoomChange(Math.min(3.0, Math.max(0.6, +(zoomScale + delta).toFixed(2))));
+    onZoomChange(
+      Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, +(zoomScale + delta).toFixed(2)))
+    );
   };
 
   const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -698,7 +737,7 @@ export const PdfPageCanvasEditor: React.FC<PdfPageCanvasEditorProps> = ({
             ? { width: `${displayWidth}px`, height: `${displayHeight}px` }
             : undefined
         }
-        className={`block rounded-lg shadow-2xl transition-[filter] duration-200 ${
+        className={`block bg-white rounded-lg shadow-2xl transition-[filter] duration-200 ${
           hasExplicitSize ? '' : 'max-w-full h-auto'
         } ${themeFilterClass}`}
       />

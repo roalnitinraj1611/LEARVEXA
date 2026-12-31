@@ -621,7 +621,7 @@ class SmartAlarmAudioEngine {
       if (!opts.customRingtoneId) {
         customFallbackUsed = true;
         customFallbackReason =
-          'Custom ringtone reference missing — using fallback alarm tone (Digital Siren Beacon).';
+          'Custom ringtone reference missing — using fallback alarm tone (Wake Pulse Pro).';
       } else {
         try {
           const stored = await getCustomRingtoneBlob(opts.customRingtoneId);

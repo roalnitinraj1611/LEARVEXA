@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   Headphones,
+  HelpCircle,
   History,
   Image as ImageIcon,
   Lock,
@@ -69,6 +70,12 @@ import {
   openNativeDndSettings,
 } from '../../core/nativeAndroid';
 import { FlexibleAppBlockerCard } from './FlexibleAppBlockerCard';
+import {
+  FocusGuideVariant,
+  FocusPermissionGuideSheet,
+  hasSeenFocusGuide,
+  markFocusGuideSeen,
+} from './FocusPermissionGuideSheet';
 
 interface FocusLockViewProps {
   db: AppDatabaseState;
@@ -242,6 +249,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   const ambientPreviewTimerRef = useRef<number | null>(null);
   const setupVolumeTimerRef = useRef<number | null>(null);
   const [dndStatus, setDndStatus] = useState<NativeDndStatus | null>(null);
+  const [guideVariant, setGuideVariant] = useState<FocusGuideVariant | null>(null);
+  const pendingStartAfterGuideRef = useRef<boolean>(false);
 
   const selectedAmbientId: AmbientSoundId =
     db.preferences.focusAmbientSound ?? 'none';
@@ -313,16 +322,20 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     };
   }, []);
 
+  const activeSessionRef = useRef<ActiveFocusState | null>(activeSession);
+  activeSessionRef.current = activeSession;
+
   useEffect(() => {
     return () => {
       if (ambientPreviewTimerRef.current !== null) {
         window.clearTimeout(ambientPreviewTimerRef.current);
+        ambientPreviewTimerRef.current = null;
       }
-      if (!activeSession) {
+      if (!activeSessionRef.current) {
         focusAmbientEngine.stop();
       }
     };
-  }, [activeSession]);
+  }, []);
 
   // Wall-clock Rest Timer tick + background visibility recovery
   useEffect(() => {
@@ -529,22 +542,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
   const selectedSubjectName =
     db.subjects.find((s) => s.id === selectedSubjectId)?.name || 'General Study';
 
-  const handleStart = () => {
-    if (ambientPreviewTimerRef.current !== null) {
-      window.clearTimeout(ambientPreviewTimerRef.current);
-      ambientPreviewTimerRef.current = null;
-    }
-    setPreviewingAmbientId(null);
-    focusAmbientEngine.stop();
-    if (setupVolumeTimerRef.current !== null) {
-      window.clearTimeout(setupVolumeTimerRef.current);
-      setupVolumeTimerRef.current = null;
-      onUpdateCompletionAlertPrefs({ focusAmbientVolume: localSetupVolume });
-    }
-    if (!useCustomWindow && durationMinutes < 1) {
-      normalizeDurationInputs();
-      return;
-    }
+  const executeStartSession = () => {
     const cleanTarget = studyTarget.trim() || `${selectedSubjectName} Session`;
 
     if (useCustomWindow) {
@@ -604,6 +602,37 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       }
     }
     onSetFullscreenOpen(true);
+  };
+
+  const handleStart = () => {
+    if (ambientPreviewTimerRef.current !== null) {
+      window.clearTimeout(ambientPreviewTimerRef.current);
+      ambientPreviewTimerRef.current = null;
+    }
+    setPreviewingAmbientId(null);
+    focusAmbientEngine.stop();
+    if (setupVolumeTimerRef.current !== null) {
+      window.clearTimeout(setupVolumeTimerRef.current);
+      setupVolumeTimerRef.current = null;
+      onUpdateCompletionAlertPrefs({ focusAmbientVolume: localSetupVolume });
+    }
+    if (!useCustomWindow && durationMinutes < 1) {
+      normalizeDurationInputs();
+      return;
+    }
+
+    const isImmediateStart = !(useCustomWindow && getCustomWindowPlan().isFutureToday);
+    if (isImmediateStart && (mode === 'Strict' || mode === 'DedicatedKiosk')) {
+      const pinVariant: FocusGuideVariant =
+        mode === 'DedicatedKiosk' ? 'kiosk_pin' : 'strict_pin';
+      if (!hasSeenFocusGuide(pinVariant)) {
+        pendingStartAfterGuideRef.current = true;
+        setGuideVariant(pinVariant);
+        return;
+      }
+    }
+
+    executeStartSession();
   };
 
   const handleSaveNewSchedule = (e: React.FormEvent) => {
@@ -673,7 +702,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     for (const s of visibleHistory) {
       totalMinutes += s.actualMinutes || 0;
       if (s.status === 'completed') completedCount += 1;
-      const d = s.startTime ? getTodayDateKey(new Date(s.startTime).getTime()) : '';
+      const ms = s.startTime ? new Date(s.startTime).getTime() : NaN;
+      const d = Number.isFinite(ms) ? getTodayDateKey(ms) : '';
       if (d === todayKey) todayCount += 1;
     }
     return { todayCount, totalMinutes, completedCount };
@@ -1197,7 +1227,26 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
 
             {/* Lock Mode Selector */}
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-[#929B9B]">Lock Mode</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[#929B9B]">Lock Mode</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingStartAfterGuideRef.current = false;
+                    setGuideVariant(
+                      mode === 'DedicatedKiosk'
+                        ? 'kiosk_pin'
+                        : mode === 'Normal'
+                        ? 'flexible_info'
+                        : 'strict_pin'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#929B9B] hover:text-[#00D68F] transition-colors"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  How it works
+                </button>
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
@@ -1247,13 +1296,25 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        void openNativeDndSettings();
+                        pendingStartAfterGuideRef.current = false;
+                        setGuideVariant(mode === 'DedicatedKiosk' ? 'dnd_kiosk' : 'dnd_strict');
                       }}
                       className="shrink-0 min-h-[34px] px-3 rounded-lg bg-amber-400 text-[#050607] text-[11px] font-semibold hover:bg-amber-300 transition-colors"
                     >
                       Enable DND
                     </button>
                   </div>
+                )}
+              {isNativeCapacitor() &&
+                mode !== 'Normal' &&
+                dndStatus?.supported &&
+                dndStatus.granted && (
+                  <p className="text-[11px] text-[#00D68F] inline-flex items-center gap-1.5 px-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    {mode === 'Strict'
+                      ? 'DND Silence ready — auto-restores when session ends'
+                      : 'Priority DND ready — calls & messages stay allowed'}
+                  </p>
                 )}
               {mode === 'Normal' && (
                 <FlexibleAppBlockerCard
@@ -2171,6 +2232,27 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
           />
         </label>
       </SetupModal>
+
+      <FocusPermissionGuideSheet
+        variant={guideVariant}
+        onDismiss={() => {
+          pendingStartAfterGuideRef.current = false;
+          setGuideVariant(null);
+        }}
+        onConfirm={(v) => {
+          const shouldStart = pendingStartAfterGuideRef.current;
+          pendingStartAfterGuideRef.current = false;
+          setGuideVariant(null);
+          if (v === 'strict_pin' || v === 'kiosk_pin') {
+            markFocusGuideSeen(v);
+            if (shouldStart) {
+              executeStartSession();
+            }
+          } else if (v === 'dnd_strict' || v === 'dnd_kiosk') {
+            void openNativeDndSettings();
+          }
+        }}
+      />
     </div>
   );
 };

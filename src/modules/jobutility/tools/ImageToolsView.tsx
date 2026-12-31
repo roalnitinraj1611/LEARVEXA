@@ -140,9 +140,20 @@ export const ImageToolsView: React.FC<ImageToolsViewProps> = ({
     batchUrlsRef.current = [];
   };
 
+  const sourcePreviewUrlRef = useRef<string | null>(null);
+  sourcePreviewUrlRef.current = sourcePreviewUrl;
+
   useEffect(() => {
     return () => {
       revokeBatchUrls();
+      if (sourcePreviewUrlRef.current) {
+        try {
+          URL.revokeObjectURL(sourcePreviewUrlRef.current);
+        } catch {
+          // Ignore already-revoked object URLs
+        }
+        sourcePreviewUrlRef.current = null;
+      }
     };
   }, []);
 

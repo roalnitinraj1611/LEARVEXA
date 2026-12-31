@@ -158,7 +158,7 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = React.memo(({
     <div
       className={`relative flex items-center justify-center select-none ${
         deskMode
-          ? 'mt-0 w-[min(256px,56dvh)] h-[min(256px,56dvh)] shrink-0'
+          ? 'mt-0 w-[min(244px,52dvh)] h-[min(244px,52dvh)] shrink-0'
           : 'mt-7 w-[264px] h-[264px] sm:w-[320px] sm:h-[320px]'
       }`}
     >
@@ -451,6 +451,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
   useEffect(() => {
     let rafId: number | null = null;
+    let settleTimerA: number | null = null;
+    let settleTimerB: number | null = null;
     const pulseRotationFreeze = () => {
       const node = overlayRootRef.current;
       if (!node) return;
@@ -486,13 +488,27 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       rafId = window.requestAnimationFrame(commitViewport);
     };
 
+    const scheduleRotationSettle = () => {
+      scheduleViewportUpdate();
+      if (settleTimerA !== null) window.clearTimeout(settleTimerA);
+      if (settleTimerB !== null) window.clearTimeout(settleTimerB);
+      settleTimerA = window.setTimeout(() => {
+        settleTimerA = null;
+        commitViewport();
+      }, 180);
+      settleTimerB = window.setTimeout(() => {
+        settleTimerB = null;
+        commitViewport();
+      }, 420);
+    };
+
     const mq =
       typeof window.matchMedia === 'function'
         ? window.matchMedia('(orientation: landscape)')
         : null;
     const onMqChange = () => {
       pulseRotationFreeze();
-      scheduleViewportUpdate();
+      scheduleRotationSettle();
     };
 
     window.addEventListener('resize', scheduleViewportUpdate, { passive: true });
@@ -506,6 +522,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     }
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimerA !== null) window.clearTimeout(settleTimerA);
+      if (settleTimerB !== null) window.clearTimeout(settleTimerB);
       if (rotateFreezeTimerRef.current !== null) {
         window.clearTimeout(rotateFreezeTimerRef.current);
         rotateFreezeTimerRef.current = null;
@@ -734,12 +752,13 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     (isStrictLock || isBreakActive || fullscreenOpen);
 
   const isViewportLandscape = viewport.width > viewport.height;
-  const isCompactHeight = viewport.height <= 560;
   const isToolOpen = inLockTool !== 'none' || showNotesDrawer;
+  // Activate horizontal Desk layout in landscape on ALL 3 modes (Strict, Kiosk, Flexible)
+  // whenever the user chooses landscape or rotates sideways in auto mode.
   const useHorizontalDeskLayout =
     (localOrientationMode === 'landscape' &&
       (isViewportLandscape || viewport.width >= 600)) ||
-    (localOrientationMode === 'auto' && isViewportLandscape && isCompactHeight);
+    (localOrientationMode === 'auto' && isViewportLandscape);
 
   // Sync native Android (and supporting mobile browser) screen orientation cleanly on next frame
   useEffect(() => {
@@ -820,6 +839,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     }
   };
 
+  const uiBusyForFsRef = React.useRef(false);
+  uiBusyForFsRef.current =
+    showEmergencyModal || showNotesDrawer || showSoundPicker || inLockTool !== 'none';
+
   // Watch browser fullscreen & enforce automatic fullscreen in Strict / Kiosk modes (no manual button)
   useEffect(() => {
     if (!shouldRenderShield) return;
@@ -854,10 +877,12 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
     // If the browser blocked auto-fullscreen (e.g. scheduled auto-lock without gesture) or user exited it,
     // silently restore fullscreen on the very next tap inside Strict / Kiosk Lock.
-    const handlePointerRestoreFs = () => {
-      if (isStrictLock && !isBreakActive && !document.fullscreenElement) {
-        tryAutoFullscreen();
-      }
+    const handlePointerRestoreFs = (e: PointerEvent) => {
+      if (!isStrictLock || isBreakActive || document.fullscreenElement) return;
+      if (uiBusyForFsRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      tryAutoFullscreen();
     };
 
     const handleVisRestoreFs = () => {
@@ -990,7 +1015,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       {/* Whitelisted In-Lock PDF Reader Layer */}
       {inLockTool === 'pdf' && !isBreakActive && (
         <div className="fixed inset-0 z-[95] bg-[#050607] text-[#F5F7F7] flex flex-col overflow-hidden h-[100dvh]">
-          <div className="px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[#0D1012] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+          <div className="pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[#0D1012] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Lock className="w-4 h-4 text-[#00D68F] shrink-0" />
               <span className="font-mono tabular-nums text-sm font-bold text-[#00D68F] shrink-0">
@@ -1029,7 +1054,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       {/* Whitelisted In-Lock Scientific Calculator Layer */}
       {inLockTool === 'calc' && !isBreakActive && (
         <div className="fixed inset-0 z-[95] bg-[#050607] text-[#F5F7F7] flex flex-col overflow-hidden h-[100dvh]">
-          <div className="px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[#0D1012] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+          <div className="pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[#0D1012] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Lock className="w-4 h-4 text-[#00D68F] shrink-0" />
               <span className="font-mono tabular-nums text-sm font-bold text-[#00D68F] shrink-0">
@@ -1142,9 +1167,9 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       ) : (
         /* Ultra-Clean Serene Locked Study Screen (Portrait + Horizontal Desk Clock) */
         <div
-          className={`relative z-10 flex-1 flex flex-col justify-between ${
+          className={`relative z-10 flex-1 min-h-0 flex flex-col justify-between overflow-x-hidden ${
             useHorizontalDeskLayout
-              ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]'
               : 'px-4 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
           }`}
         >
@@ -1273,7 +1298,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                       </div>
                     )}
 
-                    <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                    <div className="max-h-[min(14rem,calc(100dvh-10rem))] overflow-y-auto space-y-1 pr-0.5">
                       {FOCUS_AMBIENT_SOUNDS.map((sound) => {
                         const active = selectedAmbientId === sound.id;
                         return (
@@ -1283,7 +1308,12 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                             onClick={() => {
                               setAmbientMuted(false);
                               onUpdateAmbientPrefs?.({ focusAmbientSound: sound.id });
-                              if (sound.id === 'none') {
+                              const canPlayNow =
+                                activeSession.isRunning &&
+                                !activeSession.isPaused &&
+                                !activeSession.autoPausedAway &&
+                                !isBreakActive;
+                              if (sound.id === 'none' || !canPlayNow) {
                                 focusAmbientEngine.stop();
                               } else {
                                 focusAmbientEngine.start(sound.id, localAmbientVolume);
@@ -1451,9 +1481,9 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
 
           {/* Unified Persistent Timer Container — zero unmount/remount or opacity flash on rotate */}
           <div
-            className={`my-auto flex items-center justify-center transform-gpu [contain:layout_style] ${
+            className={`my-auto min-h-0 flex items-center justify-center transform-gpu [contain:layout_style] ${
               useHorizontalDeskLayout
-                ? 'flex-row gap-7 sm:gap-12 lg:gap-16 px-2'
+                ? 'flex-row gap-6 sm:gap-10 lg:gap-14 px-2 py-1'
                 : 'flex-col gap-0'
             }`}
           >

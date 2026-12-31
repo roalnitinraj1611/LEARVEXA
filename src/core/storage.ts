@@ -590,8 +590,11 @@ export function saveDatabase(state: AppDatabaseState): void {
 }
 
 // IndexedDB for local binary PDF files, Job Utility documents & custom alarm ringtones
+let cachedPdfIdbPromise: Promise<IDBDatabase> | null = null;
+
 function openPdfIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedPdfIdbPromise) return cachedPdfIdbPromise;
+  cachedPdfIdbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(IDB_NAME, IDB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -608,9 +611,31 @@ function openPdfIdb(): Promise<IDBDatabase> {
         db.createObjectStore(FOCUS_BG_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+        cachedPdfIdbPromise = null;
+      };
+      db.onclose = () => {
+        cachedPdfIdbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedPdfIdbPromise = null;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      cachedPdfIdbPromise = null;
+      reject(new Error('IndexedDB upgrade blocked by another open tab.'));
+    };
   });
+  return cachedPdfIdbPromise;
 }
 
 export async function savePdfBlob(documentId: string, data: ArrayBuffer): Promise<void> {

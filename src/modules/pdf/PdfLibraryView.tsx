@@ -55,6 +55,8 @@ import { FlashcardsDeckPanel } from './FlashcardsDeckPanel';
 import { NoteStudioPanel } from './NoteStudioPanel';
 import { PdfAnnotationToolbar } from './PdfAnnotationToolbar';
 import {
+  PDF_MAX_ZOOM,
+  PDF_MIN_ZOOM,
   PdfPageCanvasEditor,
   PdfReadingTheme,
 } from './PdfPageCanvasEditor';
@@ -86,6 +88,38 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 const PDF_THEME_PREF_KEY = 'learvexa_pdf_theme_v1';
 const PDF_VIEW_PREF_KEY = 'learvexa_pdf_library_view_v1';
 const PDF_READER_PREFS_KEY = 'learvexa_pdf_reader_prefs_v1';
+const PDF_MAX_CANVAS_SIDE = 4096;
+const PDF_MAX_CANVAS_PIXELS = 8_000_000;
+const PDF_BASE_CACHE_MAX_PIXELS = 2_400_000;
+const PDF_ZOOM_DEBOUNCE_MS = 120;
+
+function computeSafeCanvasSize(cssW: number, cssH: number, preferredDpr: number) {
+  const safeCssW = Math.max(1, cssW);
+  const safeCssH = Math.max(1, cssH);
+  const sideCap = PDF_MAX_CANVAS_SIDE / Math.max(safeCssW, safeCssH);
+  const areaCap = Math.sqrt(PDF_MAX_CANVAS_PIXELS / Math.max(1, safeCssW * safeCssH));
+  const safeDpr = Math.max(0.25, Math.min(preferredDpr, 2, sideCap, areaCap));
+  return {
+    dpr: safeDpr,
+    width: Math.max(1, Math.min(PDF_MAX_CANVAS_SIDE, Math.floor(safeCssW * safeDpr))),
+    height: Math.max(1, Math.min(PDF_MAX_CANVAS_SIDE, Math.floor(safeCssH * safeDpr))),
+  };
+}
+
+function releaseCanvasBuffer(canvas: HTMLCanvasElement | null | undefined) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function isRenderCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; message?: string };
+  return (
+    e.name === 'RenderingCancelledException' ||
+    (typeof e.message === 'string' && e.message.toLowerCase().includes('cancel'))
+  );
+}
 
 type LibrarySortMode = 'recent' | 'title' | 'progress' | 'size';
 type OrientationPref = 'auto' | 'portrait' | 'landscape';
@@ -346,9 +380,112 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [canvasRenderTick, setCanvasRenderTick] = useState(0);
+  const [canvasRecoveryTick, setCanvasRecoveryTick] = useState(0);
   const autoHideTimerRef = useRef<number | null>(null);
   const zoomBadgeTimerRef = useRef<number | null>(null);
   const lastSavedPageRef = useRef<string>('');
+  const activeRenderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
+  const renderDebounceTimerRef = useRef<number | null>(null);
+  const renderGenRef = useRef(0);
+  const prevZoomRef = useRef(1.0);
+  const activePdfPageRef = useRef<{
+    docId: string;
+    pageNum: number;
+    page: pdfjsLib.PDFPageProxy;
+  } | null>(null);
+  const basePageCacheRef = useRef<{
+    key: string;
+    autoCrop: boolean;
+    canvas: HTMLCanvasElement;
+    cssW: number;
+    cssH: number;
+  } | null>(null);
+  const prevRenderDepsRef = useRef<{
+    docId: string;
+    page: number;
+    zoom: number;
+    readerMode: 'pdf' | 'reflow';
+    containerWidth: number;
+    autoCrop: boolean;
+    editToolbar: boolean;
+  }>({
+    docId: '',
+    page: 0,
+    zoom: 1.0,
+    readerMode: 'pdf',
+    containerWidth: 0,
+    autoCrop: false,
+    editToolbar: false,
+  });
+
+  const cancelActiveRenderTask = useCallback(() => {
+    if (renderDebounceTimerRef.current !== null) {
+      window.clearTimeout(renderDebounceTimerRef.current);
+      renderDebounceTimerRef.current = null;
+    }
+    const task = activeRenderTaskRef.current;
+    activeRenderTaskRef.current = null;
+    if (task) {
+      try {
+        task.cancel();
+      } catch {
+        // Ignore already-completed task cancellation
+      }
+    }
+  }, []);
+
+  const clearBasePageCache = useCallback(() => {
+    if (basePageCacheRef.current) {
+      releaseCanvasBuffer(basePageCacheRef.current.canvas);
+      basePageCacheRef.current = null;
+    }
+  }, []);
+
+  const cleanupOutOfViewportPage = useCallback(() => {
+    cancelActiveRenderTask();
+    renderGenRef.current += 1;
+    if (activePdfPageRef.current) {
+      try {
+        activePdfPageRef.current.page.cleanup();
+      } catch {
+        // Ignore cleanup errors on destroyed docs
+      }
+      activePdfPageRef.current = null;
+    }
+    clearBasePageCache();
+  }, [cancelActiveRenderTask, clearBasePageCache]);
+
+  const blitBasePageToVisible = useCallback(
+    (expectedKey: string, expectedAutoCrop: boolean, targetCssW?: number, targetCssH?: number) => {
+      const cache = basePageCacheRef.current;
+      const canvas = canvasRef.current;
+      if (!cache || !canvas || cache.key !== expectedKey || cache.autoCrop !== expectedAutoCrop) {
+        return false;
+      }
+      if (cache.canvas.width <= 1 || cache.canvas.height <= 1) return false;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+
+      const outW = cache.canvas.width;
+      const outH = cache.canvas.height;
+      canvas.width = outW;
+      canvas.height = outH;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(cache.canvas, 0, 0, outW, outH);
+
+      const cssW = targetCssW && targetCssW > 0 ? targetCssW : cache.cssW;
+      const cssH = targetCssH && targetCssH > 0 ? targetCssH : cache.cssH;
+      setDisplaySize((prev) =>
+        prev.w === cssW && prev.h === cssH ? prev : { w: cssW, h: cssH }
+      );
+      setCanvasRenderTick((t) => t + 1);
+      return true;
+    },
+    []
+  );
 
   // Interactive PDF Annotation Editor State
   const [activeTool, setActiveTool] = useState<PdfAnnotationTool>('hand');
@@ -407,8 +544,11 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
 
   const applyZoom = useCallback(
     (next: number) => {
-      const clamped = Math.min(3.0, Math.max(0.6, +next.toFixed(2)));
+      const clamped = Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, +next.toFixed(2)));
       setZoomScale(clamped);
+      if (clamped <= 1.02 && readerScrollRef.current) {
+        readerScrollRef.current.scrollTo({ top: 0, left: 0 });
+      }
       flashZoomBadge();
     },
     [flashZoomBadge]
@@ -466,6 +606,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         setActiveTool('hand');
       } else {
         e.preventDefault();
+        cleanupOutOfViewportPage();
+        releaseCanvasBuffer(canvasRef.current);
         setActiveDoc(null);
         setPdfProxy((prev) => {
           if (prev) void prev.cleanup().catch(() => {});
@@ -476,21 +618,65 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         setReaderMode('pdf');
         setControlsVisible(true);
         setZoomScale(1.0);
+        prevZoomRef.current = 1.0;
         setScrubPage(null);
         setDisplaySize({ w: 0, h: 0 });
       }
     };
     window.addEventListener('learvexa:back-intercept', onBackIntercept);
     return () => window.removeEventListener('learvexa:back-intercept', onBackIntercept);
-  }, [activeDoc, showJumpModal, showMoreMenu, showSidebarTools, showEditToolbar]);
+  }, [
+    activeDoc,
+    showJumpModal,
+    showMoreMenu,
+    showSidebarTools,
+    showEditToolbar,
+    cleanupOutOfViewportPage,
+  ]);
 
-  // Clean up timers on unmount
+  // Recover base page if Android WebView evicted canvas buffer while backgrounded
+  useEffect(() => {
+    if (!activeDoc || !pdfProxy || readerMode !== 'pdf') return;
+    const recoverIfBlank = () => {
+      if (document.visibilityState === 'hidden') {
+        cancelActiveRenderTask();
+        return;
+      }
+      const canvas = canvasRef.current;
+      const pageKey = `${activeDoc.id}:${currentPage}`;
+      const useMarginCrop = readerPrefs.autoCropMargins && !showEditToolbar;
+      if (!canvas || canvas.width <= 1 || canvas.height <= 1) {
+        if (!blitBasePageToVisible(pageKey, useMarginCrop)) {
+          setCanvasRecoveryTick((t) => t + 1);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', recoverIfBlank);
+    window.addEventListener('pageshow', recoverIfBlank);
+    return () => {
+      document.removeEventListener('visibilitychange', recoverIfBlank);
+      window.removeEventListener('pageshow', recoverIfBlank);
+    };
+  }, [
+    activeDoc?.id,
+    pdfProxy,
+    readerMode,
+    currentPage,
+    readerPrefs.autoCropMargins,
+    showEditToolbar,
+    cancelActiveRenderTask,
+    blitBasePageToVisible,
+  ]);
+
+  // Clean up timers, pending render tasks, and offscreen buffers on unmount
   useEffect(() => {
     return () => {
       if (autoHideTimerRef.current !== null) window.clearTimeout(autoHideTimerRef.current);
       if (zoomBadgeTimerRef.current !== null) window.clearTimeout(zoomBadgeTimerRef.current);
+      cleanupOutOfViewportPage();
+      releaseCanvasBuffer(canvasRef.current);
     };
-  }, []);
+  }, [cleanupOutOfViewportPage]);
 
   // Measure active reader container width cleanly (so 100% = crisp Fit-to-Width on every screen)
   useEffect(() => {
@@ -731,6 +917,8 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
   };
 
   const closeReader = useCallback(() => {
+    cleanupOutOfViewportPage();
+    releaseCanvasBuffer(canvasRef.current);
     setActiveDoc(null);
     setPdfProxy((prev) => {
       if (prev) void prev.cleanup().catch(() => {});
@@ -746,6 +934,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     setReaderMode('pdf');
     setControlsVisible(true);
     setZoomScale(1.0);
+    prevZoomRef.current = 1.0;
     setScrubPage(null);
     setDisplaySize({ w: 0, h: 0 });
     setDocTextQuery('');
@@ -757,7 +946,7 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     void setKeepScreenOn(false);
     void setNativeScreenOrientation('auto');
     setOrientationPref('auto');
-  }, []);
+  }, [cleanupOutOfViewportPage]);
 
   const openReader = async (docRecord: PDFDocumentRecord) => {
     setReaderError('');
@@ -834,19 +1023,96 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     }
   };
 
-  // Render active page crisply at Fit-to-Width * zoomScale * HiDPI DPR (with optional safe Auto Margin Crop)
+  // Cancellable, debounced, double-buffered PDF page render with base-page cache & tile cleanup
   useEffect(() => {
+    if (!pdfProxy || !activeDoc || readerMode !== 'pdf') return;
+    const docId = activeDoc.id;
+    const pageKey = `${docId}:${currentPage}`;
+    const useMarginCrop = readerPrefs.autoCropMargins && !showEditToolbar;
+    const prev = prevRenderDepsRef.current;
+
+    const pageOrDocChanged = prev.docId !== docId || prev.page !== currentPage;
+    const modeOrLayoutChanged =
+      prev.readerMode !== readerMode ||
+      Math.abs(prev.containerWidth - containerWidth) > 2 ||
+      prev.autoCrop !== useMarginCrop ||
+      prev.editToolbar !== showEditToolbar;
+    const onlyZoomChanged =
+      !pageOrDocChanged && !modeOrLayoutChanged && prev.zoom !== zoomScale;
+
+    prevRenderDepsRef.current = {
+      docId,
+      page: currentPage,
+      zoom: zoomScale,
+      readerMode,
+      containerWidth,
+      autoCrop: useMarginCrop,
+      editToolbar: showEditToolbar,
+    };
+
+    // Cancel any stale in-flight render task immediately so two tasks never fight over one canvas
+    cancelActiveRenderTask();
+    const myGen = ++renderGenRef.current;
     let cancelled = false;
-    async function render() {
-      if (!pdfProxy || !canvasRef.current || !activeDoc || readerMode !== 'pdf') return;
+
+    // Clean up out-of-viewport cached page/tiles when navigating to a different page or doc
+    if (pageOrDocChanged) {
+      if (
+        activePdfPageRef.current &&
+        (activePdfPageRef.current.docId !== docId ||
+          activePdfPageRef.current.pageNum !== currentPage)
+      ) {
+        try {
+          activePdfPageRef.current.page.cleanup();
+        } catch {
+          // Ignore cleanup errors on destroyed docs
+        }
+        activePdfPageRef.current = null;
+      }
+      clearBasePageCache();
+    }
+
+    // Re-attach cached base page instantly when returning to 100% or returning from reflow view
+    if (
+      Math.abs(zoomScale - 1.0) < 0.01 &&
+      !pageOrDocChanged &&
+      !modeOrLayoutChanged &&
+      basePageCacheRef.current?.key === pageKey &&
+      basePageCacheRef.current.autoCrop === useMarginCrop
+    ) {
+      const blitted = blitBasePageToVisible(pageKey, useMarginCrop);
+      prevZoomRef.current = zoomScale;
+      if (readerScrollRef.current) {
+        readerScrollRef.current.scrollTo({ top: 0, left: 0 });
+      }
+      if (blitted) return;
+    }
+
+    // If canvas was remounted (e.g. reflow -> pdf) and base cache matches, attach it immediately while crisp render runs
+    if (
+      canvasRef.current &&
+      (canvasRef.current.width <= 1 || canvasRef.current.height <= 1) &&
+      basePageCacheRef.current?.key === pageKey &&
+      basePageCacheRef.current.autoCrop === useMarginCrop
+    ) {
+      blitBasePageToVisible(pageKey, useMarginCrop);
+    }
+
+    const executeRender = async () => {
+      let scratch: HTMLCanvasElement | null = null;
       try {
         const page = await pdfProxy.getPage(currentPage);
-        if (cancelled) return;
+        if (cancelled || myGen !== renderGenRef.current) return;
+
+        activePdfPageRef.current = { docId, pageNum: currentPage, page };
 
         const baseViewport = page.getViewport({ scale: 1 });
         const horizontalPad = containerWidth < 640 ? 12 : 36;
         const maxFitWidth = containerWidth >= 1024 ? 980 : containerWidth - horizontalPad;
-        const targetFitWidth = Math.max(240, Math.min(containerWidth - horizontalPad, maxFitWidth));
+        const targetFitWidth = Math.max(
+          240,
+          Math.min(containerWidth - horizontalPad, maxFitWidth)
+        );
         const fitScale = targetFitWidth / Math.max(1, baseViewport.width);
 
         const cssScale = fitScale * zoomScale;
@@ -854,88 +1120,181 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
         const rawCssW = Math.max(1, Math.round(displayViewport.width));
         const rawCssH = Math.max(1, Math.round(displayViewport.height));
 
-        // Clamp DPR cleanly so high-zoom renders stay fast & memory-safe on low-end Android phones
         const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-        const maxSafeDpr = rawCssW * rawCssH > 2_500_000 ? 1 : Math.min(rawDpr, 2);
-        const renderViewport = page.getViewport({ scale: cssScale * maxSafeDpr });
+        const safeRender = computeSafeCanvasSize(rawCssW, rawCssH, rawDpr);
+        const renderViewport = page.getViewport({ scale: cssScale * safeRender.dpr });
 
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+        // Render offscreen first so the visible canvas is NEVER wiped blank/black mid-render
+        scratch = document.createElement('canvas');
+        scratch.width = Math.max(1, Math.min(PDF_MAX_CANVAS_SIDE, Math.floor(renderViewport.width)));
+        scratch.height = Math.max(1, Math.min(PDF_MAX_CANVAS_SIDE, Math.floor(renderViewport.height)));
+        const sCtx = scratch.getContext('2d', { alpha: false });
+        if (!sCtx) return;
 
-        const useMarginCrop = readerPrefs.autoCropMargins && !showEditToolbar;
+        sCtx.fillStyle = '#FFFFFF';
+        sCtx.fillRect(0, 0, scratch.width, scratch.height);
+
+        const task = page.render({
+          canvasContext: sCtx,
+          viewport: renderViewport,
+          canvas: scratch,
+          background: '#FFFFFF',
+        });
+        activeRenderTaskRef.current = task;
+        await task.promise;
+        if (activeRenderTaskRef.current === task) {
+          activeRenderTaskRef.current = null;
+        }
+        if (cancelled || myGen !== renderGenRef.current) return;
+
+        const visibleCanvas = canvasRef.current;
+        if (!visibleCanvas) return;
+        const vCtx = visibleCanvas.getContext('2d', { alpha: false });
+        if (!vCtx) return;
+
+        let finalCssW = rawCssW;
+        let finalCssH = rawCssH;
+
         if (useMarginCrop) {
-          const tempCanvas = document.createElement('canvas');
-          tempCanvas.width = Math.max(1, Math.floor(renderViewport.width));
-          tempCanvas.height = Math.max(1, Math.floor(renderViewport.height));
-          const tCtx = tempCanvas.getContext('2d');
-          if (!tCtx) return;
-
-          await page.render({ canvasContext: tCtx, viewport: renderViewport, canvas: tempCanvas })
-            .promise;
-          if (cancelled) return;
-
-          const crop = detectSafeContentCropBox(tempCanvas);
+          const crop = detectSafeContentCropBox(scratch);
           if (crop) {
-            const zoomedCssW = rawCssW;
-            const zoomedCssH = Math.max(1, Math.round((crop.sh / crop.sw) * zoomedCssW));
-            const outDpr = zoomedCssW * zoomedCssH > 2_500_000 ? 1 : Math.min(rawDpr, 2);
-            canvas.width = Math.max(1, Math.floor(zoomedCssW * outDpr));
-            canvas.height = Math.max(1, Math.floor(zoomedCssH * outDpr));
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(
-              tempCanvas,
+            finalCssW = rawCssW;
+            finalCssH = Math.max(1, Math.round((crop.sh / crop.sw) * finalCssW));
+            const outSize = computeSafeCanvasSize(finalCssW, finalCssH, rawDpr);
+            visibleCanvas.width = outSize.width;
+            visibleCanvas.height = outSize.height;
+            vCtx.fillStyle = '#FFFFFF';
+            vCtx.fillRect(0, 0, visibleCanvas.width, visibleCanvas.height);
+            vCtx.imageSmoothingEnabled = true;
+            vCtx.imageSmoothingQuality = 'high';
+            vCtx.drawImage(
+              scratch,
               crop.sx,
               crop.sy,
               crop.sw,
               crop.sh,
               0,
               0,
-              canvas.width,
-              canvas.height
-            );
-            setDisplaySize((prev) =>
-              prev.w === zoomedCssW && prev.h === zoomedCssH ? prev : { w: zoomedCssW, h: zoomedCssH }
+              visibleCanvas.width,
+              visibleCanvas.height
             );
           } else {
-            canvas.width = tempCanvas.width;
-            canvas.height = tempCanvas.height;
-            ctx.drawImage(tempCanvas, 0, 0);
-            setDisplaySize((prev) =>
-              prev.w === rawCssW && prev.h === rawCssH ? prev : { w: rawCssW, h: rawCssH }
-            );
+            visibleCanvas.width = scratch.width;
+            visibleCanvas.height = scratch.height;
+            vCtx.fillStyle = '#FFFFFF';
+            vCtx.fillRect(0, 0, visibleCanvas.width, visibleCanvas.height);
+            vCtx.drawImage(scratch, 0, 0);
           }
         } else {
-          canvas.width = Math.max(1, Math.floor(renderViewport.width));
-          canvas.height = Math.max(1, Math.floor(renderViewport.height));
+          visibleCanvas.width = scratch.width;
+          visibleCanvas.height = scratch.height;
+          vCtx.fillStyle = '#FFFFFF';
+          vCtx.fillRect(0, 0, visibleCanvas.width, visibleCanvas.height);
+          vCtx.drawImage(scratch, 0, 0);
+        }
 
-          setDisplaySize((prev) =>
-            prev.w === rawCssW && prev.h === rawCssH ? prev : { w: rawCssW, h: rawCssH }
+        // Snapshot lightweight base page (at 100% or first load of this page) for instant 100% return & recovery
+        const shouldSnapshotBase =
+          Math.abs(zoomScale - 1.0) < 0.01 ||
+          !basePageCacheRef.current ||
+          basePageCacheRef.current.key !== pageKey ||
+          basePageCacheRef.current.autoCrop !== useMarginCrop;
+        if (shouldSnapshotBase) {
+          const baseScale = Math.min(
+            1,
+            Math.sqrt(
+              PDF_BASE_CACHE_MAX_PIXELS /
+                Math.max(1, visibleCanvas.width * visibleCanvas.height)
+            )
           );
-
-          await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+          const bw = Math.max(1, Math.floor(visibleCanvas.width * baseScale));
+          const bh = Math.max(1, Math.floor(visibleCanvas.height * baseScale));
+          const cacheCanvas = document.createElement('canvas');
+          cacheCanvas.width = bw;
+          cacheCanvas.height = bh;
+          const cCtx = cacheCanvas.getContext('2d', { alpha: false });
+          if (cCtx) {
+            cCtx.fillStyle = '#FFFFFF';
+            cCtx.fillRect(0, 0, bw, bh);
+            cCtx.imageSmoothingEnabled = true;
+            cCtx.imageSmoothingQuality = 'high';
+            cCtx.drawImage(visibleCanvas, 0, 0, bw, bh);
+            clearBasePageCache();
+            basePageCacheRef.current = {
+              key: pageKey,
+              autoCrop: useMarginCrop,
+              canvas: cacheCanvas,
+              cssW: Math.round(finalCssW / Math.max(0.1, zoomScale)),
+              cssH: Math.round(finalCssH / Math.max(0.1, zoomScale)),
+            };
+          } else {
+            releaseCanvasBuffer(cacheCanvas);
+          }
         }
 
-        if (!cancelled) {
-          setCanvasRenderTick((t) => t + 1);
-        }
+        setDisplaySize((prevSize) =>
+          prevSize.w === finalCssW && prevSize.h === finalCssH
+            ? prevSize
+            : { w: finalCssW, h: finalCssH }
+        );
 
-        const textContent = await page.getTextContent();
-        if (!cancelled) {
-          const snippet = textContent.items
-            .map((item) => ('str' in item ? item.str : ''))
-            .join(' ')
-            .slice(0, 320);
-          setPageTextExcerpt(snippet);
+        // Clamp horizontal scroll cleanly when zooming out so viewport never sits over blank space
+        const scroller = readerScrollRef.current;
+        if (scroller && zoomScale < prevZoomRef.current) {
+          if (zoomScale <= 1.02) {
+            scroller.scrollTo({ top: scroller.scrollTop, left: 0 });
+          } else {
+            const maxLeft = Math.max(0, finalCssW - scroller.clientWidth + 48);
+            if (scroller.scrollLeft > maxLeft) {
+              scroller.scrollLeft = maxLeft;
+            }
+          }
         }
-      } catch {
-        // Ignore transient cancellation
+        prevZoomRef.current = zoomScale;
+
+        setCanvasRenderTick((t) => t + 1);
+
+        if (pageOrDocChanged || !pageTextExcerpt) {
+          const textContent = await page.getTextContent();
+          if (!cancelled && myGen === renderGenRef.current) {
+            const snippet = textContent.items
+              .map((item) => ('str' in item ? item.str : ''))
+              .join(' ')
+              .slice(0, 320);
+            setPageTextExcerpt(snippet);
+          }
+        }
+      } catch (err) {
+        if (cancelled || myGen !== renderGenRef.current || isRenderCancelledError(err)) {
+          return;
+        }
+        // Fallback: re-attach cached base page if visible canvas is blank after an unexpected error
+        const vCanvas = canvasRef.current;
+        if (!vCanvas || vCanvas.width <= 1 || vCanvas.height <= 1) {
+          blitBasePageToVisible(pageKey, useMarginCrop);
+        }
+      } finally {
+        releaseCanvasBuffer(scratch);
       }
+    };
+
+    const delayMs =
+      onlyZoomChanged && Math.abs(zoomScale - 1.0) >= 0.01 ? PDF_ZOOM_DEBOUNCE_MS : 0;
+
+    if (delayMs > 0) {
+      renderDebounceTimerRef.current = window.setTimeout(() => {
+        renderDebounceTimerRef.current = null;
+        if (!cancelled && myGen === renderGenRef.current) {
+          void executeRender();
+        }
+      }, delayMs);
+    } else {
+      void executeRender();
     }
-    void render();
+
     return () => {
       cancelled = true;
+      cancelActiveRenderTask();
     };
   }, [
     pdfProxy,
@@ -946,6 +1305,10 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
     readerMode,
     readerPrefs.autoCropMargins,
     showEditToolbar,
+    canvasRecoveryTick,
+    cancelActiveRenderTask,
+    clearBasePageCache,
+    blitBasePageToVisible,
   ]);
 
   // Persist last-read page/slide/chapter cleanly ONLY when page/doc changes

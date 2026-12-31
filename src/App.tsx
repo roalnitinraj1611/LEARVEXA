@@ -75,9 +75,11 @@ import { focusAmbientEngine } from './core/focusAmbientEngine';
 import { sleepAudioEngine } from './core/sleepAudioEngine';
 import { dispatchBrowserNotification } from './core/notificationEngine';
 import {
+  cancelAllNativeFocusNotifications,
   cancelNativeSnooze,
   clearNativePendingMission,
   drainPendingNativeAlarmEvents,
+  getFocusAlertChannelId,
   getNativePendingMission,
   hasNativeLockScreenAlarmEngine,
   initNativeNotifications,
@@ -90,7 +92,9 @@ import {
 } from './core/nativeNotifications';
 import {
   applyNativeFocusDnd,
+  cancelNativeFocusNotificationsBridge,
   hideNativeSplashScreen,
+  isNativeScreenInteractive,
   registerNativeAppStateListener,
   registerNativeBackButton,
   registerNativeShortcutListener,
@@ -843,18 +847,22 @@ export default function App() {
           void clearNativePendingMission();
           setIsPreviewRing(false);
           setRingingAlarm(null);
-          const matched = baseId
-            ? alarmsRef.current.find((a) => a.id === baseId)
-            : undefined;
-          setMorningBrief((prev) =>
-            prev && Date.now() - prev.dismissedAtMs < 60_000
-              ? prev
-              : {
-                  alarmLabel: matched?.label || 'Morning Alarm',
-                  dismissedAtMs: Date.now(),
-                  waterLogged: false,
-                }
-          );
+          if (baseId === 'nap_timer') {
+            setActiveNapEndsAtMs(null);
+          } else if (baseId !== 'test_lockscreen') {
+            const matched = baseId
+              ? alarmsRef.current.find((a) => a.id === baseId)
+              : undefined;
+            setMorningBrief((prev) =>
+              prev && Date.now() - prev.dismissedAtMs < 60_000
+                ? prev
+                : {
+                    alarmLabel: matched?.label || 'Morning Alarm',
+                    dismissedAtMs: Date.now(),
+                    waterLogged: false,
+                  }
+            );
+          }
         } else if (action === 'snoozed') {
           void stopNativeActiveAlarm();
           setIsPreviewRing(false);
@@ -905,9 +913,10 @@ export default function App() {
       db.alarms,
       snoozedAlarms,
       db.preferences.notificationsEnabled,
-      activeNapEndsAtMs
+      activeNapEndsAtMs,
+      snoozeUsedByAlarmId
     );
-  }, [db.alarms, snoozedAlarms, activeNapEndsAtMs, db.preferences.notificationsEnabled, nativeSyncTick]);
+  }, [db.alarms, snoozedAlarms, activeNapEndsAtMs, db.preferences.notificationsEnabled, snoozeUsedByAlarmId, nativeSyncTick]);
 
   // Keep native Android Focus Lock completion / break-end notification synced for background / screen-off delivery
   useEffect(() => {
@@ -941,6 +950,7 @@ export default function App() {
       activeFocus &&
         (activeFocus.mode === 'Strict' || activeFocus.mode === 'DedicatedKiosk')
     );
+    let deferredStopTimer: number | null = null;
     if (isStrictActive && activeFocus) {
       wasStrictLockedRef.current = true;
       void startStrictScreenLock();
@@ -951,14 +961,22 @@ export default function App() {
       void restoreNativeFocusDnd();
       if (wasStrictLockedRef.current) {
         wasStrictLockedRef.current = false;
-        void stopStrictScreenLock();
+        // Defer Screen Pinning release by one short beat so React finishes presenting the
+        // completion screen without stalling the Android UI thread right after screen wakeup.
+        deferredStopTimer = window.setTimeout(() => {
+          deferredStopTimer = null;
+          void stopStrictScreenLock();
+        }, 120);
       }
     }
     return () => {
+      if (deferredStopTimer !== null) {
+        window.clearTimeout(deferredStopTimer);
+      }
       if (isStrictActive && wasStrictLockedRef.current) {
         wasStrictLockedRef.current = false;
-        void stopStrictScreenLock();
         void restoreNativeFocusDnd();
+        void stopStrictScreenLock();
       }
     };
   }, [activeFocus?.sessionId, activeFocus?.mode]);
@@ -1020,9 +1038,6 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisibilitySync);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilitySync);
-      if (blockerActive) {
-        void stopNativeAppBlocker();
-      }
     };
   }, [
     activeFocus?.sessionId,
@@ -1035,6 +1050,13 @@ export default function App() {
     blockerEnabledPref,
     blockedPackagesKey,
   ]);
+
+  // Safety teardown only on true app unmount
+  useEffect(() => {
+    return () => {
+      void stopNativeAppBlocker();
+    };
+  }, []);
 
   // Keep screen awake while Focus Lock timer is running (respects Settings preference)
   useEffect(() => {
@@ -1248,7 +1270,8 @@ export default function App() {
       }
     };
 
-    const pauseIfStrictAway = () => {
+    let cancelled = false;
+    const pauseIfStrictAway = async () => {
       const curr = activeFocusRef.current;
       if (!curr) return;
       const isStrict = curr.mode === 'Strict' || curr.mode === 'DedicatedKiosk';
@@ -1260,6 +1283,37 @@ export default function App() {
         curr.isPaused ||
         curr.autoPausedAway
       ) {
+        return;
+      }
+
+      // On Android, turning the screen OFF (Power button / screen timeout) triggers
+      // visibilityState === 'hidden' just like switching apps. Check PowerManager.isInteractive()
+      // so long 1-2h screen-off study timers keep running undisturbed and fire their exact alarm.
+      if (isNativeCapacitor()) {
+        // Wait briefly so Android's PowerManager.isInteractive() finishes transitioning
+        // to false after a Power-button screen-off fade instead of falsely auto-pausing.
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 280);
+        });
+        if (cancelled) return;
+        const interactive = await isNativeScreenInteractive();
+        if (cancelled || !interactive) return;
+        if (document.visibilityState !== 'hidden') return;
+        const latest = activeFocusRef.current;
+        if (
+          !latest ||
+          latest.sessionId !== curr.sessionId ||
+          latest.emergencyBreak?.active ||
+          !latest.isRunning ||
+          latest.isPaused ||
+          latest.autoPausedAway
+        ) {
+          return;
+        }
+        const pausedState = pauseForAppSwitchState(latest, Date.now());
+        activeFocusRef.current = pausedState;
+        saveActiveFocusState(pausedState);
+        setActiveFocus(pausedState);
         return;
       }
 
@@ -1280,14 +1334,14 @@ export default function App() {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        pauseIfStrictAway();
+        void pauseIfStrictAway();
       } else if (document.visibilityState === 'visible') {
         resumeIfAway();
       }
     };
 
     const onPageHide = () => {
-      pauseIfStrictAway();
+      void pauseIfStrictAway();
     };
 
     const onPageShow = () => {
@@ -1300,6 +1354,7 @@ export default function App() {
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     return () => {
+      cancelled = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
@@ -1404,8 +1459,13 @@ export default function App() {
       const nowMs = Date.now();
       const today = getTodayDateStr();
       const todayDay = getCurrentDayOfWeek();
-      const lastCheckRaw = Number(localStorage.getItem(LAST_ALARM_CHECK_KEY) || '0');
-      localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+      let lastCheckRaw = 0;
+      try {
+        lastCheckRaw = Number(localStorage.getItem(LAST_ALARM_CHECK_KEY) || '0') || 0;
+        localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+      } catch {
+        // Ignore storage quota / access errors
+      }
 
       if (!lastCheckRaw || nowMs - lastCheckRaw < 120_000) return;
 
@@ -1510,7 +1570,11 @@ export default function App() {
     const checkAlarms = () => {
       const nowMs = Date.now();
       if (nativeSyncReadyRef.current) {
-        localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+        try {
+          localStorage.setItem(LAST_ALARM_CHECK_KEY, String(nowMs));
+        } catch {
+          // Ignore storage quota / access errors
+        }
       }
       if (ringingAlarm) return;
 
@@ -1642,6 +1706,7 @@ export default function App() {
     focusCompletionRingEngine.unlock();
     focusAmbientEngine.stop();
     focusLifecycleRef.current = 'focusing';
+    lastFocusEndMsRef.current = 0;
     setFocusCompletionAlert(null);
     playFocusTransitionChime('lock');
     setLastCompletedFocusReport(null);
@@ -1657,6 +1722,8 @@ export default function App() {
 
   const handleDismissFocusCompletionAlert = () => {
     focusCompletionRingEngine.stop();
+    void cancelAllNativeFocusNotifications();
+    void cancelNativeFocusNotificationsBridge();
     focusLifecycleRef.current = 'idle';
     setFocusCompletionAlert(null);
   };
@@ -1681,9 +1748,11 @@ export default function App() {
     completedFocusIdsRef.current.add(currFocus.sessionId);
     lastFocusEndMsRef.current = nowMs;
 
-    // Immediately stop any active audio/timers and clear lock UI state BEFORE alert/sound plays
+    // Immediately stop ambient audio & restore DND before firing completion alert/tone
+    // so Strict/Kiosk DND never silences the completion sound.
     focusAmbientEngine.stop();
     focusCompletionRingEngine.stop();
+    void restoreNativeFocusDnd();
     if (currFocus.scheduledRuleId) {
       markAutoLockKeyHandled(currFocus.scheduledRuleId);
     }
@@ -1716,6 +1785,10 @@ export default function App() {
       notes: mergedNotes,
       isSampleData: false,
     };
+
+    const completedLongAgoWhileHidden =
+      typeof currFocus.endsAtMs === 'number' &&
+      nowMs - currFocus.endsAtMs > 5000;
 
     if (document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
@@ -1760,7 +1833,9 @@ export default function App() {
         });
       }
 
-      if (notifOn) {
+      // Skip firing a duplicate immediate notification when the exact scheduled
+      // screen-off native notification on learvexa_focus_v2 already fired.
+      if (notifOn && !(isNativeCapacitor() && completedLongAgoWhileHidden)) {
         void dispatchBrowserNotification(
           `Focus Lock Complete · ${subjectName}`,
           `${actualMinutes}m session finished: ${currFocus.studyTarget}`,
@@ -1768,7 +1843,7 @@ export default function App() {
           {
             requireInteraction: true,
             vibrate: vibrateOn ? [300, 140, 300, 140, 450] : undefined,
-            channelId: 'learvexa_focus_v1',
+            channelId: getFocusAlertChannelId(),
           }
         );
       }
@@ -1782,6 +1857,8 @@ export default function App() {
         ringing: soundOn || vibrateOn,
       });
     } else {
+      void cancelAllNativeFocusNotifications();
+      void cancelNativeFocusNotificationsBridge();
       focusLifecycleRef.current = 'idle';
     }
   };
@@ -1802,6 +1879,9 @@ export default function App() {
 
     focusAmbientEngine.stop();
     focusCompletionRingEngine.stop();
+    void restoreNativeFocusDnd();
+    void cancelAllNativeFocusNotifications();
+    void cancelNativeFocusNotificationsBridge();
     if (currFocus.scheduledRuleId) {
       markAutoLockKeyHandled(currFocus.scheduledRuleId);
     }
@@ -2450,6 +2530,10 @@ export default function App() {
               db={db}
               ringingAlarm={ringingAlarm}
               isPreviewRing={isPreviewRing}
+              onPreviewAlarm={(alarm) => {
+                setIsPreviewRing(true);
+                setRingingAlarm(alarm);
+              }}
               snoozedAlarms={snoozedAlarms}
               snoozeUsedByAlarmId={snoozeUsedByAlarmId}
               activeNapEndsAtMs={activeNapEndsAtMs}
@@ -3731,7 +3815,7 @@ export default function App() {
         <BiometricLockScreen onUnlocked={() => setBiometricLocked(false)} />
       )}
       {focusCompletionAlert && (
-        <div className="alarm-backdrop-enter fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div className="alarm-backdrop-enter fixed inset-0 z-[120] flex items-center justify-center bg-black/82 p-4">
           <div className="alarm-card-enter w-full max-w-md rounded-3xl bg-[#121719] border border-[#00D68F]/40 shadow-2xl p-6 sm:p-7 text-center space-y-5 overflow-hidden relative">
             <div
               aria-hidden="true"

@@ -66,6 +66,8 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   const watchIdRef = useRef<number | null>(null);
   const lastPointRef = useRef<RouteCoordinate | null>(null);
   const fallbackAttemptedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const gpsWatchSeqRef = useRef(0);
   const trackingStatusRef = useRef(trackingStatus);
   trackingStatusRef.current = trackingStatus;
   const lastSavedStampRef = useRef<string>('');
@@ -73,6 +75,12 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   const [gpsChecking, setGpsChecking] = useState(false);
 
   useEffect(() => {
+    let permStatus: PermissionStatus | null = null;
+    const onChange = () => {
+      if (permStatus && mountedRef.current) {
+        setPermissionState(permStatus.state);
+      }
+    };
     async function checkGeo() {
       if (!('geolocation' in navigator)) {
         setPermissionState('unsupported');
@@ -83,16 +91,23 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
           const res = await navigator.permissions.query({
             name: 'geolocation' as PermissionName,
           });
+          if (!mountedRef.current) return;
+          permStatus = res;
           setPermissionState(res.state);
-          res.onchange = () => setPermissionState(res.state);
-        } else {
+          res.addEventListener?.('change', onChange);
+        } else if (mountedRef.current) {
           setPermissionState('prompt');
         }
       } catch {
-        setPermissionState('prompt');
+        if (mountedRef.current) setPermissionState('prompt');
       }
     }
-    checkGeo();
+    void checkGeo();
+    return () => {
+      if (permStatus) {
+        permStatus.removeEventListener?.('change', onChange);
+      }
+    };
   }, []);
 
   // Elapsed timer while actively running
@@ -105,14 +120,19 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
   }, [trackingStatus]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      gpsWatchSeqRef.current += 1;
       if (watchIdRef.current !== null && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
     };
   }, []);
 
   const stopWatcher = () => {
+    gpsWatchSeqRef.current += 1;
     if (watchIdRef.current !== null && 'geolocation' in navigator) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
@@ -192,7 +212,9 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
       return;
     }
     stopWatcher();
+    const watchSeq = gpsWatchSeqRef.current;
     const nativeStatus = await requestNativeLocationPermission();
+    if (!mountedRef.current || watchSeq !== gpsWatchSeqRef.current) return;
     if (nativeStatus === 'denied') {
       setGpsNotice('Location permission denied. Enable Location in Phone Settings → LEARVEXA → Permissions.');
       return;
@@ -410,12 +432,16 @@ export const RunningEngineView: React.FC<RunningEngineViewProps> = ({
 
   const svgPathData = useMemo(() => {
     if (mapPoints.length < 2) return null;
-    const lats = mapPoints.map((p) => p.lat);
-    const lngs = mapPoints.map((p) => p.lng);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    for (const p of mapPoints) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lng < minLng) minLng = p.lng;
+      if (p.lng > maxLng) maxLng = p.lng;
+    }
     const latSpan = Math.max(0.0002, maxLat - minLat);
     const lngSpan = Math.max(0.0002, maxLng - minLng);
 

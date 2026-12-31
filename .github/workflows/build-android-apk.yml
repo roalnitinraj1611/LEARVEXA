@@ -170,6 +170,10 @@ jobs:
               if main_act is not None:
                   main_act.set(android_ns + "launchMode", "singleTask")
                   main_act.set(android_ns + "turnScreenOn", "true")
+                  main_act.set(
+                      android_ns + "configChanges",
+                      "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode",
+                  )
 
                   has_shortcuts_meta = any(
                       m.get(android_ns + "name") == "android.app.shortcuts"
@@ -216,8 +220,8 @@ jobs:
                           android_ns + "excludeFromRecents": "true",
                           android_ns + "showWhenLocked": "true",
                           android_ns + "turnScreenOn": "true",
-                          android_ns + "configChanges": "orientation|screenSize|keyboardHidden",
-                          android_ns + "theme": "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
+                          android_ns + "configChanges": "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden",
+                          android_ns + "theme": "@style/Theme.LearvexaAlarm",
                       },
                   )
 
@@ -313,6 +317,15 @@ jobs:
               q_if = ET.SubElement(queries_el, "intent")
               ET.SubElement(q_if, "action", {android_ns + "name": "android.intent.action.MAIN"})
               ET.SubElement(q_if, "category", {android_ns + "name": "android.intent.category.LAUNCHER"})
+          has_home_query = any(
+              any(a.get(android_ns + "name") == "android.intent.action.MAIN" for a in q_if.findall("action"))
+              and any(c.get(android_ns + "name") == "android.intent.category.HOME" for c in q_if.findall("category"))
+              for q_if in queries_el.findall("intent")
+          )
+          if not has_home_query:
+              q_home = ET.SubElement(queries_el, "intent")
+              ET.SubElement(q_home, "action", {android_ns + "name": "android.intent.action.MAIN"})
+              ET.SubElement(q_home, "category", {android_ns + "name": "android.intent.category.HOME"})
 
           # Generate native Android launcher long-press shortcuts
           xml_dir = os.path.join(res_dir, "xml")
@@ -522,8 +535,88 @@ jobs:
                   '        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>\n'
                   '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>\n'
                   '    </style>\n'
+                  '    <style name="Theme.LearvexaAlarm" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">\n'
+                  '        <item name="android:windowBackground">@drawable/bg_alarm_ringing</item>\n'
+                  '        <item name="android:colorBackground">#0B1722</item>\n'
+                  '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
+                  '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
+                  '        <item name="android:windowLightStatusBar">false</item>\n'
+                  '        <item name="android:windowDisablePreview">false</item>\n'
+                  '    </style>\n'
                   '</resources>\n'
               )
+              # Pre-bake calm, dithered LEARVEXA gradient drawables so Frame 0 renders instantly with zero black flash or lag
+              bg_alarm_xml = (
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                  '    <item>\n'
+                  '        <shape android:shape="rectangle" android:dither="true">\n'
+                  '            <gradient\n'
+                  '                android:type="linear"\n'
+                  '                android:angle="315"\n'
+                  '                android:startColor="#0C221E"\n'
+                  '                android:centerColor="#0B1722"\n'
+                  '                android:endColor="#101B2E" />\n'
+                  '        </shape>\n'
+                  '    </item>\n'
+                  '    <item>\n'
+                  '        <shape android:shape="rectangle" android:dither="true">\n'
+                  '            <gradient\n'
+                  '                android:type="radial"\n'
+                  '                android:centerX="0.5"\n'
+                  '                android:centerY="0.28"\n'
+                  '                android:gradientRadius="520dp"\n'
+                  '                android:startColor="#2600D68F"\n'
+                  '                android:centerColor="#0D0E7490"\n'
+                  '                android:endColor="#000B1722" />\n'
+                  '        </shape>\n'
+                  '    </item>\n'
+                  '    <item>\n'
+                  '        <shape android:shape="rectangle" android:dither="true">\n'
+                  '            <gradient\n'
+                  '                android:type="radial"\n'
+                  '                android:centerX="0.5"\n'
+                  '                android:centerY="0.92"\n'
+                  '                android:gradientRadius="420dp"\n'
+                  '                android:startColor="#1E3B82F6"\n'
+                  '                android:endColor="#00101B2E" />\n'
+                  '        </shape>\n'
+                  '    </item>\n'
+                  '</layer-list>\n'
+              )
+              bg_alarm_snooze_xml = (
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                  '    <item>\n'
+                  '        <shape android:shape="rectangle" android:dither="true">\n'
+                  '            <gradient\n'
+                  '                android:type="linear"\n'
+                  '                android:angle="315"\n'
+                  '                android:startColor="#0D1F33"\n'
+                  '                android:centerColor="#0B1626"\n'
+                  '                android:endColor="#0C2122" />\n'
+                  '        </shape>\n'
+                  '    </item>\n'
+                  '    <item>\n'
+                  '        <shape android:shape="rectangle" android:dither="true">\n'
+                  '            <gradient\n'
+                  '                android:type="radial"\n'
+                  '                android:centerX="0.5"\n'
+                  '                android:centerY="0.28"\n'
+                  '                android:gradientRadius="520dp"\n'
+                  '                android:startColor="#28438BFF"\n'
+                  '                android:centerColor="#0E00D68F"\n'
+                  '                android:endColor="#000B1626" />\n'
+                  '        </shape>\n'
+                  '    </item>\n'
+                  '</layer-list>\n'
+              )
+              drawable_dir = os.path.join(res_dir, "drawable")
+              os.makedirs(drawable_dir, exist_ok=True)
+              with open(os.path.join(drawable_dir, "bg_alarm_ringing.xml"), "w", encoding="utf-8") as f:
+                  f.write(bg_alarm_xml)
+              with open(os.path.join(drawable_dir, "bg_alarm_ringing_snooze.xml"), "w", encoding="utf-8") as f:
+                  f.write(bg_alarm_snooze_xml)
               for val_folder in ["values", "values-v31"]:
                   v_dir = os.path.join(res_dir, val_folder)
                   os.makedirs(v_dir, exist_ok=True)
@@ -542,6 +635,14 @@ jobs:
                           '        <item name="windowSplashScreenBackground">#06080B</item>\n'
                           '        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>\n'
                           '        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>\n'
+                          '    </style>\n'
+                          '    <style name="Theme.LearvexaAlarm" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">\n'
+                          '        <item name="android:windowBackground">@drawable/bg_alarm_ringing</item>\n'
+                          '        <item name="android:colorBackground">#0B1722</item>\n'
+                          '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
+                          '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
+                          '        <item name="android:windowLightStatusBar">false</item>\n'
+                          '        <item name="android:windowDisablePreview">false</item>\n'
                           '    </style>\n'
                           '</resources>\n'
                       )
@@ -581,7 +682,6 @@ jobs:
                   "            try {\n"
                   "                android.view.Window win = getActivity().getWindow();\n"
                   "                if (win != null) {\n"
-                  "                    win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n"
                   "                    View decor = win.getDecorView();\n"
                   "                    WindowInsetsControllerCompat controller =\n"
                   "                        WindowCompat.getInsetsController(win, decor);\n"
@@ -625,7 +725,12 @@ jobs:
                   "        getActivity().runOnUiThread(() -> {\n"
                   "            JSObject ret = new JSObject();\n"
                   "            try {\n"
-                  "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {\n"
+                  "                android.app.ActivityManager am = (android.app.ActivityManager) getActivity().getSystemService(android.content.Context.ACTIVITY_SERVICE);\n"
+                  "                boolean isPinned = false;\n"
+                  "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am != null) {\n"
+                  "                    isPinned = am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE;\n"
+                  "                }\n"
+                  "                if (isPinned && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {\n"
                   "                    getActivity().stopLockTask();\n"
                   "                }\n"
                   "                android.view.Window win = getActivity().getWindow();\n"
@@ -645,6 +750,43 @@ jobs:
                   "                call.resolve(ret);\n"
                   "            }\n"
                   "        });\n"
+                  "    }\n\n"
+                  "    @PluginMethod\n"
+                  "    public void isScreenInteractive(PluginCall call) {\n"
+                  "        JSObject ret = new JSObject();\n"
+                  "        try {\n"
+                  "            if (getContext() == null) {\n"
+                  "                ret.put(\"interactive\", true);\n"
+                  "                call.resolve(ret);\n"
+                  "                return;\n"
+                  "            }\n"
+                  "            android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);\n"
+                  "            boolean interactive = pm == null || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH ? pm.isInteractive() : pm.isScreenOn());\n"
+                  "            ret.put(\"interactive\", interactive);\n"
+                  "            call.resolve(ret);\n"
+                  "        } catch (Exception e) {\n"
+                  "            ret.put(\"interactive\", true);\n"
+                  "            call.resolve(ret);\n"
+                  "        }\n"
+                  "    }\n\n"
+                  "    @PluginMethod\n"
+                  "    public void cancelFocusNotifications(PluginCall call) {\n"
+                  "        JSObject ret = new JSObject();\n"
+                  "        try {\n"
+                  "            if (getContext() != null) {\n"
+                  "                android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(android.content.Context.NOTIFICATION_SERVICE);\n"
+                  "                if (nm != null) {\n"
+                  "                    nm.cancel(900101);\n"
+                  "                    nm.cancel(900102);\n"
+                  "                    nm.cancel(900103);\n"
+                  "                }\n"
+                  "            }\n"
+                  "            ret.put(\"cancelled\", true);\n"
+                  "            call.resolve(ret);\n"
+                  "        } catch (Exception e) {\n"
+                  "            ret.put(\"cancelled\", false);\n"
+                  "            call.resolve(ret);\n"
+                  "        }\n"
                   "    }\n\n"
                   "    @PluginMethod\n"
                   "    public void setOrientation(PluginCall call) {\n"
@@ -878,6 +1020,28 @@ jobs:
                       lbl = lbl.substring(0, lbl.length() - 10).trim();
                   }
                   return lbl.isEmpty() ? "Smart Alarm" : lbl;
+              }
+
+              public static String findAlarmNote(Context ctx, String rawAlarmId) {
+                  if (ctx == null || rawAlarmId == null || rawAlarmId.isEmpty()) return "";
+                  String baseId = normalizeBaseAlarmId(rawAlarmId);
+                  try {
+                      SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                      String raw = prefs.getString(KEY_ALARMS_JSON, "[]");
+                      JSONArray arr = new JSONArray(raw);
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject obj = arr.optJSONObject(i);
+                          if (obj == null) continue;
+                          String objBaseId = normalizeBaseAlarmId(obj.optString("id", ""));
+                          if (baseId.equals(objBaseId)) {
+                              String note = obj.optString("notes", "").trim();
+                              if (note.length() > 120) note = note.substring(0, 119).trim() + "…";
+                              return note;
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return "";
               }
 
               public static int snoozeNotifIdFor(String baseId) {
@@ -1179,6 +1343,8 @@ jobs:
                   boolean challengesEnabled,
                   boolean snoozeEnabled,
                   int snoozeMinutes,
+                  int maxSnoozeCount,
+                  int snoozeCount,
                   long wakeAtMs,
                   String soundId,
                   String soundName,
@@ -1189,7 +1355,8 @@ jobs:
                   String vibrationMode,
                   int volumePercent,
                   boolean highVolumeBoost,
-                  boolean gradualVolume
+                  boolean gradualVolume,
+                  boolean gradualAfterSnooze
               ) {
                   String baseId = normalizeBaseAlarmId(alarmId);
                   if ("test_lockscreen".equals(baseId)) return;
@@ -1214,8 +1381,10 @@ jobs:
                       entry.put("challengesEnabled", challengesEnabled);
                       entry.put("snoozeEnabled", snoozeEnabled);
                       entry.put("snoozeMinutes", Math.max(1, snoozeMinutes));
+                      entry.put("maxSnoozeCount", Math.max(0, maxSnoozeCount));
+                      entry.put("snoozeCount", Math.max(0, snoozeCount));
                       entry.put("wakeAtMs", wakeAtMs);
-                      entry.put("soundId", soundId != null ? soundId : "urgent_beacon");
+                      entry.put("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
                       entry.put("soundName", soundName != null ? soundName : "");
                       entry.put("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                       entry.put("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
@@ -1225,6 +1394,7 @@ jobs:
                       entry.put("volumePercent", Math.max(10, Math.min(100, volumePercent)));
                       entry.put("highVolumeBoost", highVolumeBoost);
                       entry.put("gradualVolume", gradualVolume);
+                      entry.put("gradualAfterSnooze", gradualAfterSnooze);
                       next.put(entry);
                       prefs.edit().putString(KEY_NATIVE_SNOOZES_JSON, next.toString()).commit();
                   } catch (Exception ignored) {
@@ -1313,6 +1483,35 @@ jobs:
                       ongoing.setSound(null, null);
                       ongoing.enableVibration(false);
                       nm.createNotificationChannel(ongoing);
+                  }
+
+                  if (nm.getNotificationChannel("learvexa_focus_v3") == null) {
+                      NotificationChannel focusDone = new NotificationChannel(
+                          "learvexa_focus_v3",
+                          "Focus Lock Completion Alerts",
+                          NotificationManager.IMPORTANCE_HIGH
+                      );
+                      focusDone.setDescription("Audible exact alerts when a Focus Lock session or break completes, even under DND or screen-off.");
+                      focusDone.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                      focusDone.setBypassDnd(true);
+                      focusDone.enableLights(true);
+                      focusDone.setLightColor(0xFF00D68F);
+                      focusDone.enableVibration(true);
+                      focusDone.setVibrationPattern(new long[]{0, 300, 140, 300, 140, 450});
+                      android.media.AudioAttributes focusAudioAttrs = new android.media.AudioAttributes.Builder()
+                          .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .build();
+                      android.net.Uri focusSoundUri = android.media.RingtoneManager.getDefaultUri(
+                          android.media.RingtoneManager.TYPE_NOTIFICATION
+                      );
+                      if (focusSoundUri == null) {
+                          focusSoundUri = android.media.RingtoneManager.getDefaultUri(
+                              android.media.RingtoneManager.TYPE_ALARM
+                          );
+                      }
+                      focusDone.setSound(focusSoundUri, focusAudioAttrs);
+                      nm.createNotificationChannel(focusDone);
                   }
               }
 
@@ -1414,8 +1613,8 @@ jobs:
               ) {
                   scheduleExactAlarmClock(
                       ctx, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMinutes,
-                      triggerAtMs, isRepeating, "urgent_beacon", "Digital Siren Beacon", "", "",
-                      "sound_vibration", true, "strong", 90, true, false, false
+                      0, 0, triggerAtMs, isRepeating, "learvexa_bass_wake", "Wake Pulse Pro", "", "",
+                      "sound_vibration", true, "strong", 90, true, false, true, false
                   );
               }
 
@@ -1427,6 +1626,8 @@ jobs:
                   boolean challengesEnabled,
                   boolean snoozeEnabled,
                   int snoozeMinutes,
+                  int maxSnoozeCount,
+                  int snoozeCount,
                   long triggerAtMs,
                   boolean isRepeating,
                   String soundId,
@@ -1439,6 +1640,7 @@ jobs:
                   int volumePercent,
                   boolean highVolumeBoost,
                   boolean gradualVolume,
+                  boolean gradualAfterSnooze,
                   boolean isSnooze
               ) {
                   AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
@@ -1453,8 +1655,10 @@ jobs:
                   triggerIntent.putExtra("challengesEnabled", challengesEnabled);
                   triggerIntent.putExtra("snoozeEnabled", snoozeEnabled);
                   triggerIntent.putExtra("snoozeMinutes", Math.max(1, snoozeMinutes));
+                  triggerIntent.putExtra("maxSnoozeCount", Math.max(0, maxSnoozeCount));
+                  triggerIntent.putExtra("snoozeCount", Math.max(0, snoozeCount));
                   triggerIntent.putExtra("isRepeating", isRepeating);
-                  triggerIntent.putExtra("soundId", soundId != null ? soundId : "urgent_beacon");
+                  triggerIntent.putExtra("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
                   triggerIntent.putExtra("soundName", soundName != null ? soundName : "");
                   triggerIntent.putExtra("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                   triggerIntent.putExtra("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
@@ -1464,6 +1668,7 @@ jobs:
                   triggerIntent.putExtra("volumePercent", Math.max(10, Math.min(100, volumePercent)));
                   triggerIntent.putExtra("highVolumeBoost", highVolumeBoost);
                   triggerIntent.putExtra("gradualVolume", gradualVolume);
+                  triggerIntent.putExtra("gradualAfterSnooze", gradualAfterSnooze);
                   triggerIntent.putExtra("isSnooze", isSnooze);
 
                   PendingIntent triggerPi = PendingIntent.getBroadcast(
@@ -1529,8 +1734,10 @@ jobs:
                           boolean challenges = obj.optBoolean("challengesEnabled", false);
                           boolean snoozeEnabled = obj.optBoolean("snoozeEnabled", true);
                           int snoozeMins = Math.max(1, obj.optInt("snoozeMinutes", 5));
+                          int maxSnoozeCount = Math.max(0, obj.optInt("maxSnoozeCount", 0));
+                          int snoozeCount = Math.max(0, obj.optInt("snoozeCount", 0));
                           boolean isSnooze = obj.optBoolean("isSnooze", false) || id.startsWith("snooze_");
-                          String soundId = obj.optString("soundId", "urgent_beacon");
+                          String soundId = obj.optString("soundId", "learvexa_bass_wake");
                           String soundName = obj.optString("soundName", "");
                           String customPath = obj.optString("customRingtonePath", "");
                           String customName = obj.optString("customRingtoneName", "");
@@ -1540,6 +1747,7 @@ jobs:
                           int volumePercent = obj.optInt("volumePercent", 90);
                           boolean highVolumeBoost = obj.optBoolean("highVolumeBoost", true);
                           boolean gradualVolume = obj.optBoolean("gradualVolume", false);
+                          boolean gradualAfterSnooze = obj.optBoolean("gradualAfterSnooze", true);
                           JSONArray repeatDays = obj.optJSONArray("repeatDays");
                           boolean isRepeating = !isSnooze && repeatDays != null && repeatDays.length() > 0;
                           long triggerAtMs = obj.has("triggerAtMs") && !obj.isNull("triggerAtMs")
@@ -1557,9 +1765,9 @@ jobs:
                               }
                               scheduleExactAlarmClock(
                                   ctx, id, label, time, challenges, snoozeEnabled, snoozeMins,
-                                  triggerAtMs, isRepeating, soundId, soundName, customPath, customName,
-                                  alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
-                                  gradualVolume, isSnooze
+                                  maxSnoozeCount, snoozeCount, triggerAtMs, isRepeating, soundId, soundName,
+                                  customPath, customName, alertMode, vibration, vibrationMode,
+                                  volumePercent, highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                               );
                               count++;
                           }
@@ -1584,7 +1792,9 @@ jobs:
                               boolean challenges = obj.optBoolean("challengesEnabled", false);
                               boolean snoozeEnabled = obj.optBoolean("snoozeEnabled", true);
                               int snoozeMins = Math.max(1, obj.optInt("snoozeMinutes", 5));
-                              String soundId = obj.optString("soundId", "urgent_beacon");
+                              int maxSnoozeCount = Math.max(0, obj.optInt("maxSnoozeCount", 0));
+                              int snoozeCount = Math.max(0, obj.optInt("snoozeCount", 0));
+                              String soundId = obj.optString("soundId", "learvexa_bass_wake");
                               String soundName = obj.optString("soundName", "");
                               String customPath = obj.optString("customRingtonePath", "");
                               String customName = obj.optString("customRingtoneName", "");
@@ -1594,6 +1804,7 @@ jobs:
                               int volumePercent = obj.optInt("volumePercent", 90);
                               boolean highVolumeBoost = obj.optBoolean("highVolumeBoost", true);
                               boolean gradualVolume = obj.optBoolean("gradualVolume", false);
+                              boolean gradualAfterSnooze = obj.optBoolean("gradualAfterSnooze", true);
                               scheduleExactAlarmClock(
                                   ctx,
                                   "snooze_" + baseId,
@@ -1602,6 +1813,8 @@ jobs:
                                   challenges,
                                   snoozeEnabled,
                                   snoozeMins,
+                                  maxSnoozeCount,
+                                  snoozeCount,
                                   wakeAtMs,
                                   false,
                                   soundId,
@@ -1614,6 +1827,7 @@ jobs:
                                   volumePercent,
                                   highVolumeBoost,
                                   gradualVolume,
+                                  gradualAfterSnooze,
                                   true
                               );
                               postSnoozeCountdownNotification(ctx, baseId, label, snoozeMins, wakeAtMs);
@@ -1658,6 +1872,8 @@ jobs:
                   boolean challengesEnabled,
                   boolean snoozeEnabled,
                   int snoozeMins,
+                  int maxSnoozeCount,
+                  int snoozeCount,
                   String soundId,
                   String soundName,
                   String customRingtonePath,
@@ -1668,6 +1884,7 @@ jobs:
                   int volumePercent,
                   boolean highVolumeBoost,
                   boolean gradualVolume,
+                  boolean gradualAfterSnooze,
                   boolean isSnooze
               ) {
                   dst.putExtra("alarmId", alarmId);
@@ -1676,7 +1893,9 @@ jobs:
                   dst.putExtra("challengesEnabled", challengesEnabled);
                   dst.putExtra("snoozeEnabled", snoozeEnabled);
                   dst.putExtra("snoozeMinutes", Math.max(1, snoozeMins));
-                  dst.putExtra("soundId", soundId != null ? soundId : "urgent_beacon");
+                  dst.putExtra("maxSnoozeCount", Math.max(0, maxSnoozeCount));
+                  dst.putExtra("snoozeCount", Math.max(0, snoozeCount));
+                  dst.putExtra("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
                   dst.putExtra("soundName", soundName != null ? soundName : "");
                   dst.putExtra("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                   dst.putExtra("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
@@ -1686,6 +1905,7 @@ jobs:
                   dst.putExtra("volumePercent", Math.max(10, Math.min(100, volumePercent)));
                   dst.putExtra("highVolumeBoost", highVolumeBoost);
                   dst.putExtra("gradualVolume", gradualVolume);
+                  dst.putExtra("gradualAfterSnooze", gradualAfterSnooze);
                   dst.putExtra("isSnooze", isSnooze);
               }
 
@@ -1698,6 +1918,8 @@ jobs:
                   boolean challengesEnabled,
                   boolean snoozeEnabled,
                   int snoozeMins,
+                  int maxSnoozeCount,
+                  int snoozeCount,
                   String soundId,
                   String soundName,
                   String customRingtonePath,
@@ -1708,14 +1930,17 @@ jobs:
                   int volumePercent,
                   boolean highVolumeBoost,
                   boolean gradualVolume,
+                  boolean gradualAfterSnooze,
                   boolean isSnooze
               ) {
                   ensureChannels(ctx);
+                  boolean canSnoozeNow = snoozeEnabled && (maxSnoozeCount <= 0 || snoozeCount < maxSnoozeCount);
                   Intent fullScreenIntent = new Intent(ctx, LearvexaAlarmActivity.class);
                   putAudioExtras(
                       fullScreenIntent, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMins,
-                      soundId, soundName, customRingtonePath, customRingtoneName, alertMode, vibration,
-                      vibrationMode, volumePercent, highVolumeBoost, gradualVolume, isSnooze
+                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath, customRingtoneName,
+                      alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
+                      gradualAfterSnooze, isSnooze
                   );
                   fullScreenIntent.addFlags(
                       Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -1732,8 +1957,9 @@ jobs:
                   snoozeIntent.setAction(ACTION_SNOOZE);
                   putAudioExtras(
                       snoozeIntent, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMins,
-                      soundId, soundName, customRingtonePath, customRingtoneName, alertMode, vibration,
-                      vibrationMode, volumePercent, highVolumeBoost, gradualVolume, true
+                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath, customRingtoneName,
+                      alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
+                      gradualAfterSnooze, true
                   );
                   PendingIntent snoozePi = PendingIntent.getBroadcast(
                       ctx, 950503, snoozeIntent,
@@ -1758,7 +1984,7 @@ jobs:
 
                   String bodyText = challengesEnabled
                       ? "Alarm ringing — tap Open Challenge to solve & stop."
-                      : (snoozeEnabled ? "Alarm ringing — tap Stop Alarm or Snooze." : "Alarm ringing — tap Stop Alarm to dismiss.");
+                      : (canSnoozeNow ? "Alarm ringing — tap Stop Alarm or Snooze." : "Alarm ringing — tap Stop Alarm to dismiss.");
                   String titleText = (isSnooze ? "LEARVEXA Snoozed · " : "LEARVEXA Alarm · ") + cleanAlarmLabel(label);
 
                   NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
@@ -1774,7 +2000,7 @@ jobs:
                       .setContentIntent(fullScreenPi)
                       .setFullScreenIntent(fullScreenPi, true);
 
-                  if (snoozeEnabled) {
+                  if (canSnoozeNow) {
                       builder.addAction(0, "Snooze " + snoozeMins + "m", snoozePi);
                   }
                   builder.addAction(0, action2Title, action2Pi);
@@ -1796,6 +2022,8 @@ jobs:
                   boolean challengesEnabled,
                   boolean snoozeEnabled,
                   int snoozeMins,
+                  int maxSnoozeCount,
+                  int snoozeCount,
                   String soundId,
                   String soundName,
                   String customRingtonePath,
@@ -1806,6 +2034,7 @@ jobs:
                   int volumePercent,
                   boolean highVolumeBoost,
                   boolean gradualVolume,
+                  boolean gradualAfterSnooze,
                   boolean isSnooze
               ) {
                   NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -1815,9 +2044,9 @@ jobs:
                           ACTIVE_NOTIF_ID,
                           buildAlarmNotification(
                               ctx, channelId, alarmId, label, timeStr, challengesEnabled, snoozeEnabled,
-                              snoozeMins, soundId, soundName, customRingtonePath, customRingtoneName,
-                              alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
-                              gradualVolume, isSnooze
+                              snoozeMins, maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath,
+                              customRingtoneName, alertMode, vibration, vibrationMode, volumePercent,
+                              highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                           )
                       );
                   } catch (Exception ignored) {
@@ -1914,6 +2143,8 @@ jobs:
                       boolean challenges = intent.getBooleanExtra("challengesEnabled", false);
                       boolean snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                       int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
+                      int maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
+                      int snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                       String soundId = intent.getStringExtra("soundId");
                       String soundName = intent.getStringExtra("soundName");
                       String customPath = intent.getStringExtra("customRingtonePath");
@@ -1924,8 +2155,11 @@ jobs:
                       int volumePercent = intent.getIntExtra("volumePercent", 90);
                       boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                       boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
+                      boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
 
-                      if (!snoozeEnabled) return;
+                      if (!snoozeEnabled || (maxSnoozeCount > 0 && snoozeCount >= maxSnoozeCount)) return;
+                      int nextSnoozeCount = snoozeCount + 1;
+                      boolean nextGradual = gradualVolume || gradualAfterSnooze;
                       clearTriggerDebounce(baseId);
                       clearActiveAlarm(context);
                       long nextMs = System.currentTimeMillis() + (snoozeMins * 60_000L);
@@ -1933,9 +2167,10 @@ jobs:
                       nextCal.setTimeInMillis(nextMs);
                       String wakeHHMM = String.format(java.util.Locale.US, "%02d:%02d", nextCal.get(Calendar.HOUR_OF_DAY), nextCal.get(Calendar.MINUTE));
                       saveNativeSnooze(
-                          context, baseId, label, wakeHHMM, challenges, snoozeEnabled, snoozeMins, nextMs,
+                          context, baseId, label, wakeHHMM, challenges, snoozeEnabled, snoozeMins,
+                          maxSnoozeCount, nextSnoozeCount, nextMs,
                           soundId, soundName, customPath, customName, alertMode, vibration, vibrationMode,
-                          volumePercent, highVolumeBoost, gradualVolume
+                          volumePercent, highVolumeBoost, nextGradual, gradualAfterSnooze
                       );
                       recordPendingEvent(context, "snoozed", baseId, label, wakeHHMM, snoozeMins, nextMs);
                       scheduleExactAlarmClock(
@@ -1946,6 +2181,8 @@ jobs:
                           challenges,
                           snoozeEnabled,
                           snoozeMins,
+                          maxSnoozeCount,
+                          nextSnoozeCount,
                           nextMs,
                           false,
                           soundId,
@@ -1957,7 +2194,8 @@ jobs:
                           vibrationMode,
                           volumePercent,
                           highVolumeBoost,
-                          gradualVolume,
+                          nextGradual,
+                          gradualAfterSnooze,
                           true
                       );
                       postSnoozeCountdownNotification(context, baseId, label, snoozeMins, nextMs);
@@ -1974,6 +2212,8 @@ jobs:
                       boolean challenges = intent.getBooleanExtra("challengesEnabled", false);
                       boolean snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                       int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
+                      int maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
+                      int snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                       boolean isRepeating = intent.getBooleanExtra("isRepeating", false);
                       boolean isSnooze = intent.getBooleanExtra("isSnooze", false) || alarmId.startsWith("snooze_");
                       String soundId = intent.getStringExtra("soundId");
@@ -1986,6 +2226,7 @@ jobs:
                       int volumePercent = intent.getIntExtra("volumePercent", 90);
                       boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                       boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
+                      boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
 
                       if (shouldSkipDuplicateTrigger(context, baseId)) {
                           if (LearvexaAlarmService.isRingingFor(baseId)) {
@@ -2019,8 +2260,9 @@ jobs:
                           Intent svcIntent = new Intent(context, LearvexaAlarmService.class);
                           putAudioExtras(
                               svcIntent, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins,
-                              soundId, soundName, customPath, customName, alertMode, vibration,
-                              vibrationMode, volumePercent, highVolumeBoost, gradualVolume, isSnooze
+                              maxSnoozeCount, snoozeCount, soundId, soundName, customPath, customName,
+                              alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
+                              gradualVolume, gradualAfterSnooze, isSnooze
                           );
                           try {
                               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2033,9 +2275,9 @@ jobs:
                               ensureChannels(context);
                               postAlarmNotification(
                                   context, CHANNEL_WAKE_ID, baseId, label, timeStr, challenges,
-                                  snoozeEnabled, snoozeMins, soundId, soundName, customPath, customName,
-                                  alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
-                                  gradualVolume, isSnooze
+                                  snoozeEnabled, snoozeMins, maxSnoozeCount, snoozeCount, soundId, soundName,
+                                  customPath, customName, alertMode, vibration, vibrationMode, volumePercent,
+                                  highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                               );
                           }
                       }
@@ -2044,8 +2286,9 @@ jobs:
                           Intent actIntent = new Intent(context, LearvexaAlarmActivity.class);
                           putAudioExtras(
                               actIntent, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins,
-                              soundId, soundName, customPath, customName, alertMode, vibration,
-                              vibrationMode, volumePercent, highVolumeBoost, gradualVolume, isSnooze
+                              maxSnoozeCount, snoozeCount, soundId, soundName, customPath, customName,
+                              alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
+                              gradualVolume, gradualAfterSnooze, isSnooze
                           );
                           actIntent.addFlags(
                               Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -2161,8 +2404,10 @@ jobs:
                   boolean challenges = intent.getBooleanExtra("challengesEnabled", false);
                   boolean snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                   int snoozeMins = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
+                  int maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
+                  int snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                   String soundId = intent.getStringExtra("soundId");
-                  if (soundId == null || soundId.isEmpty()) soundId = "urgent_beacon";
+                  if (soundId == null || soundId.isEmpty()) soundId = "learvexa_bass_wake";
                   String soundName = intent.getStringExtra("soundName");
                   if (soundName == null) soundName = "";
                   String customPath = intent.getStringExtra("customRingtonePath");
@@ -2175,13 +2420,15 @@ jobs:
                   int volumePercent = Math.max(10, Math.min(100, intent.getIntExtra("volumePercent", 90)));
                   boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                   boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
+                  boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
                   boolean isSnooze = intent.getBooleanExtra("isSnooze", false);
 
                   Notification notif = LearvexaAlarmReceiver.buildAlarmNotification(
                       this, LearvexaAlarmReceiver.CHANNEL_WAKE_ID, alarmId, label, timeStr,
-                      challenges, snoozeEnabled, snoozeMins, soundId, soundName, customPath, customName,
-                      alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
-                      gradualVolume, isSnooze
+                      challenges, snoozeEnabled, snoozeMins, maxSnoozeCount, snoozeCount,
+                      soundId, soundName, customPath, customName, alertMode, vibration,
+                      vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
+                      gradualAfterSnooze, isSnooze
                   );
 
                   try {
@@ -2303,8 +2550,8 @@ jobs:
                       case "cyber_siren_pro": return new double[]{660.0, 990.0, 660.0, 990.0};
                       case "dawn_birdsong_chime": return new double[]{1046.50, 1318.51, 1567.98, 1174.66};
                       case "mountain_stream_rise": return new double[]{440.0, 554.37, 659.25, 880.0};
-                      case "urgent_beacon":
-                      default: return new double[]{880.0, 1320.0, 880.0, 1320.0};
+                      case "urgent_beacon": return new double[]{880.0, 1320.0, 880.0, 1320.0};
+                      default: return new double[]{1760.0, 2349.32, 2637.02, 2093.0};
                   }
               }
 
@@ -2374,7 +2621,9 @@ jobs:
                           .setTransferMode(AudioTrack.MODE_STREAM)
                           .build();
 
-                      audioTrack = track;
+                      synchronized (audioTrackLock) {
+                          audioTrack = track;
+                      }
                       track.play();
                       synthRunning = true;
                       final long startedAtMs = System.currentTimeMillis();
@@ -2419,6 +2668,7 @@ jobs:
                       synthThread = new Thread(() -> {
                           final short[] scaled = new short[cycleSamples];
                           final float startVol = Math.min(targetVol, 0.2f);
+                          final int chunkSize = 2048;
                           while (synthRunning && ringing) {
                               float gain = targetVol;
                               if (gradualVolume && targetVol > startVol) {
@@ -2428,13 +2678,17 @@ jobs:
                               for (int i = 0; i < cycleSamples; i++) {
                                   scaled[i] = (short) Math.round(pcm[i] * gain);
                               }
-                              try {
-                                  synchronized (audioTrackLock) {
-                                      if (!synthRunning || !ringing || audioTrack != track) break;
-                                      track.write(scaled, 0, cycleSamples);
+                              int offset = 0;
+                              while (offset < cycleSamples && synthRunning && ringing) {
+                                  if (audioTrack != track) break;
+                                  int len = Math.min(chunkSize, cycleSamples - offset);
+                                  try {
+                                      int written = track.write(scaled, offset, len);
+                                      if (written <= 0) break;
+                                      offset += written;
+                                  } catch (Exception e) {
+                                      return;
                                   }
-                              } catch (Exception e) {
-                                  break;
                               }
                           }
                       }, "learvexa-alarm-synth");
@@ -2513,7 +2767,7 @@ jobs:
                       acquireAlarmAudioFocus(attrs);
 
                       boolean startedCustom = false;
-                      if ("custom_audio".equals(soundId) || (customPath != null && !customPath.trim().isEmpty())) {
+                      if ("custom_audio".equals(soundId)) {
                           File customFile = resolveCustomAudioFile(customPath);
                           if (customFile != null) {
                               try {
@@ -2527,7 +2781,7 @@ jobs:
                                       if (!ringing) return true;
                                       usedCustomFallback = true;
                                       releaseMediaPlayer();
-                                      if (!startSynthesizedTone("urgent_beacon", attrs, targetVol, highVolumeBoost, false)) {
+                                      if (!startSynthesizedTone("learvexa_bass_wake", attrs, targetVol, highVolumeBoost, false)) {
                                           startDefaultSystemFallback(attrs, targetVol);
                                       }
                                       return true;
@@ -2567,7 +2821,7 @@ jobs:
                       }
 
                       if (!startedCustom) {
-                          String synthId = "custom_audio".equals(soundId) ? "urgent_beacon" : soundId;
+                          String synthId = "custom_audio".equals(soundId) ? "learvexa_bass_wake" : soundId;
                           if (!startSynthesizedTone(synthId, attrs, targetVol, highVolumeBoost, gradualVolume)) {
                               startDefaultSystemFallback(attrs, targetVol);
                           }
@@ -2597,25 +2851,32 @@ jobs:
 
               private void releaseAudioTrack() {
                   synthRunning = false;
+                  AudioTrack at;
+                  synchronized (audioTrackLock) {
+                      at = audioTrack;
+                      audioTrack = null;
+                  }
+                  if (at != null) {
+                      try {
+                          at.pause();
+                          at.flush();
+                          at.stop();
+                      } catch (Exception ignored) {
+                      }
+                  }
                   Thread t = synthThread;
                   synthThread = null;
                   if (t != null) {
                       t.interrupt();
+                      try {
+                          t.join(120L);
+                      } catch (Exception ignored) {
+                      }
                   }
-                  synchronized (audioTrackLock) {
-                      AudioTrack at = audioTrack;
-                      audioTrack = null;
-                      if (at != null) {
-                          try {
-                              at.pause();
-                              at.flush();
-                              at.stop();
-                          } catch (Exception ignored) {
-                          }
-                          try {
-                              at.release();
-                          } catch (Exception ignored) {
-                          }
+                  if (at != null) {
+                      try {
+                          at.release();
+                      } catch (Exception ignored) {
                       }
                   }
               }
@@ -2721,7 +2982,9 @@ jobs:
               private boolean challengesEnabled = false;
               private boolean snoozeEnabled = true;
               private int snoozeMinutes = 5;
-              private String soundId = "urgent_beacon";
+              private int maxSnoozeCount = 0;
+              private int snoozeCount = 0;
+              private String soundId = "learvexa_bass_wake";
               private String soundName = "";
               private String customRingtonePath = "";
               private String customRingtoneName = "";
@@ -2731,6 +2994,7 @@ jobs:
               private int volumePercent = 90;
               private boolean highVolumeBoost = true;
               private boolean gradualVolume = false;
+              private boolean gradualAfterSnooze = true;
               private boolean isSnooze = false;
               private boolean actionHandled = false;
               private final Handler fallbackHandler = new Handler(Looper.getMainLooper());
@@ -2747,8 +3011,10 @@ jobs:
                   challengesEnabled = intent.getBooleanExtra("challengesEnabled", false);
                   snoozeEnabled = intent.getBooleanExtra("snoozeEnabled", true);
                   snoozeMinutes = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
+                  maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
+                  snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                   String sid = intent.getStringExtra("soundId");
-                  soundId = (sid != null && !sid.isEmpty()) ? sid : "urgent_beacon";
+                  soundId = (sid != null && !sid.isEmpty()) ? sid : "learvexa_bass_wake";
                   String sn = intent.getStringExtra("soundName");
                   soundName = sn != null ? sn : "";
                   String cp = intent.getStringExtra("customRingtonePath");
@@ -2763,6 +3029,7 @@ jobs:
                   volumePercent = Math.max(10, Math.min(100, intent.getIntExtra("volumePercent", 90)));
                   highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                   gradualVolume = intent.getBooleanExtra("gradualVolume", false);
+                  gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
                   isSnooze = intent.getBooleanExtra("isSnooze", false);
                   actionHandled = false;
               }
@@ -2793,6 +3060,8 @@ jobs:
                   svcIntent.putExtra("challengesEnabled", challengesEnabled);
                   svcIntent.putExtra("snoozeEnabled", snoozeEnabled);
                   svcIntent.putExtra("snoozeMinutes", snoozeMinutes);
+                  svcIntent.putExtra("maxSnoozeCount", maxSnoozeCount);
+                  svcIntent.putExtra("snoozeCount", snoozeCount);
                   svcIntent.putExtra("soundId", soundId);
                   svcIntent.putExtra("soundName", soundName);
                   svcIntent.putExtra("customRingtonePath", customRingtonePath);
@@ -2803,6 +3072,7 @@ jobs:
                   svcIntent.putExtra("volumePercent", volumePercent);
                   svcIntent.putExtra("highVolumeBoost", highVolumeBoost);
                   svcIntent.putExtra("gradualVolume", gradualVolume);
+                  svcIntent.putExtra("gradualAfterSnooze", gradualAfterSnooze);
                   svcIntent.putExtra("isSnooze", isSnooze);
                   try {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2828,6 +3098,60 @@ jobs:
                   return gd;
               }
 
+              private static android.graphics.drawable.Drawable cachedBgNormal = null;
+              private static android.graphics.drawable.Drawable cachedBgSnooze = null;
+
+              private android.graphics.drawable.Drawable resolveCachedBackground() {
+                  try {
+                      if (isSnooze) {
+                          if (cachedBgSnooze == null) {
+                              int resId = getResources().getIdentifier("bg_alarm_ringing_snooze", "drawable", getPackageName());
+                              if (resId != 0) cachedBgSnooze = getResources().getDrawable(resId, getTheme());
+                          }
+                          if (cachedBgSnooze != null && cachedBgSnooze.getConstantState() != null) {
+                              return cachedBgSnooze.getConstantState().newDrawable(getResources()).mutate();
+                          }
+                      } else {
+                          if (cachedBgNormal == null) {
+                              int resId = getResources().getIdentifier("bg_alarm_ringing", "drawable", getPackageName());
+                              if (resId != 0) cachedBgNormal = getResources().getDrawable(resId, getTheme());
+                          }
+                          if (cachedBgNormal != null && cachedBgNormal.getConstantState() != null) {
+                              return cachedBgNormal.getConstantState().newDrawable(getResources()).mutate();
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  GradientDrawable fallback = new GradientDrawable(
+                      GradientDrawable.Orientation.TL_BR,
+                      isSnooze
+                          ? new int[]{Color.parseColor("#0D1F33"), Color.parseColor("#0B1626"), Color.parseColor("#0C2122")}
+                          : new int[]{Color.parseColor("#0C221E"), Color.parseColor("#0B1722"), Color.parseColor("#101B2E")}
+                  );
+                  fallback.setDither(true);
+                  return fallback;
+              }
+
+              private void configureEdgeToEdgeWindow() {
+                  Window win = getWindow();
+                  if (win == null) return;
+                  win.setBackgroundDrawable(resolveCachedBackground());
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      win.setStatusBarColor(Color.TRANSPARENT);
+                      win.setNavigationBarColor(Color.TRANSPARENT);
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      win.setDecorFitsSystemWindows(false);
+                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                      View decor = win.getDecorView();
+                      decor.setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                              | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                              | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                      );
+                  }
+              }
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -2850,6 +3174,7 @@ jobs:
                   }
 
                   readAlarmExtras(getIntent());
+                  configureEdgeToEdgeWindow();
                   ensureServiceRinging();
                   buildUi();
               }
@@ -2859,6 +3184,7 @@ jobs:
                   super.onNewIntent(intent);
                   setIntent(intent);
                   readAlarmExtras(intent);
+                  configureEdgeToEdgeWindow();
                   ensureServiceRinging();
                   buildUi();
               }
@@ -2867,35 +3193,46 @@ jobs:
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setGravity(Gravity.CENTER_HORIZONTAL);
-                  root.setBackgroundColor(Color.parseColor("#06080B"));
+                  root.setBackgroundColor(Color.TRANSPARENT);
                   final int padH = dp(24);
-                  final int baseTop = dp(52);
-                  final int baseBottom = dp(42);
+                  final int baseTop = dp(48);
+                  final int baseBottom = dp(40);
                   root.setPadding(padH, baseTop, padH, baseBottom);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
                       root.setOnApplyWindowInsetsListener((v, insets) -> {
                           int top = insets.getSystemWindowInsetTop();
                           int bot = insets.getSystemWindowInsetBottom();
-                          v.setPadding(padH, Math.max(baseTop, top + dp(20)), padH, Math.max(baseBottom, bot + dp(20)));
+                          int left = insets.getSystemWindowInsetLeft();
+                          int right = insets.getSystemWindowInsetRight();
+                          v.setPadding(
+                              Math.max(padH, left + dp(18)),
+                              Math.max(baseTop, top + dp(20)),
+                              Math.max(padH, right + dp(18)),
+                              Math.max(baseBottom, bot + dp(24))
+                          );
                           return insets;
                       });
                   }
 
-                  TextView badge = new TextView(this);
-                  badge.setText(isSnooze ? "LEARVEXA  ·  SNOOZED ALARM" : "LEARVEXA  ·  SMART ALARM");
-                  badge.setTextColor(Color.parseColor(isSnooze ? "#438BFF" : "#00D68F"));
-                  badge.setTextSize(12);
-                  badge.setTypeface(Typeface.DEFAULT_BOLD);
-                  badge.setLetterSpacing(0.14f);
-                  badge.setGravity(Gravity.CENTER);
-                  badge.setPadding(dp(16), dp(8), dp(16), dp(8));
-                  badge.setBackground(roundedBg(
-                      Color.parseColor(isSnooze ? "#101E33" : "#112621"),
-                      99,
-                      Color.parseColor(isSnooze ? "#3A438BFF" : "#2A00D68F"),
-                      1
-                  ));
-                  root.addView(badge);
+                  // Fixed, non-editable default brand header at the very top
+                  LinearLayout brandRow = new LinearLayout(this);
+                  brandRow.setOrientation(LinearLayout.HORIZONTAL);
+                  brandRow.setGravity(Gravity.CENTER);
+                  View brandDot = new View(this);
+                  brandDot.setBackground(roundedBg(Color.parseColor(isSnooze ? "#60A5FA" : "#00D68F"), 99, 0, 0));
+                  LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+                  dotLp.rightMargin = dp(8);
+                  brandRow.addView(brandDot, dotLp);
+
+                  TextView brandTitle = new TextView(this);
+                  brandTitle.setText("LEARVEXA");
+                  brandTitle.setTextColor(Color.parseColor("#DCEAE7"));
+                  brandTitle.setTextSize(13);
+                  brandTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                  brandTitle.setLetterSpacing(0.24f);
+                  brandTitle.setGravity(Gravity.CENTER);
+                  brandRow.addView(brandTitle);
+                  root.addView(brandRow);
 
                   View topSpacer = new View(this);
                   root.addView(topSpacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -2903,88 +3240,86 @@ jobs:
                   TextClock clock = new TextClock(this);
                   clock.setFormat12Hour("hh:mm");
                   clock.setFormat24Hour("HH:mm");
-                  clock.setTextColor(Color.parseColor("#F5F7F7"));
-                  clock.setTextSize(68);
-                  clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                  clock.setTextColor(Color.parseColor("#F4F8F7"));
+                  clock.setTextSize(78);
+                  clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                  clock.setFontFeatureSettings("tnum");
+                  clock.setIncludeFontPadding(false);
                   clock.setGravity(Gravity.CENTER);
                   root.addView(clock);
 
                   TextClock dateView = new TextClock(this);
                   dateView.setFormat12Hour("EEEE, d MMMM");
                   dateView.setFormat24Hour("EEEE, d MMMM");
-                  dateView.setTextColor(Color.parseColor("#929B9B"));
+                  dateView.setTextColor(Color.parseColor("#9CB3B0"));
                   dateView.setTextSize(15);
+                  dateView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                  dateView.setLetterSpacing(0.02f);
                   dateView.setGravity(Gravity.CENTER);
                   LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                   );
-                  dateLp.topMargin = dp(4);
+                  dateLp.topMargin = dp(8);
                   root.addView(dateView, dateLp);
-
-                  LinearLayout card = new LinearLayout(this);
-                  card.setOrientation(LinearLayout.VERTICAL);
-                  card.setGravity(Gravity.CENTER);
-                  card.setPadding(dp(20), dp(18), dp(20), dp(18));
-                  card.setBackground(roundedBg(Color.parseColor("#121719"), 20, Color.parseColor("#1FFFFFFF"), 1));
-                  LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                  );
-                  cardLp.topMargin = dp(28);
 
                   TextView labelView = new TextView(this);
                   labelView.setText(LearvexaAlarmReceiver.cleanAlarmLabel(label));
-                  labelView.setTextColor(Color.parseColor("#F5F7F7"));
-                  labelView.setTextSize(22);
-                  labelView.setTypeface(Typeface.DEFAULT_BOLD);
+                  labelView.setTextColor(Color.parseColor("#ECF5F3"));
+                  labelView.setTextSize(23);
+                  labelView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                   labelView.setGravity(Gravity.CENTER);
-                  card.addView(labelView);
+                  labelView.setMaxLines(2);
+                  LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  );
+                  lblLp.topMargin = dp(26);
+                  lblLp.leftMargin = dp(12);
+                  lblLp.rightMargin = dp(12);
+                  root.addView(labelView, lblLp);
 
-                  String toneMeta;
-                  if ("vibration_only".equals(alertMode)) {
-                      toneMeta = "Vibration Only · " + vibrationMode;
-                  } else {
-                      String shownName = !customRingtoneName.isEmpty()
-                          ? customRingtoneName
-                          : (!soundName.isEmpty() ? soundName : "Alarm Tone");
-                      toneMeta = shownName + " · " + volumePercent + "%";
+                  String noteText = LearvexaAlarmReceiver.findAlarmNote(this, alarmId);
+                  if (noteText != null && !noteText.isEmpty()) {
+                      TextView noteView = new TextView(this);
+                      noteView.setText(noteText);
+                      noteView.setTextColor(Color.parseColor("#9FB8B4"));
+                      noteView.setTextSize(14);
+                      noteView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                      noteView.setGravity(Gravity.CENTER);
+                      noteView.setMaxLines(2);
+                      noteView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                      LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                      );
+                      nLp.topMargin = dp(8);
+                      nLp.leftMargin = dp(20);
+                      nLp.rightMargin = dp(20);
+                      root.addView(noteView, nLp);
                   }
-                  TextView toneView = new TextView(this);
-                  toneView.setText(toneMeta);
-                  toneView.setTextColor(Color.parseColor("#00D68F"));
-                  toneView.setTextSize(12);
-                  toneView.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                  );
-                  tLp.topMargin = dp(6);
-                  card.addView(toneView, tLp);
 
-                  TextView subView = new TextView(this);
-                  subView.setText(
-                      challengesEnabled
-                          ? "Unlock & complete your wake challenge in LEARVEXA to stop"
-                          : "Alarm is ringing — choose an action below"
-                  );
-                  subView.setTextColor(Color.parseColor("#929B9B"));
-                  subView.setTextSize(13);
-                  subView.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                  );
-                  subLp.topMargin = dp(6);
-                  card.addView(subView, subLp);
+                  if (challengesEnabled) {
+                      TextView challengeHint = new TextView(this);
+                      challengeHint.setText("Unlock to complete wake challenge");
+                      challengeHint.setTextColor(Color.parseColor("#7DD9BC"));
+                      challengeHint.setTextSize(13);
+                      challengeHint.setGravity(Gravity.CENTER);
+                      LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                      );
+                      chLp.topMargin = dp(8);
+                      root.addView(challengeHint, chLp);
+                  }
 
                   TextView warnView = new TextView(this);
-                  warnView.setText("Custom ringtone unavailable — playing fallback alarm tone.");
-                  warnView.setTextColor(Color.parseColor("#FBBF24"));
+                  warnView.setText("Fallback alarm tone active");
+                  warnView.setTextColor(Color.parseColor("#FCD34D"));
                   warnView.setTextSize(12);
                   warnView.setGravity(Gravity.CENTER);
                   warnView.setVisibility(LearvexaAlarmService.didUseCustomFallback() ? View.VISIBLE : View.GONE);
                   LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                   );
-                  wLp.topMargin = dp(10);
-                  card.addView(warnView, wLp);
+                  wLp.topMargin = dp(12);
+                  root.addView(warnView, wLp);
                   if (fallbackCheckRunnable != null) {
                       fallbackHandler.removeCallbacks(fallbackCheckRunnable);
                   }
@@ -2995,46 +3330,53 @@ jobs:
                   };
                   fallbackHandler.postDelayed(fallbackCheckRunnable, 750L);
 
-                  root.addView(card, cardLp);
-
                   View bottomSpacer = new View(this);
-                  root.addView(bottomSpacer, new LinearLayout.LayoutParams(1, 0, 1.2f));
+                  root.addView(bottomSpacer, new LinearLayout.LayoutParams(1, 0, 1.35f));
 
-                  Button primaryBtn = null;
                   if (challengesEnabled) {
-                      primaryBtn = new Button(this);
-                      primaryBtn.setText("OPEN CHALLENGE & STOP");
+                      Button primaryBtn = new Button(this);
+                      primaryBtn.setText("Open Challenge & Stop");
                       primaryBtn.setAllCaps(false);
-                      primaryBtn.setTextColor(Color.parseColor("#050607"));
+                      primaryBtn.setTextColor(Color.parseColor("#061310"));
                       primaryBtn.setTextSize(16);
-                      primaryBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                      primaryBtn.setBackground(roundedBg(Color.parseColor("#00D68F"), 18, 0, 0));
+                      primaryBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                      primaryBtn.setLetterSpacing(0.02f);
+                      primaryBtn.setBackground(roundedBg(Color.parseColor("#00D68F"), 99, 0, 0));
+                      primaryBtn.setStateListAnimator(null);
                       LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, dp(60)
+                          LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
                       );
                       primaryBtn.setOnClickListener(v -> handlePrimaryAction());
                       root.addView(primaryBtn, pLp);
                   } else {
-                      // Single-screen accidental-dismiss guard: press & hold 650ms (with smooth emerald fill)
+                      // Single-screen accidental-dismiss guard: GPU-only scaleX fill over 650ms (zero layout thrash)
                       final FrameLayout holdWrap = new FrameLayout(this);
-                      holdWrap.setBackground(roundedBg(Color.parseColor("#112621"), 18, Color.parseColor("#6600D68F"), 1));
+                      holdWrap.setBackground(roundedBg(Color.parseColor("#2400D68F"), 99, Color.parseColor("#5500D68F"), 1));
+                      holdWrap.setClipChildren(true);
+                      holdWrap.setClipToOutline(true);
                       holdWrap.setClickable(true);
                       holdWrap.setFocusable(true);
-                      holdWrap.setContentDescription("Hold to stop alarm");
+                      holdWrap.setContentDescription("Hold to dismiss alarm");
                       LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, dp(62)
+                          LinearLayout.LayoutParams.MATCH_PARENT, dp(60)
                       );
 
                       final View progressFill = new View(this);
-                      progressFill.setBackground(roundedBg(Color.parseColor("#00D68F"), 17, 0, 0));
-                      FrameLayout.LayoutParams fillLp = new FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT);
+                      progressFill.setBackground(roundedBg(Color.parseColor("#00D68F"), 99, 0, 0));
+                      progressFill.setPivotX(0f);
+                      progressFill.setScaleX(0f);
+                      progressFill.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                      FrameLayout.LayoutParams fillLp = new FrameLayout.LayoutParams(
+                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                      );
                       holdWrap.addView(progressFill, fillLp);
 
                       final TextView holdLabel = new TextView(this);
-                      holdLabel.setText("HOLD TO STOP ALARM");
-                      holdLabel.setTextColor(Color.parseColor("#F5F7F7"));
+                      holdLabel.setText("Hold to Dismiss");
+                      holdLabel.setTextColor(Color.parseColor("#ECFBF5"));
                       holdLabel.setTextSize(16);
-                      holdLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                      holdLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                      holdLabel.setLetterSpacing(0.03f);
                       holdLabel.setGravity(Gravity.CENTER);
                       holdWrap.addView(holdLabel, new FrameLayout.LayoutParams(
                           FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
@@ -3050,18 +3392,15 @@ jobs:
                               if (holdStartRef[0] == 0L || holdDoneRef[0] || actionHandled) return;
                               long elapsed = System.currentTimeMillis() - holdStartRef[0];
                               float frac = Math.min(1f, (float) elapsed / (float) holdDurationMs);
-                              int targetW = Math.round(holdWrap.getWidth() * frac);
-                              FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) progressFill.getLayoutParams();
-                              lp.width = targetW;
-                              progressFill.setLayoutParams(lp);
-                              if (frac >= 0.45f) {
-                                  holdLabel.setTextColor(Color.parseColor("#050607"));
+                              progressFill.setScaleX(frac);
+                              if (frac >= 0.48f) {
+                                  holdLabel.setTextColor(Color.parseColor("#051510"));
                               }
                               if (frac >= 1f) {
                                   holdDoneRef[0] = true;
                                   handlePrimaryAction();
                               } else {
-                                  fallbackHandler.postDelayed(this, 16L);
+                                  holdWrap.postOnAnimation(this);
                               }
                           }
                       };
@@ -3071,18 +3410,16 @@ jobs:
                               if (actionHandled) return true;
                               holdDoneRef[0] = false;
                               holdStartRef[0] = System.currentTimeMillis();
-                              holdLabel.setText("KEEP HOLDING...");
-                              fallbackHandler.post(holdTickRef[0]);
+                              holdLabel.setText("Keep holding...");
+                              holdWrap.postOnAnimation(holdTickRef[0]);
                               return true;
                           } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                               if (!holdDoneRef[0]) {
                                   holdStartRef[0] = 0L;
-                                  fallbackHandler.removeCallbacks(holdTickRef[0]);
-                                  FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) progressFill.getLayoutParams();
-                                  lp.width = 0;
-                                  progressFill.setLayoutParams(lp);
-                                  holdLabel.setTextColor(Color.parseColor("#F5F7F7"));
-                                  holdLabel.setText("HOLD TO STOP ALARM");
+                                  holdWrap.removeCallbacks(holdTickRef[0]);
+                                  progressFill.setScaleX(0f);
+                                  holdLabel.setTextColor(Color.parseColor("#ECFBF5"));
+                                  holdLabel.setText("Hold to Dismiss");
                               }
                               return true;
                           }
@@ -3093,24 +3430,25 @@ jobs:
                       root.addView(holdWrap, pLp);
 
                       TextView holdHint = new TextView(this);
-                      holdHint.setText("Hold to stop · prevents accidental dismiss");
-                      holdHint.setTextColor(Color.parseColor("#6B7474"));
-                      holdHint.setTextSize(11);
+                      holdHint.setText("Press and hold to dismiss");
+                      holdHint.setTextColor(Color.parseColor("#7E9895"));
+                      holdHint.setTextSize(12);
                       holdHint.setGravity(Gravity.CENTER);
                       LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                       );
-                      hLp.topMargin = dp(6);
+                      hLp.topMargin = dp(8);
                       root.addView(holdHint, hLp);
                   }
 
-                  if (snoozeEnabled) {
+                  boolean canSnoozeNow = snoozeEnabled && (maxSnoozeCount <= 0 || snoozeCount < maxSnoozeCount);
+                  if (canSnoozeNow) {
                       LinearLayout snoozeRow = new LinearLayout(this);
                       snoozeRow.setOrientation(LinearLayout.HORIZONTAL);
                       LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
                       );
-                      rowLp.topMargin = dp(14);
+                      rowLp.topMargin = dp(18);
 
                       final int primaryMins = snoozeMinutes;
                       final int altMins = (snoozeMinutes == 5) ? 10 : 5;
@@ -3118,12 +3456,13 @@ jobs:
                       Button snoozeBtn = new Button(this);
                       snoozeBtn.setText("Snooze " + primaryMins + " min");
                       snoozeBtn.setAllCaps(false);
-                      snoozeBtn.setTextColor(Color.parseColor("#F5F7F7"));
+                      snoozeBtn.setTextColor(Color.parseColor("#E6F0EE"));
                       snoozeBtn.setTextSize(15);
-                      snoozeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                      snoozeBtn.setBackground(roundedBg(Color.parseColor("#121719"), 16, Color.parseColor("#33FFFFFF"), 1));
+                      snoozeBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                      snoozeBtn.setBackground(roundedBg(Color.parseColor("#1FFFFFFF"), 99, Color.parseColor("#33FFFFFF"), 1));
+                      snoozeBtn.setStateListAnimator(null);
                       LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                          0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f
+                          0, LinearLayout.LayoutParams.MATCH_PARENT, 1.45f
                       );
                       snoozeBtn.setOnClickListener(v -> handleSnoozeAction(primaryMins));
                       snoozeRow.addView(snoozeBtn, sLp);
@@ -3131,12 +3470,13 @@ jobs:
                       Button altSnoozeBtn = new Button(this);
                       altSnoozeBtn.setText("+" + altMins + "m");
                       altSnoozeBtn.setAllCaps(false);
-                      altSnoozeBtn.setTextColor(Color.parseColor("#929B9B"));
+                      altSnoozeBtn.setTextColor(Color.parseColor("#B5C8C5"));
                       altSnoozeBtn.setTextSize(14);
-                      altSnoozeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                      altSnoozeBtn.setBackground(roundedBg(Color.parseColor("#0D1012"), 16, Color.parseColor("#24FFFFFF"), 1));
+                      altSnoozeBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                      altSnoozeBtn.setBackground(roundedBg(Color.parseColor("#14FFFFFF"), 99, Color.parseColor("#24FFFFFF"), 1));
+                      altSnoozeBtn.setStateListAnimator(null);
                       LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
-                          0, LinearLayout.LayoutParams.MATCH_PARENT, 0.6f
+                          0, LinearLayout.LayoutParams.MATCH_PARENT, 0.55f
                       );
                       aLp.leftMargin = dp(10);
                       altSnoozeBtn.setOnClickListener(v -> handleSnoozeAction(altMins));
@@ -3231,14 +3571,22 @@ jobs:
                   );
                   LearvexaAlarmReceiver.recordPendingMission(this, baseId, cleanLbl, timeStr);
                   // Do NOT call clearActiveAlarm(this) here — keep Activity & Service alive until startActivity() runs!
-                  Toast.makeText(this, "Alarm stopped — opening Mission", Toast.LENGTH_SHORT).show();
+                  boolean isSilentSystemAlarm = "test_lockscreen".equals(baseId) || "nap_timer".equals(baseId);
+                  Toast.makeText(
+                      this,
+                      isSilentSystemAlarm ? "Alarm stopped" : "Alarm stopped — opening Mission",
+                      Toast.LENGTH_SHORT
+                  ).show();
                   openMainAppWithAction("dismissed", false);
               }
 
               private void handleSnoozeAction(int chosenMinutes) {
                   if (actionHandled || !snoozeEnabled) return;
+                  if (maxSnoozeCount > 0 && snoozeCount >= maxSnoozeCount) return;
                   actionHandled = true;
                   int mins = Math.max(1, chosenMinutes);
+                  int nextSnoozeCount = snoozeCount + 1;
+                  boolean nextGradual = gradualVolume || gradualAfterSnooze;
                   String baseId = LearvexaAlarmReceiver.normalizeBaseAlarmId(alarmId);
                   String cleanLbl = LearvexaAlarmReceiver.cleanAlarmLabel(label);
                   LearvexaAlarmReceiver.clearTriggerDebounce(baseId);
@@ -3248,9 +3596,10 @@ jobs:
                   nextCal.setTimeInMillis(nextMs);
                   String wakeHHMM = String.format(Locale.US, "%02d:%02d", nextCal.get(Calendar.HOUR_OF_DAY), nextCal.get(Calendar.MINUTE));
                   LearvexaAlarmReceiver.saveNativeSnooze(
-                      this, baseId, cleanLbl, wakeHHMM, challengesEnabled, snoozeEnabled, mins, nextMs,
+                      this, baseId, cleanLbl, wakeHHMM, challengesEnabled, snoozeEnabled, mins,
+                      maxSnoozeCount, nextSnoozeCount, nextMs,
                       soundId, soundName, customRingtonePath, customRingtoneName, alertMode, vibration,
-                      vibrationMode, volumePercent, highVolumeBoost, gradualVolume
+                      vibrationMode, volumePercent, highVolumeBoost, nextGradual, gradualAfterSnooze
                   );
                   LearvexaAlarmReceiver.recordPendingEvent(
                       this, "snoozed", baseId, cleanLbl, wakeHHMM, mins, nextMs
@@ -3263,6 +3612,8 @@ jobs:
                       challengesEnabled,
                       snoozeEnabled,
                       mins,
+                      maxSnoozeCount,
+                      nextSnoozeCount,
                       nextMs,
                       false,
                       soundId,
@@ -3274,7 +3625,8 @@ jobs:
                       vibrationMode,
                       volumePercent,
                       highVolumeBoost,
-                      gradualVolume,
+                      nextGradual,
+                      gradualAfterSnooze,
                       true
                   );
                   LearvexaAlarmReceiver.postSnoozeCountdownNotification(this, baseId, cleanLbl, mins, nextMs);
@@ -3727,6 +4079,9 @@ jobs:
                   return out;
               }
 
+              private static volatile String cachedHomePkg = "";
+              private static volatile long cachedHomePkgAtMs = 0L;
+
               public static boolean isProtectedSystemPackage(Context ctx, String pkg) {
                   if (pkg == null || pkg.isEmpty()) return true;
                   if (pkg.equals(ctx.getPackageName())) return true;
@@ -3744,16 +4099,22 @@ jobs:
                       || lower.contains("permissioncontroller")) {
                       return true;
                   }
-                  try {
-                      Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-                      homeIntent.addCategory(Intent.CATEGORY_HOME);
-                      ResolveInfo ri = ctx.getPackageManager().resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
-                      if (ri != null && ri.activityInfo != null && pkg.equals(ri.activityInfo.packageName)) {
-                          return true;
+                  long now = System.currentTimeMillis();
+                  String homePkg = cachedHomePkg;
+                  if (homePkg.isEmpty() || now - cachedHomePkgAtMs > 60_000L) {
+                      try {
+                          Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+                          homeIntent.addCategory(Intent.CATEGORY_HOME);
+                          ResolveInfo ri = ctx.getPackageManager().resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
+                          if (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null) {
+                              homePkg = ri.activityInfo.packageName;
+                              cachedHomePkg = homePkg;
+                              cachedHomePkgAtMs = now;
+                          }
+                      } catch (Exception ignored) {
                       }
-                  } catch (Exception ignored) {
                   }
-                  return false;
+                  return !homePkg.isEmpty() && pkg.equals(homePkg);
               }
 
               private String resolveAppLabel(String pkg) {
@@ -4199,6 +4560,10 @@ jobs:
                   "        registerPlugin(LearvexaAlarmPlugin.class);\n"
                   "        registerPlugin(LearvexaAppBlockerPlugin.class);\n"
                   "        super.onCreate(savedInstanceState);\n"
+                  "        try {\n"
+                  "            LearvexaAlarmReceiver.ensureChannels(this);\n"
+                  "        } catch (Exception ignored) {\n"
+                  "        }\n"
                   "    }\n\n"
                   "    @Override\n"
                   "    public void onStart() {\n"

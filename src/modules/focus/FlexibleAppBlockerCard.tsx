@@ -22,6 +22,10 @@ import {
   requestNativeBlockerBatteryExemption,
   resetNativeAppBlockerStats,
 } from '../../core/nativeAndroid';
+import {
+  FocusGuideVariant,
+  FocusPermissionGuideSheet,
+} from './FocusPermissionGuideSheet';
 
 interface FlexibleAppBlockerCardProps {
   enabled: boolean;
@@ -74,6 +78,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
   const [filter, setFilter] = useState<PickerFilter>('all');
   const [draftPackages, setDraftPackages] = useState<Set<string>>(() => new Set(blockedPackages));
   const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
+  const [guideVariant, setGuideVariant] = useState<FocusGuideVariant | null>(null);
 
   const refreshStatus = useCallback(async () => {
     if (!isNative) {
@@ -265,9 +270,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        void openNativeAccessibilitySettings();
-                      }}
+                      onClick={() => setGuideVariant('blocker_accessibility')}
                       className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-amber-400 text-[#050607] text-[11px] font-semibold hover:bg-amber-300 transition-colors"
                     >
                       Enable
@@ -285,9 +288,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        void requestNativeBlockerBatteryExemption();
-                      }}
+                      onClick={() => setGuideVariant('blocker_battery')}
                       className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-amber-400 text-[#050607] text-[11px] font-semibold hover:bg-amber-300 transition-colors"
                     >
                       Fix
@@ -591,6 +592,19 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
           </div>
         </div>
       )}
+
+      <FocusPermissionGuideSheet
+        variant={guideVariant}
+        onDismiss={() => setGuideVariant(null)}
+        onConfirm={(v) => {
+          setGuideVariant(null);
+          if (v === 'blocker_accessibility') {
+            void openNativeAccessibilitySettings();
+          } else if (v === 'blocker_battery') {
+            void requestNativeBlockerBatteryExemption();
+          }
+        }}
+      />
     </>
   );
 };

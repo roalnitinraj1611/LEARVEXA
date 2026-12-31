@@ -28,6 +28,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const startSeqRef = useRef(0);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [torchSupported, setTorchSupported] = useState(false);
@@ -55,12 +57,22 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       }
       streamRef.current = null;
     }
-    setTorchOn(false);
-    setTorchSupported(false);
+    if (videoRef.current) {
+      try {
+        videoRef.current.srcObject = null;
+      } catch {
+        // ignore
+      }
+    }
+    if (mountedRef.current) {
+      setTorchOn(false);
+      setTorchSupported(false);
+    }
   }, []);
 
   const startCamera = useCallback(
     async (mode: 'environment' | 'user') => {
+      const seq = ++startSeqRef.current;
       stopStream();
       setCameraState('requesting');
       setErrorMessage('');
@@ -83,11 +95,24 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           audio: false,
         });
 
+        // If modal unmounted or a newer startCamera() call superseded this one, release immediately
+        if (!mountedRef.current || seq !== startSeqRef.current) {
+          for (const track of stream.getTracks()) {
+            try {
+              track.stop();
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
         }
+        if (!mountedRef.current || seq !== startSeqRef.current) return;
 
         const track = stream.getVideoTracks()[0];
         if (track && typeof track.getCapabilities === 'function') {
@@ -97,6 +122,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
         setCameraState('ready');
       } catch (err) {
+        if (!mountedRef.current || seq !== startSeqRef.current) return;
         const name = err instanceof DOMException ? err.name : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setCameraState('denied');
@@ -127,8 +153,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   );
 
   useEffect(() => {
-    startCamera(facingMode);
+    mountedRef.current = true;
+    void startCamera(facingMode);
     return () => {
+      mountedRef.current = false;
+      startSeqRef.current += 1;
       stopStream();
     };
   }, [facingMode, startCamera, stopStream]);

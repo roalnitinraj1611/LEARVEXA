@@ -150,9 +150,9 @@ export function evaluateBodmasExpression(
 
   // BODMAS Grammar:
   // expr       := term (('+' | '-') term)*
-  // term       := power (('*' | '/') power)*
-  // power      := unary ('^' power)?         (right-associative)
-  // unary      := ('+' | '-') unary | postfix
+  // term       := unary (('*' | '/') unary)*
+  // unary      := ('+' | '-') unary | power
+  // power      := postfix ('^' unary)?       (right-associative, binds tighter than unary -)
   // postfix    := primary ('!' | '%')*
   // primary    := num | const | func '(' expr ')' | '(' expr ')'
 
@@ -167,10 +167,10 @@ export function evaluateBodmasExpression(
   }
 
   function parseTerm(): number {
-    let left = parsePower();
+    let left = parseUnary();
     while (peek()?.type === 'op' && (peek() as { type: 'op'; value: string }).value.match(/^[*/]$/)) {
       const op = (consume() as { type: 'op'; value: string }).value;
-      const right = parsePower();
+      const right = parseUnary();
       if (op === '*') {
         left = left * right;
       } else {
@@ -181,19 +181,6 @@ export function evaluateBodmasExpression(
     return left;
   }
 
-  function parsePower(): number {
-    const base = parseUnary();
-    const next = peek();
-    if (next?.type === 'op' && next.value === '^') {
-      consume();
-      const exp = parsePower();
-      const res = Math.pow(base, exp);
-      if (!Number.isFinite(res)) throw new Error('Power domain error');
-      return res;
-    }
-    return base;
-  }
-
   function parseUnary(): number {
     const next = peek();
     if (next?.type === 'op' && (next.value === '+' || next.value === '-')) {
@@ -201,12 +188,29 @@ export function evaluateBodmasExpression(
       const val = parseUnary();
       return next.value === '-' ? -val : val;
     }
-    return parsePostfix();
+    return parsePower();
+  }
+
+  function parsePower(): number {
+    const base = parsePostfix();
+    const next = peek();
+    if (next?.type === 'op' && next.value === '^') {
+      consume();
+      const exp = parseUnary();
+      const res = Math.pow(base, exp);
+      if (!Number.isFinite(res)) throw new Error('Power domain error');
+      return res;
+    }
+    return base;
   }
 
   function parsePostfix(): number {
     let val = parsePrimary();
-    while (peek()?.type === 'op' && (peek()?.type === 'op' && ((peek() as { type: 'op'; value: string }).value === '!' || (peek() as { type: 'op'; value: string }).value === '%'))) {
+    while (
+      peek()?.type === 'op' &&
+      ((peek() as { type: 'op'; value: string }).value === '!' ||
+        (peek() as { type: 'op'; value: string }).value === '%')
+    ) {
       const op = (consume() as { type: 'op'; value: string }).value;
       if (op === '!') {
         val = factorial(val);
