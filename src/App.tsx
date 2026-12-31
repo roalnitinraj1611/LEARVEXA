@@ -126,20 +126,56 @@ import {
 } from './core/attendanceEngine';
 import { getEnabledMainModules } from './core/moduleControls';
 import { DashboardView } from './modules/dashboard/DashboardView';
-import { FocusLockView } from './modules/focus/FocusLockView';
 import { FocusLockOverlay } from './modules/focus/FocusLockOverlay';
-import { SmartAlarmView } from './modules/alarm/SmartAlarmView';
-import { PdfLibraryView } from './modules/pdf/PdfLibraryView';
-import { DocumentScannerView } from './modules/scanner/DocumentScannerView';
-import { TimetableView } from './modules/timetable/TimetableView';
-import { LibraryAttendanceView } from './modules/attendance/LibraryAttendanceView';
-import { CalculatorView } from './modules/calculator/CalculatorView';
-import { CalcSpeedMasterView } from './modules/calcspeed/CalcSpeedMasterView';
-import { AnalyticsView } from './modules/analytics/AnalyticsView';
-import { JobUtilityCenterView } from './modules/jobutility/JobUtilityCenterView';
-import { SettingsView } from './modules/settings/SettingsView';
-import { HealthHubView } from './modules/vitalpro/HealthHubView';
-import { StudyPlanMasterView } from './modules/studyplan/StudyPlanMasterView';
+const FocusLockView = React.lazy(() =>
+  import('./modules/focus/FocusLockView').then((m) => ({ default: m.FocusLockView }))
+);
+const SmartAlarmView = React.lazy(() =>
+  import('./modules/alarm/SmartAlarmView').then((m) => ({ default: m.SmartAlarmView }))
+);
+const PdfLibraryView = React.lazy(() =>
+  import('./modules/pdf/PdfLibraryView').then((m) => ({ default: m.PdfLibraryView }))
+);
+const DocumentScannerView = React.lazy(() =>
+  import('./modules/scanner/DocumentScannerView').then((m) => ({
+    default: m.DocumentScannerView,
+  }))
+);
+const TimetableView = React.lazy(() =>
+  import('./modules/timetable/TimetableView').then((m) => ({ default: m.TimetableView }))
+);
+const LibraryAttendanceView = React.lazy(() =>
+  import('./modules/attendance/LibraryAttendanceView').then((m) => ({
+    default: m.LibraryAttendanceView,
+  }))
+);
+const CalculatorView = React.lazy(() =>
+  import('./modules/calculator/CalculatorView').then((m) => ({ default: m.CalculatorView }))
+);
+const CalcSpeedMasterView = React.lazy(() =>
+  import('./modules/calcspeed/CalcSpeedMasterView').then((m) => ({
+    default: m.CalcSpeedMasterView,
+  }))
+);
+const AnalyticsView = React.lazy(() =>
+  import('./modules/analytics/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const JobUtilityCenterView = React.lazy(() =>
+  import('./modules/jobutility/JobUtilityCenterView').then((m) => ({
+    default: m.JobUtilityCenterView,
+  }))
+);
+const SettingsView = React.lazy(() =>
+  import('./modules/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const HealthHubView = React.lazy(() =>
+  import('./modules/vitalpro/HealthHubView').then((m) => ({ default: m.HealthHubView }))
+);
+const StudyPlanMasterView = React.lazy(() =>
+  import('./modules/studyplan/StudyPlanMasterView').then((m) => ({
+    default: m.StudyPlanMasterView,
+  }))
+);
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -2465,6 +2501,16 @@ export default function App() {
             />
           )}
 
+          <React.Suspense
+            fallback={
+              <div className="min-h-[45vh] flex items-center justify-center">
+                <div className="flex flex-col items-center gap-3 text-[#929B9B]">
+                  <div className="w-7 h-7 rounded-full border-2 border-white/[0.12] border-t-[#00D68F] animate-spin" />
+                  <span className="text-xs font-medium">Opening…</span>
+                </div>
+              </div>
+            }
+          >
           {activeSection === 'focus' && (
             <FocusLockView
               db={db}
@@ -3452,6 +3498,7 @@ export default function App() {
               }}
             />
           )}
+          </React.Suspense>
           </ErrorBoundary>
           <footer className="mt-10 pt-5 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B]/80 lg:hidden whitespace-nowrap">
             <span>Made in India</span>

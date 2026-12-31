@@ -11,6 +11,13 @@ import {
   RotateCcw,
   Crown,
   Image as ImageIcon,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  LayoutGrid,
+  Search,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -131,6 +138,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmResetSettings, setConfirmResetSettings] = useState(false);
   const [confirmClearVital, setConfirmClearVital] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [openSection, setOpenSection] = useState<
+    'profile' | 'preferences' | 'attendance' | 'modules' | 'reset' | null
+  >(null);
 
   useEffect(() => {
     setProfileForm(db.profile);
@@ -296,50 +307,234 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     e.target.value = '';
   };
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedQuery.length > 0;
+
+  const sectionKeywords = {
+    profile:
+      'profile name student exam goal date target daily minutes subjects categories study',
+    preferences:
+      'preferences notifications alerts focus lock pause fullscreen sound wallpaper background clock orientation theme dark light display alarm',
+    attendance:
+      'library attendance rules hours half full day time pass preset label holiday weekly off streak',
+    modules:
+      'modules sections health tools hide show dashboard scanner pdf calculator alarm yoga sleep water',
+    permissions:
+      'permissions notification camera microphone location gps battery exact alarm overlay dnd',
+    backup:
+      'backup restore export import json csv data install pwa reset delete clear',
+    reset:
+      'reset defaults settings only restore factory safe',
+    guide: 'about guide help manual offline privacy',
+  };
+
+  const matchesSection = (key: keyof typeof sectionKeywords) =>
+    !isSearching || sectionKeywords[key].includes(normalizedQuery);
+
+  const toggleSection = (
+    key: 'profile' | 'preferences' | 'attendance' | 'modules' | 'reset'
+  ) => {
+    setOpenSection((prev) => (prev === key ? null : key));
+  };
+
+  const isSectionOpen = (
+    key: 'profile' | 'preferences' | 'attendance' | 'modules' | 'reset'
+  ) => (isSearching ? matchesSection(key) : openSection === key);
+
+  const dailyHrs = Math.round(((db.profile.dailyStudyTargetMinutes || 0) / 60) * 10) / 10;
+  const profileSummary = [
+    db.profile.examGoal || 'Goal not set',
+    dailyHrs > 0 ? `${dailyHrs}h/day` : null,
+    `${db.subjects.length} ${db.subjects.length === 1 ? 'subject' : 'subjects'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const themeLabel = db.vitalPro.themeMode === 'light' ? 'Light' : 'Dark';
+  const orientRaw = db.preferences.focusOrientationMode ?? 'portrait';
+  const orientLabel =
+    orientRaw === 'landscape'
+      ? 'Landscape'
+      : orientRaw === 'auto'
+        ? 'Auto'
+        : 'Portrait';
+  const prefsSummary = [
+    themeLabel,
+    orientLabel,
+    db.preferences.notificationsEnabled ? 'Alerts on' : 'Alerts off',
+  ].join(' · ');
+
+  const halfHrs = (db.attendanceSettings.durationHalfDayMinMinutes ?? 300) / 60;
+  const fullHrs = (db.attendanceSettings.durationFullDayMinMinutes ?? 480) / 60;
+  const holidayCount = db.attendanceSettings.holidayDates?.length || 0;
+  const attendanceSummary = [
+    `Half ${halfHrs}h`,
+    `Full ${fullHrs}h`,
+    `${holidayCount} ${holidayCount === 1 ? 'holiday' : 'holidays'}`,
+  ].join(' · ');
+
+  const enabledMainCount = getEnabledMainModules(db.preferences).size;
+  const enabledHealthCount = getEnabledHealthModules(db.vitalPro.settings).size;
+  const modulesSummary = `${enabledMainCount} main · ${enabledHealthCount} health active`;
+
+  const grantedPermCount = PERMISSION_ITEMS.filter(
+    (p) => permStates[p.id] === 'granted'
+  ).length;
+  const permissionsSummary =
+    PERMISSION_ITEMS.length > 0 && Object.keys(permStates).length > 0
+      ? `${grantedPermCount} of ${PERMISSION_ITEMS.length} ready`
+      : 'Check device access';
+
+  const backupSummary = lastBackupIso
+    ? `Saved ${new Date(lastBackupIso).toLocaleDateString()}`
+    : 'Not backed up yet';
+
+  const studentInitial = (db.profile.fullName || 'S').trim().charAt(0).toUpperCase();
+  const hasAnySearchMatch =
+    matchesSection('profile') ||
+    matchesSection('preferences') ||
+    matchesSection('attendance') ||
+    matchesSection('modules') ||
+    matchesSection('permissions') ||
+    matchesSection('backup') ||
+    matchesSection('reset') ||
+    matchesSection('guide');
+
   return (
-    <div className="space-y-6 pb-8">
-      <div className="border-b border-white/[0.08] pb-4">
-        <h1 className="text-2xl font-semibold text-[#F5F7F7]">Settings</h1>
-        <p className="mt-1 text-sm text-[#929B9B]">
-          Profile, preferences, permissions &amp; backup.
-        </p>
+    <div className="space-y-5 pb-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-[#F5F7F7]">Settings</h1>
+          <p className="mt-1 text-xs sm:text-sm text-[#929B9B]">
+            Quick overview · Tap any card to adjust
+          </p>
+        </div>
+
+        <div className="relative w-full sm:w-64 shrink-0">
+          <Search className="w-4 h-4 text-[#929B9B] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search settings..."
+            aria-label="Search settings"
+            className="w-full min-h-[44px] rounded-xl bg-[#121719] border border-white/[0.08] pl-10 pr-10 text-sm text-[#F5F7F7] placeholder:text-[#929B9B] focus:outline-none focus:border-[#00D68F]/60"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[#929B9B] hover:text-[#F5F7F7]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Sub-navigation tabs */}
-      <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1">
-        {(
-          [
-            { id: 'general', label: 'Profile' },
-            { id: 'permissions', label: 'Permissions' },
-            { id: 'backup', label: 'Backup' },
-            { id: 'guide', label: 'About' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`min-h-[44px] px-4 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 active:scale-95 ${
-              activeTab === tab.id
-                ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
-                : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {!isSearching && (
+        <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1">
+          {(
+            [
+              { id: 'general', label: 'Overview' },
+              { id: 'permissions', label: 'Permissions' },
+              { id: 'backup', label: 'Backup' },
+              { id: 'guide', label: 'About' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[44px] px-4 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 active:scale-95 ${
+                activeTab === tab.id
+                  ? 'bg-[#00D68F]/15 border-[#00D68F] text-[#00D68F]'
+                  : 'bg-[#121719] border-white/[0.08] text-[#929B9B] hover:text-[#F5F7F7]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {activeTab === 'general' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* User Profile */}
-          <div className="lg:col-span-7 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <User className="w-5 h-5 text-[#00D68F]" />
-              <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Student Profile & Exam Goal
-              </h2>
+      {isSearching && !hasAnySearchMatch && (
+        <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 text-center space-y-2">
+          <p className="text-sm font-medium text-[#F5F7F7]">
+            No settings matched &ldquo;{searchQuery.trim()}&rdquo;
+          </p>
+          <p className="text-xs text-[#929B9B]">
+            Try searching for focus, alarm, theme, holiday, backup, or permissions.
+          </p>
+        </div>
+      )}
+
+      {(isSearching || activeTab === 'general') && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-start">
+          {/* Compact Profile Snapshot Header */}
+          {!isSearching && (
+            <div className="md:col-span-2 rounded-2xl bg-[#121719] border border-white/[0.08] p-4 sm:p-5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-[#0D1012] border border-[#00D68F]/30 flex items-center justify-center text-base font-semibold text-[#00D68F] shrink-0">
+                  {studentInitial}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-[#F5F7F7] truncate">
+                    {db.profile.fullName || 'Student'}
+                  </p>
+                  <p className="text-xs text-[#929B9B] truncate mt-0.5 tabular-nums">
+                    {profileSummary}
+                    {db.profile.examDate ? ` · ${db.profile.examDate}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleSection('profile')}
+                className="min-h-[44px] px-4 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-semibold text-[#F5F7F7] hover:border-[#00D68F]/50 transition-colors whitespace-nowrap shrink-0"
+              >
+                {openSection === 'profile' ? 'Done' : 'Edit'}
+              </button>
             </div>
+          )}
+
+          {/* User Profile & Subjects Collapsible Card */}
+          {matchesSection('profile') && (
+            <div
+              className={`rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden ${
+                isSectionOpen('profile') ? 'md:col-span-2' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSection('profile')}
+                aria-expanded={isSectionOpen('profile')}
+                className="w-full min-h-[68px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                      Profile &amp; Subjects
+                    </h2>
+                    <p className="text-xs text-[#929B9B] truncate mt-0.5 tabular-nums">
+                      {profileSummary}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#929B9B] shrink-0 transition-transform duration-200 ${
+                    isSectionOpen('profile') ? 'rotate-180 text-[#00D68F]' : ''
+                  }`}
+                />
+              </button>
+
+              {isSectionOpen('profile') && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-white/[0.06] space-y-4">
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -548,14 +743,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
             )}
-          </div>
+                </div>
+              )}
+            </div>
+          )}
 
-          {/* Preferences */}
-          <div className="lg:col-span-5 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <h2 className="text-base font-semibold text-[#F5F7F7]">
-              Focus, Alarm & Display Preferences
-            </h2>
-            <div className="space-y-3 text-sm">
+          {/* Preferences Collapsible Card */}
+          {matchesSection('preferences') && (
+            <div
+              className={`rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden ${
+                isSectionOpen('preferences') ? 'md:col-span-2' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSection('preferences')}
+                aria-expanded={isSectionOpen('preferences')}
+                className="w-full min-h-[68px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                      Focus, Alarm &amp; Display
+                    </h2>
+                    <p className="text-xs text-[#929B9B] truncate mt-0.5">
+                      {prefsSummary}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#929B9B] shrink-0 transition-transform duration-200 ${
+                    isSectionOpen('preferences') ? 'rotate-180 text-[#00D68F]' : ''
+                  }`}
+                />
+              </button>
+
+              {isSectionOpen('preferences') && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-white/[0.06] space-y-3 text-sm">
               <div className="p-3 rounded-xl bg-[#0D1012] space-y-2.5">
                 <label className="flex items-start justify-between gap-3">
                   <div>
@@ -1269,20 +1496,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
               </div>
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
-          {/* Library Duration Categories & Holidays */}
-          <div className="lg:col-span-12 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-[#F5F7F7]">
-                  Library Attendance Rules, Custom Names &amp; Holidays
-                </h2>
-                <p className="text-xs text-[#929B9B] mt-0.5">
-                  Attendance always marks PRESENT immediately on click. Customize hour limits and category names to fit your personal routine.
-                </p>
-              </div>
+          {/* Library Duration Categories & Holidays Collapsible Card */}
+          {matchesSection('attendance') && (
+            <div
+              className={`rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden ${
+                isSectionOpen('attendance') ? 'md:col-span-2' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSection('attendance')}
+                aria-expanded={isSectionOpen('attendance')}
+                className="w-full min-h-[68px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                      Library Attendance &amp; Holidays
+                    </h2>
+                    <p className="text-xs text-[#929B9B] truncate mt-0.5 tabular-nums">
+                      {attendanceSummary}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#929B9B] shrink-0 transition-transform duration-200 ${
+                    isSectionOpen('attendance') ? 'rotate-180 text-[#00D68F]' : ''
+                  }`}
+                />
+              </button>
+
+              {isSectionOpen('attendance') && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-white/[0.06] space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <p className="text-xs text-[#929B9B]">
+                      Attendance marks PRESENT immediately on tap. Adjust hour limits and custom names for your routine.
+                    </p>
               <button
                 type="button"
                 onClick={() =>
@@ -1584,18 +1841,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
             </div>
-          </div>
-
-          {/* App & Health Module Selection (Keep Only What You Need) */}
-          <div className="lg:col-span-12 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-6">
-            <div>
-              <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Choose Your App &amp; Health Modules
-              </h2>
-              <p className="text-xs text-[#929B9B] mt-0.5">
-                Show only the tools useful to you and hide the rest for a clean, distraction-free app. Nothing is deleted — turn any module back on anytime.
-              </p>
+                </div>
+              )}
             </div>
+          )}
+
+          {/* App & Health Module Selection Collapsible Card */}
+          {matchesSection('modules') && (
+            <div
+              className={`rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden ${
+                isSectionOpen('modules') ? 'md:col-span-2' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSection('modules')}
+                aria-expanded={isSectionOpen('modules')}
+                className="w-full min-h-[68px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                    <LayoutGrid className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                      App &amp; Health Modules
+                    </h2>
+                    <p className="text-xs text-[#929B9B] truncate mt-0.5 tabular-nums">
+                      {modulesSummary}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#929B9B] shrink-0 transition-transform duration-200 ${
+                    isSectionOpen('modules') ? 'rotate-180 text-[#00D68F]' : ''
+                  }`}
+                />
+              </button>
+
+              {isSectionOpen('modules') && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-white/[0.06] space-y-6">
+                  <p className="text-xs text-[#929B9B]">
+                    Show only the tools you use. Nothing is deleted — turn any module back on anytime.
+                  </p>
 
             {/* Main App Modules */}
             <div className="space-y-3">
@@ -1772,54 +2060,164 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 })}
               </div>
             </div>
-          </div>
-
-          {/* Safe Reset: Settings Only (keeps all user data untouched) */}
-          <div className="lg:col-span-12 rounded-2xl bg-[#121719] border border-white/[0.08] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Reset All Settings Only
-              </h2>
-              <p className="text-xs text-[#929B9B] mt-0.5">
-                Restores default preferences, theme, Focus Lock defaults, Library Attendance rules (5h / 8h &amp; default names), and shows all App &amp; Health modules. Your study data, PDFs, alarms, attendance logs, and health records stay 100% safe.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {!confirmResetSettings ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetSettings(true)}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-cyan-500/40 text-xs font-semibold text-cyan-400 hover:bg-cyan-500/10 inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reset Settings Only
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetSettingsOnly();
-                      setConfirmResetSettings(false);
-                      setSaveMessage(
-                        'All settings reset to defaults. Your study data, PDFs, and logs were preserved.'
-                      );
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-cyan-500 text-[#050607] text-xs font-semibold whitespace-nowrap"
-                  >
-                    Confirm Reset Settings
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetSettings(false)}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B]"
-                  >
-                    Cancel
-                  </button>
-                </>
+                </div>
               )}
             </div>
-          </div>
+          )}
+
+          {/* Quick Jump Card: Permissions */}
+          {matchesSection('permissions') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setActiveTab('permissions');
+              }}
+              className="w-full min-h-[68px] rounded-2xl bg-[#121719] border border-white/[0.08] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                    Permissions
+                  </h2>
+                  <p className="text-xs text-[#929B9B] truncate mt-0.5 tabular-nums">
+                    {permissionsSummary}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#929B9B] shrink-0" />
+            </button>
+          )}
+
+          {/* Quick Jump Card: Backup & Data */}
+          {matchesSection('backup') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setActiveTab('backup');
+              }}
+              className="w-full min-h-[68px] rounded-2xl bg-[#121719] border border-white/[0.08] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F] shrink-0">
+                  <Download className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                    Backup &amp; Data
+                  </h2>
+                  <p
+                    className={`text-xs truncate mt-0.5 tabular-nums ${
+                      lastBackupIso ? 'text-[#929B9B]' : 'text-amber-400'
+                    }`}
+                  >
+                    {backupSummary}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#929B9B] shrink-0" />
+            </button>
+          )}
+
+          {/* Quick Jump Card: About & Guide (shown during search) */}
+          {isSearching && matchesSection('guide') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setActiveTab('guide');
+              }}
+              className="w-full min-h-[68px] rounded-2xl bg-[#121719] border border-white/[0.08] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                  About &amp; User Guide
+                </h2>
+                <p className="text-xs text-[#929B9B] truncate mt-0.5">
+                  Offline privacy info &amp; tips
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#929B9B] shrink-0" />
+            </button>
+          )}
+
+          {/* Safe Reset: Settings Only (collapsed subtle card at bottom) */}
+          {matchesSection('reset') && (
+            <div className="md:col-span-2 rounded-2xl bg-[#121719] border border-white/[0.08] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleSection('reset')}
+                aria-expanded={isSectionOpen('reset')}
+                className="w-full min-h-[64px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#929B9B] shrink-0">
+                    <RotateCcw className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#F5F7F7] truncate">
+                      Reset Settings Only
+                    </h2>
+                    <p className="text-xs text-[#929B9B] truncate mt-0.5">
+                      Restores defaults · Study data &amp; PDFs stay safe
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#929B9B] shrink-0 transition-transform duration-200 ${
+                    isSectionOpen('reset') ? 'rotate-180 text-[#00D68F]' : ''
+                  }`}
+                />
+              </button>
+
+              {isSectionOpen('reset') && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="text-xs text-[#929B9B] leading-relaxed">
+                    Restores default preferences, theme, Focus Lock defaults, Library Attendance rules (5h / 8h &amp; default names), and shows all App &amp; Health modules. Your study data, PDFs, alarms, attendance logs, and health records stay 100% safe.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!confirmResetSettings ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetSettings(true)}
+                        className="min-h-[42px] px-4 rounded-xl bg-[#0D1012] border border-cyan-500/40 text-xs font-semibold text-cyan-400 hover:bg-cyan-500/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset Settings Only
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetSettingsOnly();
+                            setConfirmResetSettings(false);
+                            setSaveMessage(
+                              'All settings reset to defaults. Your study data, PDFs, and logs were preserved.'
+                            );
+                          }}
+                          className="min-h-[42px] px-4 rounded-xl bg-cyan-500 text-[#050607] text-xs font-semibold whitespace-nowrap"
+                        >
+                          Confirm Reset Settings
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetSettings(false)}
+                          className="min-h-[42px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.08] text-xs text-[#929B9B]"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
