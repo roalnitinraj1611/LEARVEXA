@@ -161,24 +161,24 @@ const GUIDE_CONTENT: Record<FocusGuideVariant, GuideCopy> = {
   },
   blocker_accessibility: {
     icon: ShieldCheck,
-    title: 'Enable Study App Blocker',
-    subtitle: 'Needed only to pause the apps you choose during Flexible Focus',
+    title: 'AccessibilityService Disclosure',
+    subtitle: 'Optional: LEARVEXA uses the Android AccessibilityService API only when you enable the Study App Blocker.',
     points: [
       {
-        label: 'Step 1',
-        detail: 'Tap Open Settings below, then open Downloaded / Installed apps.',
+        label: 'What is checked',
+        detail: 'Only detects when one of your selected distracting apps opens during an active Focus Lock session so you can be returned to study.',
       },
       {
-        label: 'Step 2',
-        detail: 'Select LEARVEXA Study App Blocker and turn the switch ON.',
+        label: 'Zero data collection',
+        detail: 'No screen text, passwords, messages, or personal data are ever read, stored, or sent off your device.',
       },
       {
-        label: 'Privacy guaranteed',
-        detail: 'Only app opening events are checked. No screen content is ever read, stored, or sent anywhere.',
+        label: 'How to enable',
+        detail: 'Tap Agree & Open Settings below, open Installed/Downloaded apps, and turn on LEARVEXA Study App Blocker. You can turn it off anytime.',
       },
     ],
-    reassurance: 'Blocks only your selected apps, and only while the timer is running.',
-    primaryLabel: 'Open Settings',
+    reassurance: '100% optional — blocks only apps you choose while your timer is running.',
+    primaryLabel: 'Agree & Open Settings',
     secondaryLabel: 'Not Now',
   },
   blocker_battery: {

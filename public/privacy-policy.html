@@ -81,7 +81,7 @@
   <body>
     <main>
       <h1>Privacy Policy — LEARVEXA</h1>
-      <p class="updated">Effective date: December 2026</p>
+      <p class="updated">Effective date: January 2027</p>
 
       <p>
         LEARVEXA is an offline-first student productivity, smart alarm, focus timer, and
@@ -92,13 +92,22 @@
       <h2>1. Data Storage</h2>
       <p>
         All app records—including study timetables, focus sessions, alarms, PDF documents,
-        scanned pages, voice/text notes, attendance, and fitness/wellness logs—are stored
-        locally on your device. Uninstalling the app or clearing app storage deletes that
-        local data unless you manually export a backup.
+        scanned pages, voice/text notes, attendance, custom alarm ringtones, and
+        fitness/wellness logs—are stored locally on your device. Uninstalling the app or
+        clearing app storage deletes that local data unless you manually export a backup.
       </p>
 
       <h2>2. Permissions &amp; Why They Are Requested</h2>
       <ul>
+        <li>
+          <strong>AccessibilityService API (optional — Study App Blocker):</strong> Used
+          solely if you explicitly turn on the optional Flexible Focus App Blocker and
+          select apps to pause during a study session. The service only checks which
+          package/app is brought to the foreground so it can redirect you back to your
+          active study timer. <strong>It never reads screen text, messages, passwords, or
+          personal content, and never stores, collects, or shares any Accessibility data
+          off your device.</strong> You can disable it anytime in Android Settings.
+        </li>
         <li>
           <strong>Camera:</strong> Used strictly on-device for the Document Scanner and
           Smart Alarm QR-code dismissal mission. Images are not uploaded anywhere.
@@ -112,17 +121,19 @@
           or walk route on your device.
         </li>
         <li>
-          <strong>Alarms, Notifications, Full-Screen Intent &amp; Battery Optimization:</strong>
+          <strong>Alarms, Notifications, Full-Screen Intent, Foreground Service (Media Playback) &amp; Battery Optimization:</strong>
           Used solely so scheduled alarms, Power Naps, Wake-Up Checks, and focus timers
-          ring reliably when the screen is off.
+          ring reliably with sound and display the ringing screen when your device is
+          locked or the screen is off.
         </li>
         <li>
           <strong>Biometrics:</strong> Used locally via Android's system prompt only if
           you enable App Lock in Settings. LEARVEXA never sees or stores biometric data.
         </li>
         <li>
-          <strong>Display Over Other Apps (optional):</strong> Used only during Strict /
-          Dedicated Focus Lock sessions when you choose to enable distraction blocking.
+          <strong>Display Over Other Apps &amp; Do Not Disturb (optional):</strong> Used
+          only during Focus Lock sessions when you choose to enable distraction blocking
+          or silence interruptions.
         </li>
       </ul>
 

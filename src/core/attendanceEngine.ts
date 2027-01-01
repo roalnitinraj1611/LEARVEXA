@@ -171,13 +171,34 @@ export interface AttendanceMetrics {
   streakBrokenYesterday: boolean;
 }
 
+export function getRecordPausedSeconds(
+  record: LibraryAttendanceRecord,
+  todayStr: string,
+  nowMs: number
+): number {
+  const base = Math.max(0, record.totalPausedSeconds || 0);
+  if (
+    record.attendanceDate === todayStr &&
+    record.checkOutTimestamp === null &&
+    record.isPaused &&
+    record.pausedAtTimestamp
+  ) {
+    return base + Math.max(0, Math.floor((nowMs - record.pausedAtTimestamp) / 1000));
+  }
+  return base;
+}
+
 export function getEffectiveRecordDurationSeconds(
   record: LibraryAttendanceRecord,
   todayStr: string,
   nowMs: number
 ): number {
   if (record.attendanceDate === todayStr && record.checkOutTimestamp === null) {
-    return Math.max(0, Math.floor((nowMs - record.checkInTimestamp) / 1000));
+    const endMs =
+      record.isPaused && record.pausedAtTimestamp ? record.pausedAtTimestamp : nowMs;
+    const gross = Math.max(0, Math.floor((endMs - record.checkInTimestamp) / 1000));
+    const paused = Math.max(0, record.totalPausedSeconds || 0);
+    return Math.max(0, gross - paused);
   }
   return Math.max(0, record.durationSeconds || 0);
 }
@@ -220,7 +241,9 @@ export function computeAttendanceMetrics(
   });
 
   const settledRecords = closedOrToday.filter(
-    (r) => r.checkOutTimestamp !== null || r.attendanceDate < today
+    (r) =>
+      (r.checkOutTimestamp !== null || r.attendanceDate < today) &&
+      !(r.missingCheckOut && r.durationSeconds === 0)
   );
 
   // Every marked day is PRESENT; duration categories classify library time separately
@@ -373,10 +396,72 @@ export function computeAttendanceMetrics(
   };
 }
 
+export function timestampToHHMM(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function parseSameDayHHMM(dateStr: string, hhmm: string): number {
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setHours(Number.isFinite(hh) ? hh : 0, Number.isFinite(mm) ? mm : 0, 0, 0);
+  return d.getTime();
+}
+
+export function suggestDefaultExitHHMM(checkInTimestamp: number): string {
+  const d = new Date(checkInTimestamp);
+  const inMins = d.getHours() * 60 + d.getMinutes();
+  const targetMins = Math.min(23 * 60 + 55, Math.max(18 * 60, inMins + 120));
+  const hh = Math.floor(targetMins / 60);
+  const mm = targetMins % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export interface DailyAttendanceBarPoint {
+  dateStr: string;
+  label: string;
+  seconds: number;
+  category: DurationCategory | null;
+}
+
+export function getLastNDaysSeries(
+  records: LibraryAttendanceRecord[],
+  settings: AttendanceSettings,
+  days: number,
+  nowMs: number,
+  todayOverride?: string
+): DailyAttendanceBarPoint[] {
+  const today = todayOverride || getTodayDateStr();
+  const byDate = new Map<string, LibraryAttendanceRecord>();
+  for (const r of records) {
+    if (r && r.attendanceDate && !byDate.has(r.attendanceDate)) {
+      byDate.set(r.attendanceDate, r);
+    }
+  }
+  const points: DailyAttendanceBarPoint[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const dateStr = addDays(today, -i);
+    const rec = byDate.get(dateStr) || null;
+    const secs = rec ? getEffectiveRecordDurationSeconds(rec, today, nowMs) : 0;
+    const d = new Date(`${dateStr}T12:00:00`);
+    const label = d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+    points.push({
+      dateStr,
+      label,
+      seconds: secs,
+      category: rec ? classifyDurationCategory(secs, settings) : null,
+    });
+  }
+  return points;
+}
+
 export function exportAttendanceCsv(
   records: LibraryAttendanceRecord[],
-  settings?: AttendanceSettings
+  settings?: AttendanceSettings,
+  nowMs: number = Date.now(),
+  todayOverride?: string
 ): string {
+  const today = todayOverride || getTodayDateStr();
   const header = [
     'attendanceId',
     'attendanceDate',
@@ -385,24 +470,29 @@ export function exportAttendanceCsv(
     'checkOutIso',
     'durationSeconds',
     'durationFormatted',
+    'breakMinutes',
     'attendanceStatus',
     'durationCategory',
     'missingCheckOut',
+    'sessionNote',
     'correctionNote',
   ].join(',');
 
   const rows = [...records]
     .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate))
     .map((r) => {
+      const effSecs = getEffectiveRecordDurationSeconds(r, today, nowMs);
+      const breakMins = Math.round(getRecordPausedSeconds(r, today, nowMs) / 60);
       const checkInIso = new Date(r.checkInTimestamp).toISOString();
       const checkOutIso = r.checkOutTimestamp
         ? new Date(r.checkOutTimestamp).toISOString()
         : '';
       const day = r.attendanceDay || getDayOfWeekFromDateStr(r.attendanceDate);
       const category = getDurationCategoryLabel(
-        classifyDurationCategory(r.durationSeconds, settings),
+        classifyDurationCategory(effSecs, settings),
         settings
       );
+      const sessionNote = (r.sessionNote || '').replace(/"/g, '""');
       const note = (r.correctionNote || '').replace(/"/g, '""');
       return [
         r.attendanceId,
@@ -410,11 +500,13 @@ export function exportAttendanceCsv(
         day,
         checkInIso,
         checkOutIso,
-        r.durationSeconds,
-        formatDurationSeconds(r.durationSeconds),
+        effSecs,
+        formatDurationSeconds(effSecs),
+        breakMins,
         'PRESENT',
         category,
         r.missingCheckOut ? 'true' : 'false',
+        `"${sessionNote}"`,
         `"${note}"`,
       ].join(',');
     });

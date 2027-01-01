@@ -124,6 +124,8 @@ import { ErrorBoundary } from './core/ErrorBoundary';
 import {
   classifyDurationCategory,
   getDayOfWeekFromDateStr,
+  getRecordPausedSeconds,
+  parseSameDayHHMM,
 } from './core/attendanceEngine';
 import { getEnabledMainModules } from './core/moduleControls';
 import { DashboardView } from './modules/dashboard/DashboardView';
@@ -2033,6 +2035,10 @@ export default function App() {
             attendanceStatus: 'PRESENT',
             durationCategory: 'TIME_PASS',
             missingCheckOut: false,
+            isPaused: false,
+            pausedAtTimestamp: null,
+            totalPausedSeconds: 0,
+            breakCount: 0,
             createdAt: nowIso,
             updatedAt: nowIso,
           },
@@ -2040,6 +2046,48 @@ export default function App() {
         ],
       };
     });
+  };
+
+  const handleLibraryTogglePause = () => {
+    const today = getTodayDateStr();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    setDb((prev) => ({
+      ...prev,
+      libraryAttendance: prev.libraryAttendance.map((r) => {
+        if (r.attendanceDate !== today || r.checkOutTimestamp !== null) return r;
+        if (r.isPaused && r.pausedAtTimestamp) {
+          const addedPause = Math.max(
+            0,
+            Math.floor((nowMs - r.pausedAtTimestamp) / 1000)
+          );
+          const totalPausedSeconds = Math.max(0, (r.totalPausedSeconds || 0) + addedPause);
+          const gross = Math.max(0, Math.floor((nowMs - r.checkInTimestamp) / 1000));
+          const effSecs = Math.max(0, gross - totalPausedSeconds);
+          return {
+            ...r,
+            isPaused: false,
+            pausedAtTimestamp: null,
+            totalPausedSeconds,
+            durationSeconds: effSecs,
+            durationCategory: classifyDurationCategory(effSecs, prev.attendanceSettings),
+            updatedAt: nowIso,
+          };
+        }
+        const gross = Math.max(0, Math.floor((nowMs - r.checkInTimestamp) / 1000));
+        const effSecs = Math.max(0, gross - Math.max(0, r.totalPausedSeconds || 0));
+        return {
+          ...r,
+          isPaused: true,
+          pausedAtTimestamp: nowMs,
+          breakCount: (r.breakCount || 0) + 1,
+          durationSeconds: effSecs,
+          durationCategory: classifyDurationCategory(effSecs, prev.attendanceSettings),
+          updatedAt: nowIso,
+        };
+      }),
+    }));
   };
 
   const handleLibraryCheckOut = () => {
@@ -2053,10 +2101,12 @@ export default function App() {
       );
       if (!target) return prev;
 
-      const durationSeconds = Math.max(
+      const totalPausedSeconds = getRecordPausedSeconds(target, today, nowMs);
+      const grossSeconds = Math.max(
         0,
         Math.floor((nowMs - target.checkInTimestamp) / 1000)
       );
+      const durationSeconds = Math.max(0, grossSeconds - totalPausedSeconds);
       const durationCategory = classifyDurationCategory(
         durationSeconds,
         prev.attendanceSettings
@@ -2069,6 +2119,9 @@ export default function App() {
             ? {
                 ...r,
                 checkOutTimestamp: nowMs,
+                isPaused: false,
+                pausedAtTimestamp: null,
+                totalPausedSeconds,
                 durationSeconds,
                 attendanceStatus: 'PRESENT',
                 durationCategory,
@@ -2079,6 +2132,34 @@ export default function App() {
         ),
       };
     });
+  };
+
+  const handleLibraryReopenToday = () => {
+    const today = getTodayDateStr();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    setDb((prev) => ({
+      ...prev,
+      libraryAttendance: prev.libraryAttendance.map((r) => {
+        if (r.attendanceDate !== today || r.checkOutTimestamp === null) return r;
+        const gapPaused = Math.max(
+          0,
+          Math.floor((nowMs - r.checkOutTimestamp) / 1000)
+        );
+        const totalPausedSeconds = Math.max(0, (r.totalPausedSeconds || 0) + gapPaused);
+        return {
+          ...r,
+          checkOutTimestamp: null,
+          isPaused: false,
+          pausedAtTimestamp: null,
+          totalPausedSeconds,
+          breakCount: gapPaused >= 60 ? (r.breakCount || 0) + 1 : r.breakCount || 0,
+          missingCheckOut: false,
+          updatedAt: nowIso,
+        };
+      }),
+    }));
   };
 
   const handleAuthorizeAttendanceCorrection = (
@@ -2095,6 +2176,8 @@ export default function App() {
           return {
             ...rec,
             checkOutTimestamp: rec.checkInTimestamp,
+            isPaused: false,
+            pausedAtTimestamp: null,
             durationSeconds: 0,
             attendanceStatus: 'PRESENT',
             durationCategory: 'TIME_PASS',
@@ -2103,14 +2186,16 @@ export default function App() {
             updatedAt: nowIso,
           };
         }
-        const [hh, mm] = checkOutTimeHHMM.split(':').map(Number);
-        const candidateDate = new Date(`${rec.attendanceDate}T00:00:00`);
-        candidateDate.setHours(hh || 0, mm || 0, 0, 0);
-        const checkOutMs = Math.max(rec.checkInTimestamp, candidateDate.getTime());
-        const durationSeconds = Math.max(
+        const checkOutMs = Math.max(
+          rec.checkInTimestamp,
+          parseSameDayHHMM(rec.attendanceDate, checkOutTimeHHMM)
+        );
+        const grossSeconds = Math.max(
           0,
           Math.floor((checkOutMs - rec.checkInTimestamp) / 1000)
         );
+        const paused = Math.max(0, rec.totalPausedSeconds || 0);
+        const durationSeconds = Math.max(0, grossSeconds - paused);
         const durationCategory = classifyDurationCategory(
           durationSeconds,
           prev.attendanceSettings
@@ -2118,6 +2203,8 @@ export default function App() {
         return {
           ...rec,
           checkOutTimestamp: checkOutMs,
+          isPaused: false,
+          pausedAtTimestamp: null,
           durationSeconds,
           attendanceStatus: 'PRESENT',
           durationCategory,
@@ -2126,6 +2213,98 @@ export default function App() {
           updatedAt: nowIso,
         };
       }),
+    }));
+  };
+
+  const handleSaveAttendanceEntry = (payload: {
+    attendanceId?: string;
+    dateStr: string;
+    checkInHHMM: string;
+    checkOutHHMM: string | null;
+    breakMinutes: number;
+    sessionNote: string;
+  }) => {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const checkInMs = parseSameDayHHMM(payload.dateStr, payload.checkInHHMM);
+    const totalPausedSeconds = Math.max(0, Math.round(payload.breakMinutes * 60));
+    const checkOutMs = payload.checkOutHHMM
+      ? Math.max(checkInMs, parseSameDayHHMM(payload.dateStr, payload.checkOutHHMM))
+      : null;
+    const grossSeconds = checkOutMs
+      ? Math.max(0, Math.floor((checkOutMs - checkInMs) / 1000))
+      : 0;
+    const durationSeconds = checkOutMs
+      ? Math.max(0, grossSeconds - totalPausedSeconds)
+      : 0;
+
+    setDb((prev) => {
+      const durationCategory = classifyDurationCategory(
+        durationSeconds,
+        prev.attendanceSettings
+      );
+      const existing = prev.libraryAttendance.find((r) =>
+        payload.attendanceId
+          ? r.attendanceId === payload.attendanceId
+          : r.attendanceDate === payload.dateStr
+      );
+      if (existing) {
+        return {
+          ...prev,
+          libraryAttendance: prev.libraryAttendance.map((r) =>
+            r.attendanceId === existing.attendanceId
+              ? {
+                  ...r,
+                  checkInTimestamp: checkInMs,
+                  checkOutTimestamp: checkOutMs,
+                  isPaused: checkOutMs ? false : r.isPaused,
+                  pausedAtTimestamp: checkOutMs ? null : r.pausedAtTimestamp,
+                  totalPausedSeconds,
+                  durationSeconds,
+                  durationCategory,
+                  attendanceStatus: 'PRESENT',
+                  missingCheckOut: false,
+                  sessionNote: payload.sessionNote.trim() || undefined,
+                  updatedAt: nowIso,
+                }
+              : r
+          ),
+        };
+      }
+      return {
+        ...prev,
+        libraryAttendance: [
+          {
+            attendanceId: `att_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+            attendanceDate: payload.dateStr,
+            attendanceDay: getDayOfWeekFromDateStr(payload.dateStr),
+            checkInTimestamp: checkInMs,
+            checkOutTimestamp: checkOutMs,
+            isPaused: false,
+            pausedAtTimestamp: null,
+            totalPausedSeconds,
+            breakCount: totalPausedSeconds > 0 ? 1 : 0,
+            durationSeconds,
+            attendanceStatus: 'PRESENT',
+            durationCategory,
+            missingCheckOut: false,
+            sessionNote: payload.sessionNote.trim() || undefined,
+            correctionNote: 'Manually added',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          ...prev.libraryAttendance,
+        ],
+      };
+    });
+  };
+
+  const handleDeleteAttendanceRecord = (attendanceId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      libraryAttendance: prev.libraryAttendance.filter(
+        (r) => r.attendanceId !== attendanceId
+      ),
     }));
   };
 
@@ -2950,8 +3129,18 @@ export default function App() {
             <LibraryAttendanceView
               db={db}
               onCheckIn={handleLibraryCheckIn}
+              onTogglePause={handleLibraryTogglePause}
               onCheckOut={handleLibraryCheckOut}
+              onReopenToday={handleLibraryReopenToday}
               onAuthorizeCorrection={handleAuthorizeAttendanceCorrection}
+              onSaveEntry={handleSaveAttendanceEntry}
+              onDeleteEntry={handleDeleteAttendanceRecord}
+              onUpdateAttendanceSettings={(attendanceSettings) => {
+                setDb((prev) => ({
+                  ...prev,
+                  attendanceSettings,
+                }));
+              }}
               onNavigate={handleNavigate}
             />
           )}

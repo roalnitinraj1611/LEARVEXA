@@ -11,9 +11,20 @@ import {
   CheckCircle2,
   History,
   Settings as SettingsIcon,
+  Pause,
+  Play,
+  RotateCcw,
+  Pencil,
+  Trash2,
+  Plus,
+  Target,
+  MapPin,
+  BarChart2,
+  X,
 } from 'lucide-react';
 import {
   AppDatabaseState,
+  AttendanceSettings,
   DurationCategory,
   LibraryAttendanceRecord,
   NavSection,
@@ -32,18 +43,35 @@ import {
   getDurationCategoryShortTag,
   getDurationThresholdsSeconds,
   getEffectiveRecordDurationSeconds,
+  getLastNDaysSeries,
+  getRecordPausedSeconds,
   isNonWorkingDay,
+  parseSameDayHHMM,
+  suggestDefaultExitHHMM,
+  timestampToHHMM,
 } from '../../core/attendanceEngine';
 
 interface LibraryAttendanceViewProps {
   db: AppDatabaseState;
   onCheckIn: () => void;
+  onTogglePause: () => void;
   onCheckOut: () => void;
+  onReopenToday: () => void;
   onAuthorizeCorrection: (
     attendanceId: string,
     checkOutTimeHHMM: string | null,
     note: string
   ) => void;
+  onSaveEntry: (payload: {
+    attendanceId?: string;
+    dateStr: string;
+    checkInHHMM: string;
+    checkOutHHMM: string | null;
+    breakMinutes: number;
+    sessionNote: string;
+  }) => void;
+  onDeleteEntry: (attendanceId: string) => void;
+  onUpdateAttendanceSettings: (settings: AttendanceSettings) => void;
   onNavigate: (section: NavSection) => void;
 }
 
@@ -83,8 +111,13 @@ function getCategoryStyle(category: DurationCategory): {
 export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
   db,
   onCheckIn,
+  onTogglePause,
   onCheckOut,
+  onReopenToday,
   onAuthorizeCorrection,
+  onSaveEntry,
+  onDeleteEntry,
+  onUpdateAttendanceSettings,
   onNavigate,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -101,11 +134,58 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
     'daily' | 'weekly' | 'monthly' | 'yearly'
   >('monthly');
 
+  // Subtle status toast
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+  };
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = window.setTimeout(() => setToastMsg(null), 2800);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
   // Missing Check-Out Correction Modal State
   const [correctingRecord, setCorrectingRecord] =
     useState<LibraryAttendanceRecord | null>(null);
   const [correctionTime, setCorrectionTime] = useState('18:00');
   const [correctionNote, setCorrectionNote] = useState('');
+
+  // Manual Add / Edit Modal State
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [editDate, setEditDate] = useState(today);
+  const [editCheckIn, setEditCheckIn] = useState('09:00');
+  const [editCheckOut, setEditCheckOut] = useState('17:00');
+  const [editIsActiveToday, setEditIsActiveToday] = useState(false);
+  const [editBreakMins, setEditBreakMins] = useState('0');
+  const [editSessionNote, setEditSessionNote] = useState('');
+
+  // Inline Delete confirmation state
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Library Info & Monthly Goal Sheet State
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [goalDaysInput, setGoalDaysInput] = useState(
+    String(db.attendanceSettings.monthlyTargetDays ?? 24)
+  );
+  const [goalHoursInput, setGoalHoursInput] = useState(
+    String(db.attendanceSettings.monthlyTargetHours ?? 150)
+  );
+  const [libNameInput, setLibNameInput] = useState(
+    db.attendanceSettings.libraryName || ''
+  );
+  const [seatInput, setSeatInput] = useState(
+    db.attendanceSettings.seatNumber || ''
+  );
+  const [feeInput, setFeeInput] = useState(
+    db.attendanceSettings.monthlyFeeAmount
+      ? String(db.attendanceSettings.monthlyFeeAmount)
+      : ''
+  );
+  const [feeDueInput, setFeeDueInput] = useState(
+    db.attendanceSettings.feeDueDate || ''
+  );
 
   // Live 1-second timestamp tick so elapsed counter always mirrors real clock timestamps
   useEffect(() => {
@@ -121,8 +201,12 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
 
   const todayRec = metrics.todayRecord;
   const isCheckedInActive = todayRec !== null && todayRec.checkOutTimestamp === null;
+  const isTodayPaused = isCheckedInActive && Boolean(todayRec?.isPaused);
   const isTodayClosed = todayRec !== null && todayRec.checkOutTimestamp !== null;
   const todayElapsedSeconds = metrics.todayDurationSeconds;
+  const todayPausedSeconds = todayRec
+    ? getRecordPausedSeconds(todayRec, today, nowMs)
+    : 0;
   const todayCategory = metrics.todayDurationCategory;
 
   const { halfDaySec, fullDaySec } = getDurationThresholdsSeconds(
@@ -161,6 +245,37 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
     }
   }
 
+  // Monthly goal stats (for current calendar month of today)
+  const currentMonthPrefix = today.slice(0, 7);
+  const thisMonthRecords = Array.from(recordByDate.values()).filter((r) =>
+    r.attendanceDate.startsWith(currentMonthPrefix)
+  );
+  const thisMonthDays = thisMonthRecords.length;
+  const thisMonthSeconds = thisMonthRecords.reduce(
+    (sum, r) => sum + getEffectiveRecordDurationSeconds(r, today, nowMs),
+    0
+  );
+  const monthlyTargetDays = Math.max(1, db.attendanceSettings.monthlyTargetDays ?? 24);
+  const monthlyTargetHours = Math.max(1, db.attendanceSettings.monthlyTargetHours ?? 150);
+  const monthDaysPct = Math.min(100, Math.round((thisMonthDays / monthlyTargetDays) * 100));
+  const monthHoursPct = Math.min(
+    100,
+    Math.round((thisMonthSeconds / (monthlyTargetHours * 3600)) * 100)
+  );
+
+  // Fee due indicator
+  const feeDueInfo = (() => {
+    const due = db.attendanceSettings.feeDueDate?.trim();
+    if (!due) return null;
+    const dueMs = new Date(`${due}T12:00:00`).getTime();
+    const todayMs = new Date(`${today}T12:00:00`).getTime();
+    const diffDays = Math.round((dueMs - todayMs) / 86400000);
+    if (diffDays < 0) return { text: `Fee overdue (${Math.abs(diffDays)}d)`, tone: 'text-red-400' };
+    if (diffDays === 0) return { text: 'Fee due today', tone: 'text-red-400' };
+    if (diffDays <= 3) return { text: `Fee due in ${diffDays}d`, tone: 'text-amber-400' };
+    return { text: `Fee due: ${due}`, tone: 'text-[#929B9B]' };
+  })();
+
   const selectedRecord = recordByDate.get(selectedDate) || null;
   const selectedIsNonWorking = isNonWorkingDay(
     selectedDate,
@@ -169,13 +284,16 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
   const selectedEffectiveSeconds = selectedRecord
     ? getEffectiveRecordDurationSeconds(selectedRecord, today, nowMs)
     : 0;
+  const selectedPausedSeconds = selectedRecord
+    ? getRecordPausedSeconds(selectedRecord, today, nowMs)
+    : 0;
   const selectedCategory = selectedRecord
     ? classifyDurationCategory(selectedEffectiveSeconds, db.attendanceSettings)
     : null;
 
   // Reports computation (based on unique saved records; categories track duration only)
   const reportCutoff = (() => {
-    const d = new Date();
+    const d = new Date(`${today}T12:00:00`);
     if (reportScope === 'daily') return today;
     if (reportScope === 'weekly') d.setDate(d.getDate() - 6);
     else if (reportScope === 'monthly') d.setDate(d.getDate() - 29);
@@ -209,23 +327,145 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
     (item) => item.category === 'TIME_PASS'
   ).length;
   const reportPresentCount = reportRecords.length;
+  const reportSettled = reportRecords.filter(
+    (item) => !(item.record.missingCheckOut && item.secs === 0)
+  );
   const reportAvgSeconds =
-    reportRecords.length > 0
-      ? Math.round(reportTotalSeconds / reportRecords.length)
+    reportSettled.length > 0
+      ? Math.round(
+          reportSettled.reduce((sum, item) => sum + item.secs, 0) /
+            reportSettled.length
+        )
       : 0;
+
+  // 14-day hours chart
+  const chartPoints = getLastNDaysSeries(
+    db.libraryAttendance,
+    db.attendanceSettings,
+    14,
+    nowMs,
+    today
+  );
+  const chartMaxSecs = Math.max(
+    fullDaySec,
+    ...chartPoints.map((p) => p.seconds),
+    3600
+  );
 
   const sortedHistory = Array.from(recordByDate.values()).sort((a, b) =>
     b.attendanceDate.localeCompare(a.attendanceDate)
   );
 
+  const openResolveModal = (rec: LibraryAttendanceRecord) => {
+    setCorrectingRecord(rec);
+    setCorrectionTime(suggestDefaultExitHHMM(rec.checkInTimestamp));
+    setCorrectionNote('');
+  };
+
+  const openManualAddModal = (dateStr: string) => {
+    setEditingId(undefined);
+    setEditDate(dateStr <= today ? dateStr : today);
+    setEditCheckIn('09:00');
+    setEditCheckOut('17:00');
+    setEditIsActiveToday(false);
+    setEditBreakMins('0');
+    setEditSessionNote('');
+    setEditorOpen(true);
+  };
+
+  const openEditModal = (rec: LibraryAttendanceRecord) => {
+    setEditingId(rec.attendanceId);
+    setEditDate(rec.attendanceDate);
+    setEditCheckIn(timestampToHHMM(rec.checkInTimestamp));
+    setEditIsActiveToday(rec.attendanceDate === today && rec.checkOutTimestamp === null);
+    setEditCheckOut(
+      rec.checkOutTimestamp
+        ? timestampToHHMM(rec.checkOutTimestamp)
+        : suggestDefaultExitHHMM(rec.checkInTimestamp)
+    );
+    setEditBreakMins(String(Math.round((rec.totalPausedSeconds || 0) / 60)));
+    setEditSessionNote(rec.sessionNote || '');
+    setEditorOpen(true);
+  };
+
+  const openGoalModal = () => {
+    setGoalDaysInput(String(db.attendanceSettings.monthlyTargetDays ?? 24));
+    setGoalHoursInput(String(db.attendanceSettings.monthlyTargetHours ?? 150));
+    setLibNameInput(db.attendanceSettings.libraryName || '');
+    setSeatInput(db.attendanceSettings.seatNumber || '');
+    setFeeInput(
+      db.attendanceSettings.monthlyFeeAmount
+        ? String(db.attendanceSettings.monthlyFeeAmount)
+        : ''
+    );
+    setFeeDueInput(db.attendanceSettings.feeDueDate || '');
+    setGoalModalOpen(true);
+  };
+
+  // Live preview & validation for Resolve Missing Exit modal
+  const resolvePreview = (() => {
+    if (!correctingRecord) return null;
+    const outMs = parseSameDayHHMM(correctingRecord.attendanceDate, correctionTime);
+    const invalid = outMs <= correctingRecord.checkInTimestamp;
+    const gross = Math.max(0, Math.floor((outMs - correctingRecord.checkInTimestamp) / 1000));
+    const net = Math.max(0, gross - Math.max(0, correctingRecord.totalPausedSeconds || 0));
+    return {
+      invalid,
+      netSeconds: net,
+      category: classifyDurationCategory(net, db.attendanceSettings),
+    };
+  })();
+
+  // Live preview & validation for Manual Add / Edit modal
+  const editorPreview = (() => {
+    const inMs = parseSameDayHHMM(editDate, editCheckIn);
+    const breakMins = Math.max(0, Number(editBreakMins) || 0);
+    if (editIsActiveToday) {
+      return { invalid: false, netSeconds: 0, breakTooLong: false, error: '' };
+    }
+    const outMs = parseSameDayHHMM(editDate, editCheckOut);
+    if (outMs <= inMs) {
+      return {
+        invalid: true,
+        netSeconds: 0,
+        breakTooLong: false,
+        error: 'Exit time must be after Entry time.',
+      };
+    }
+    const gross = Math.floor((outMs - inMs) / 1000);
+    const paused = Math.round(breakMins * 60);
+    const breakTooLong = paused >= gross;
+    const net = Math.max(0, gross - paused);
+    return {
+      invalid: false,
+      netSeconds: net,
+      breakTooLong,
+      error: '',
+      category: classifyDurationCategory(net, db.attendanceSettings),
+    };
+  })();
+
   const handleDownloadCsv = () => {
-    const csv = exportAttendanceCsv(db.libraryAttendance, db.attendanceSettings);
+    const csv = exportAttendanceCsv(
+      db.libraryAttendance,
+      db.attendanceSettings,
+      nowMs,
+      today
+    );
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     void saveOrShareBlob(blob, `learvexa-library-attendance-${today}.csv`, {
       title: 'Library Attendance CSV',
       share: true,
     });
+    showToast('CSV exported with live durations.');
   };
+
+  const hasLibraryInfo = Boolean(
+    db.attendanceSettings.libraryName?.trim() ||
+      db.attendanceSettings.seatNumber?.trim() ||
+      db.attendanceSettings.feeDueDate?.trim() ||
+      db.attendanceSettings.monthlyFeeAmount
+  );
 
   return (
     <div className="space-y-6 pb-8">
@@ -236,11 +476,27 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => openManualAddModal(today)}
+            className="h-10 px-3.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 text-[#00D68F] shrink-0" />
+            <span>Add Entry</span>
+          </button>
+          <button
+            type="button"
+            onClick={openGoalModal}
+            className="h-10 px-3.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Target className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Goal &amp; Seat</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('settings')}
             className="h-10 px-3.5 rounded-xl bg-[#121719] border border-white/[0.08] text-xs font-medium text-[#F5F7F7] hover:bg-[#171D20] inline-flex items-center gap-2 whitespace-nowrap"
           >
             <SettingsIcon className="w-4 h-4 text-[#929B9B] shrink-0" />
-            <span>Settings</span>
+            <span>Rules</span>
           </button>
           <button
             type="button"
@@ -253,6 +509,14 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Toast Feedback */}
+      {toastMsg && (
+        <div className="rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/40 px-4 py-2.5 flex items-center gap-2 text-xs font-medium text-[#00D68F]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
 
       {/* Missing Check-Out Recovery Banner (Never fabricates checkout!) */}
       {metrics.unclosedPastRecords.length > 0 && (
@@ -273,11 +537,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               <button
                 key={rec.attendanceId}
                 type="button"
-                onClick={() => {
-                  setCorrectingRecord(rec);
-                  setCorrectionTime('18:00');
-                  setCorrectionNote('');
-                }}
+                onClick={() => openResolveModal(rec)}
                 className="min-h-[38px] px-3.5 rounded-xl bg-[#121719] border border-amber-500/40 text-xs font-medium text-amber-400 hover:bg-[#171D20]"
               >
                 Resolve {rec.attendanceDate} (Entry {formatClockTime(rec.checkInTimestamp)})
@@ -318,66 +578,146 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               >
                 {metrics.todayStatus}
               </span>
+              {isTodayPaused && (
+                <span className="px-2.5 py-0.5 rounded-md font-semibold text-xs border bg-amber-500/15 border-amber-500/40 text-amber-400">
+                  On Break
+                </span>
+              )}
               {todayCategory && (
                 <span
                   className={`px-2.5 py-0.5 rounded-md font-semibold text-xs border ${getCategoryStyle(
                     todayCategory
                   ).cell}`}
                 >
-                  Duration Category: {getDurationCategoryLabel(todayCategory, db.attendanceSettings)}
+                  {getDurationCategoryLabel(todayCategory, db.attendanceSettings)}
                 </span>
               )}
             </div>
 
             <div>
               <div className="text-[11px] uppercase tracking-wider text-[#929B9B] mb-1">
-                Current Library Duration
+                {isTodayPaused ? 'Study Time (Paused for Break)' : 'Current Library Study Time'}
               </div>
-              <div className="text-4xl sm:text-5xl font-bold font-mono tabular-nums tracking-tight text-[#F5F7F7]">
+              <div
+                className={`text-4xl sm:text-5xl font-bold font-mono tabular-nums tracking-tight ${
+                  isTodayPaused ? 'text-amber-300' : 'text-[#F5F7F7]'
+                }`}
+              >
                 {formatDurationSeconds(todayElapsedSeconds)}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-[#929B9B] font-mono tabular-nums">
               <span>
-                Library Entry Time:{' '}
+                Entry:{' '}
                 <strong className="text-[#F5F7F7]">
                   {todayRec ? formatClockTime(todayRec.checkInTimestamp) : '—'}
                 </strong>
               </span>
               <span>
-                Exit Time:{' '}
+                Exit:{' '}
                 <strong className="text-[#F5F7F7]">
                   {todayRec?.checkOutTimestamp
                     ? formatClockTime(todayRec.checkOutTimestamp)
+                    : isTodayPaused
+                    ? 'On Break'
                     : isCheckedInActive
                     ? 'Active Session'
                     : '—'}
                 </strong>
               </span>
+              {todayPausedSeconds > 0 && (
+                <span>
+                  Break:{' '}
+                  <strong className="text-amber-400">
+                    {formatDurationShort(todayPausedSeconds)}
+                    {todayRec?.breakCount ? ` (${todayRec.breakCount})` : ''}
+                  </strong>
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-            <button
-              type="button"
-              disabled={todayRec !== null}
-              onClick={onCheckIn}
-              className="min-h-[48px] px-6 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] disabled:opacity-45 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <LogIn className="w-4 h-4" />
-              {todayRec ? 'Attendance Marked (PRESENT)' : 'Mark Attendance'}
-            </button>
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
+            {!todayRec && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCheckIn();
+                  showToast('Attendance marked PRESENT.');
+                }}
+                className="min-h-[48px] px-6 rounded-xl bg-[#00D68F] text-[#050607] text-sm font-semibold hover:bg-[#00C07F] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <LogIn className="w-4 h-4" />
+                Mark Attendance
+              </button>
+            )}
 
-            <button
-              type="button"
-              disabled={!isCheckedInActive}
-              onClick={onCheckOut}
-              className="min-h-[48px] px-6 rounded-xl bg-[#171D20] border border-white/[0.12] text-sm font-semibold text-[#F5F7F7] hover:border-[#438BFF] disabled:opacity-35 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <LogOut className="w-4 h-4 text-[#438BFF]" />
-              {isTodayClosed ? 'Exit Recorded' : 'Check Out'}
-            </button>
+            {isCheckedInActive && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTogglePause();
+                    showToast(
+                      isTodayPaused ? 'Break ended — timer resumed.' : 'Break started — timer paused.'
+                    );
+                  }}
+                  className={`min-h-[48px] px-5 rounded-xl border text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap ${
+                    isTodayPaused
+                      ? 'bg-[#00D68F] border-[#00D68F] text-[#050607] hover:bg-[#00C07F]'
+                      : 'bg-amber-500/15 border-amber-500/45 text-amber-300 hover:bg-amber-500/20'
+                  }`}
+                >
+                  {isTodayPaused ? (
+                    <>
+                      <Play className="w-4 h-4" />
+                      Resume Study
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-4 h-4" />
+                      Take Break
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCheckOut();
+                    showToast('Checked out — session saved.');
+                  }}
+                  className="min-h-[48px] px-5 rounded-xl bg-[#171D20] border border-white/[0.12] text-sm font-semibold text-[#F5F7F7] hover:border-[#438BFF] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <LogOut className="w-4 h-4 text-[#438BFF]" />
+                  Check Out
+                </button>
+              </>
+            )}
+
+            {isTodayClosed && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReopenToday();
+                    showToast('Session re-opened (gap counted as break).');
+                  }}
+                  className="min-h-[48px] px-5 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/45 text-sm font-semibold text-[#00D68F] hover:bg-[#00D68F]/20 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Re-open Session
+                </button>
+                <button
+                  type="button"
+                  onClick={() => todayRec && openEditModal(todayRec)}
+                  className="min-h-[48px] px-5 rounded-xl bg-[#171D20] border border-white/[0.12] text-sm font-semibold text-[#F5F7F7] hover:border-white/[0.25] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <Pencil className="w-4 h-4 text-[#929B9B]" />
+                  Edit Today
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -415,10 +755,10 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         </div>
 
         <p className="text-xs text-[#929B9B]">
-          One attendance entry per calendar day is enforced. Marking attendance immediately saves PRESENT; time-based categories track study duration separately and never mark you Absent.
+          One attendance entry per calendar day is enforced. Use <strong className="text-[#F5F7F7]">Take Break</strong> during lunch/tea so break time isn&apos;t added to study hours, or <strong className="text-[#F5F7F7]">Re-open Session</strong> if you checked out early.
         </p>
 
-        {isCheckedInActive && (
+        {isCheckedInActive && !isTodayPaused && (
           <div className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <span className="text-[#929B9B]">
               {todayElapsedSeconds >= db.vitalPro.settings.libraryMovementReminderMinutes * 60
@@ -443,6 +783,95 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Monthly Goal & Library Seat/Fee Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 rounded-2xl bg-[#121719] border border-white/[0.08] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Target className="w-4 h-4 text-[#00D68F]" />
+              <h2 className="text-sm font-semibold text-[#F5F7F7]">
+                Monthly Goal ({currentMonthPrefix})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={openGoalModal}
+              className="text-xs font-medium text-[#00D68F] hover:underline"
+            >
+              Edit Goal
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#929B9B]">Days Present</span>
+                <span className="font-mono tabular-nums text-[#F5F7F7]">
+                  {thisMonthDays} / {monthlyTargetDays} ({monthDaysPct}%)
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-[#0D1012] overflow-hidden">
+                <div
+                  className="h-full bg-[#00D68F] transition-all duration-500"
+                  style={{ width: `${monthDaysPct}%` }}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#929B9B]">Library Hours</span>
+                <span className="font-mono tabular-nums text-[#F5F7F7]">
+                  {formatDurationShort(thisMonthSeconds)} / {monthlyTargetHours}h ({monthHoursPct}%)
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-[#0D1012] overflow-hidden">
+                <div
+                  className="h-full bg-[#438BFF] transition-all duration-500"
+                  style={{ width: `${monthHoursPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-4 rounded-2xl bg-[#121719] border border-white/[0.08] p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-amber-400" />
+              <h2 className="text-sm font-semibold text-[#F5F7F7]">Library Seat &amp; Fee</h2>
+            </div>
+            <button
+              type="button"
+              onClick={openGoalModal}
+              className="text-xs font-medium text-[#929B9B] hover:text-[#F5F7F7]"
+            >
+              {hasLibraryInfo ? 'Edit' : 'Set'}
+            </button>
+          </div>
+          {hasLibraryInfo ? (
+            <div className="space-y-1 text-xs">
+              <p className="text-[#F5F7F7] font-medium truncate">
+                {db.attendanceSettings.libraryName || 'My Library'}
+                {db.attendanceSettings.seatNumber
+                  ? ` · Seat ${db.attendanceSettings.seatNumber}`
+                  : ''}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
+                {db.attendanceSettings.monthlyFeeAmount ? (
+                  <span className="text-[#929B9B]">
+                    ₹{db.attendanceSettings.monthlyFeeAmount}/mo
+                  </span>
+                ) : null}
+                {feeDueInfo && <span className={feeDueInfo.tone}>{feeDueInfo.text}</span>}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[#929B9B]">
+              Save your library name, seat number, monthly fee &amp; due date reminder.
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Attendance & Duration Dashboard KPIs */}
@@ -523,7 +952,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
             <div className="flex items-center gap-2">
               <CalendarIcon className="w-4 h-4 text-[#00D68F]" />
               <h2 className="text-base font-semibold text-[#F5F7F7]">
-                Monthly Attendance Calendar · {monthLabel}
+                Monthly Calendar · {monthLabel}
               </h2>
             </div>
             <div className="flex items-center gap-1.5">
@@ -607,13 +1036,18 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                 const style = getCategoryStyle(cat);
                 cellStyle = style.cell;
                 statusMarker = `P·${getDurationCategoryShortTag(cat, db.attendanceSettings)}`;
+              } else if (isOff && !isFuture) {
+                cellStyle = 'bg-[#0D1012] border-[#438BFF]/25 text-[#929B9B]';
               }
 
               return (
                 <button
                   key={dateStr}
                   type="button"
-                  onClick={() => setSelectedDate(dateStr)}
+                  onClick={() => {
+                    setSelectedDate(dateStr);
+                    setConfirmDeleteId(null);
+                  }}
                   className={`aspect-square rounded-xl border flex flex-col items-center justify-center text-xs font-mono tabular-nums transition-transform active:scale-95 ${cellStyle} ${
                     isSelected ? 'ring-2 ring-[#F5F7F7]' : ''
                   }`}
@@ -627,7 +1061,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
             })}
           </div>
 
-          {/* Legend */}
+          {/* Legend (now includes Weekly Off / Holiday) */}
           <div className="flex flex-wrap items-center gap-3.5 pt-2 border-t border-white/[0.06] text-[11px] text-[#929B9B]">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" />
@@ -642,6 +1076,10 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               P·{fdTag}: {fullDayLabel} ({fullHrsLabel}h+)
             </span>
             <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm border border-[#438BFF]/60 bg-[#0D1012]" />
+              Off: Weekly Off / Holiday
+            </span>
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-white/20" />
               Not Marked
             </span>
@@ -651,12 +1089,12 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         {/* Selected Date Detail & Streak History */}
         <div className="lg:col-span-5 space-y-4">
           <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-[#F5F7F7]">
                 Session Details · {selectedDate}
               </h2>
               {selectedIsNonWorking && (
-                <span className="text-xs text-[#438BFF]">Weekly Off / Holiday</span>
+                <span className="text-xs text-[#438BFF]">Off / Holiday</span>
               )}
             </div>
 
@@ -686,18 +1124,33 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                     {selectedRecord.checkOutTimestamp
                       ? formatClockTime(selectedRecord.checkOutTimestamp)
                       : selectedDate === today
-                      ? 'Active now'
+                      ? selectedRecord.isPaused
+                        ? 'On Break'
+                        : 'Active now'
                       : 'Exit Not Recorded'}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#929B9B]">Library Duration</span>
+                  <span className="text-[#929B9B]">Study Duration</span>
                   <span className="font-mono tabular-nums text-[#00D68F]">
                     {formatDurationSeconds(selectedEffectiveSeconds)}
                   </span>
                 </div>
+                {selectedPausedSeconds > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-[#929B9B]">Break Time Deducted</span>
+                    <span className="font-mono tabular-nums text-amber-400">
+                      {formatDurationShort(selectedPausedSeconds)}
+                    </span>
+                  </div>
+                )}
+                {selectedRecord.sessionNote && (
+                  <p className="text-[11px] text-[#F5F7F7]/90 rounded-lg bg-[#0D1012] border border-white/[0.06] px-3 py-2">
+                    {selectedRecord.sessionNote}
+                  </p>
+                )}
                 {selectedRecord.correctionNote && (
-                  <p className="text-[11px] text-[#929B9B] pt-1">
+                  <p className="text-[11px] text-[#929B9B]">
                     Note: {selectedRecord.correctionNote}
                   </p>
                 )}
@@ -706,23 +1159,78 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                   selectedDate < today && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setCorrectingRecord(selectedRecord);
-                        setCorrectionTime('18:00');
-                        setCorrectionNote('');
-                      }}
-                      className="w-full min-h-[40px] rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-medium text-amber-400 mt-2"
+                      onClick={() => openResolveModal(selectedRecord)}
+                      className="w-full min-h-[40px] rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-medium text-amber-400 mt-1"
                     >
                       Authorize Exit Time Correction
                     </button>
                   )}
+
+                {/* Edit / Re-open / Delete Controls */}
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedRecord)}
+                    className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.1] text-xs font-medium text-[#F5F7F7] hover:border-white/[0.25] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  {selectedDate === today && selectedRecord.checkOutTimestamp !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onReopenToday();
+                        showToast('Session re-opened.');
+                      }}
+                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/35 text-xs font-medium text-[#00D68F] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Re-open
+                    </button>
+                  )}
+                  {confirmDeleteId === selectedRecord.attendanceId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteEntry(selectedRecord.attendanceId);
+                        setConfirmDeleteId(null);
+                        showToast('Attendance entry deleted.');
+                      }}
+                      className="flex-1 min-h-[38px] px-3 rounded-xl bg-red-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                    >
+                      Confirm Delete
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(selectedRecord.attendanceId)}
+                      className="min-h-[38px] px-3 rounded-xl bg-[#0D1012] border border-red-500/30 text-xs font-medium text-red-400 hover:bg-red-500/10 inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
-              <p className="text-xs text-[#929B9B] py-3">
-                {selectedDate > today
-                  ? 'Future calendar date — NOT MARKED.'
-                  : 'Attendance Status: NOT MARKED for this date.'}
-              </p>
+              <div className="space-y-3 py-2">
+                <p className="text-xs text-[#929B9B]">
+                  {selectedDate > today
+                    ? 'Future calendar date — NOT MARKED.'
+                    : 'Attendance Status: NOT MARKED for this date.'}
+                </p>
+                {selectedDate <= today && (
+                  <button
+                    type="button"
+                    onClick={() => openManualAddModal(selectedDate)}
+                    className="w-full min-h-[40px] rounded-xl bg-[#00D68F]/12 border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] hover:bg-[#00D68F]/18 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Attendance for {selectedDate}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -759,7 +1267,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         </div>
       </div>
 
-      {/* Attendance Duration Analytics & Reports */}
+      {/* Attendance Duration Analytics & Reports + 14-Day Bar Chart */}
       <div className="rounded-2xl bg-[#121719] border border-white/[0.08] p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -767,7 +1275,7 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               Duration Analytics &amp; Reports
             </h2>
             <p className="text-xs text-[#929B9B] mt-0.5">
-              {timePassLabel} (0–{halfHrsLabel}h), {halfDayLabel} ({halfHrsLabel}–{fullHrsLabel}h), and {fullDayLabel} ({fullHrsLabel}h+) measure actual library time without altering PRESENT status.
+              {timePassLabel} (0–{halfHrsLabel}h), {halfDayLabel} ({halfHrsLabel}–{fullHrsLabel}h), and {fullDayLabel} ({fullHrsLabel}h+) measure actual study time excluding breaks.
             </p>
           </div>
           <div className="inline-flex p-1 rounded-xl bg-[#0D1012] border border-white/[0.08] self-start sm:self-auto">
@@ -842,6 +1350,53 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Last 14 Days Study Hours Bar Chart */}
+        <div className="pt-4 border-t border-white/[0.06] space-y-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#F5F7F7]">
+              <BarChart2 className="w-3.5 h-3.5 text-[#00D68F]" />
+              Last 14 Days Study Hours
+            </span>
+            <span className="font-mono tabular-nums text-[#929B9B]">
+              Target: {fullHrsLabel}h ({fullDayLabel})
+            </span>
+          </div>
+          <div className="grid grid-cols-14 gap-1 sm:gap-1.5 items-end h-28 pt-2">
+            {chartPoints.map((pt) => {
+              const pct = pt.seconds > 0 ? Math.max(8, Math.round((pt.seconds / chartMaxSecs) * 100)) : 4;
+              const barColor = pt.category
+                ? getCategoryStyle(pt.category).bar
+                : 'bg-white/[0.08]';
+              return (
+                <button
+                  key={pt.dateStr}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(pt.dateStr);
+                    const d = new Date(`${pt.dateStr}T12:00:00`);
+                    setCalYear(d.getFullYear());
+                    setCalMonth(d.getMonth());
+                  }}
+                  title={`${pt.dateStr}: ${formatDurationShort(pt.seconds)}`}
+                  className="h-full flex flex-col items-center justify-end gap-1 group"
+                >
+                  <div className="w-full flex-1 flex items-end">
+                    <div
+                      className={`w-full rounded-t-md transition-all ${barColor} ${
+                        selectedDate === pt.dateStr ? 'ring-1 ring-white' : 'group-hover:opacity-85'
+                      }`}
+                      style={{ height: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="text-[9px] font-mono tabular-nums text-[#929B9B] leading-none">
+                    {pt.dateStr.slice(8)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Attendance History Ledger */}
@@ -893,13 +1448,18 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                         {rec.checkOutTimestamp
                           ? formatClockTime(rec.checkOutTimestamp)
                           : rec.attendanceDate === today
-                          ? 'Active'
+                          ? rec.isPaused
+                            ? 'Paused'
+                            : 'Active'
                           : 'Unclosed'}
                       </span>
                       <span className={`font-semibold ${catStyle.text}`}>
                         {formatDurationShort(effSecs)} · {getDurationCategoryLabel(cat, db.attendanceSettings)}
                       </span>
                     </div>
+                    {rec.sessionNote && (
+                      <p className="text-[11px] text-[#929B9B] truncate">{rec.sessionNote}</p>
+                    )}
                   </button>
                 );
               })}
@@ -912,11 +1472,12 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                   <tr className="border-b border-white/[0.08] text-[#929B9B]">
                     <th className="py-2.5 pr-4 font-medium">Date</th>
                     <th className="py-2.5 pr-4 font-medium">Day</th>
-                    <th className="py-2.5 pr-4 font-medium">Entry Time</th>
-                    <th className="py-2.5 pr-4 font-medium">Exit Time</th>
+                    <th className="py-2.5 pr-4 font-medium">Entry</th>
+                    <th className="py-2.5 pr-4 font-medium">Exit</th>
                     <th className="py-2.5 pr-4 font-medium">Duration</th>
-                    <th className="py-2.5 pr-4 font-medium">Attendance</th>
-                    <th className="py-2.5 font-medium">Duration Category</th>
+                    <th className="py-2.5 pr-4 font-medium">Category</th>
+                    <th className="py-2.5 pr-4 font-medium">Note</th>
+                    <th className="py-2.5 font-medium text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -945,17 +1506,32 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                           {rec.checkOutTimestamp
                             ? formatClockTime(rec.checkOutTimestamp)
                             : rec.attendanceDate === today
-                            ? 'Active'
+                            ? rec.isPaused
+                              ? 'Paused'
+                              : 'Active'
                             : 'Unclosed'}
                         </td>
                         <td className="py-2.5 pr-4 font-mono tabular-nums text-[#F5F7F7] whitespace-nowrap">
                           {formatDurationShort(effSecs)}
                         </td>
-                        <td className="py-2.5 pr-4 font-semibold text-[#00D68F] whitespace-nowrap">
-                          PRESENT
-                        </td>
-                        <td className={`py-2.5 font-semibold whitespace-nowrap ${catStyle.text}`}>
+                        <td className={`py-2.5 pr-4 font-semibold whitespace-nowrap ${catStyle.text}`}>
                           {getDurationCategoryLabel(cat, db.attendanceSettings)}
+                        </td>
+                        <td className="py-2.5 pr-4 text-[#929B9B] max-w-[180px] truncate">
+                          {rec.sessionNote || rec.correctionNote || '—'}
+                        </td>
+                        <td className="py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditModal(rec);
+                            }}
+                            className="p-1.5 rounded-lg text-[#929B9B] hover:text-[#F5F7F7] hover:bg-white/[0.06]"
+                            aria-label="Edit entry"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -967,8 +1543,8 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         )}
       </div>
 
-      {/* Authorized Missing Check-Out Correction Modal */}
-      {correctingRecord && (
+      {/* Authorized Missing Check-Out Correction Modal (with live validation & preview) */}
+      {correctingRecord && resolvePreview && (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setCorrectingRecord(null);
@@ -977,15 +1553,24 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
         >
           <div className="mobile-sheet-enter w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#121719] border-t sm:border border-amber-500/40 px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4">
             <div className="sm:hidden w-10 h-1.5 bg-white/20 rounded-full mx-auto" />
-            <h3 className="text-base font-semibold text-[#F5F7F7]">
-              Authorize Exit Time Correction
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#F5F7F7]">
+                Authorize Exit Time Correction
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCorrectingRecord(null)}
+                className="p-1.5 rounded-lg text-[#929B9B] hover:text-[#F5F7F7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <p className="text-xs text-[#929B9B] leading-relaxed">
               Date: <strong className="text-[#F5F7F7]">{correctingRecord.attendanceDate}</strong> · Entry at{' '}
               <span className="font-mono text-[#F5F7F7]">
                 {formatClockTime(correctingRecord.checkInTimestamp)}
               </span>
-              . Enter your confirmed exit time to compute the library duration category (Attendance remains PRESENT).
+              . Confirm your exit time to calculate the exact duration.
             </p>
 
             <div>
@@ -998,6 +1583,22 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                 onChange={(e) => setCorrectionTime(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
               />
+              {resolvePreview.invalid ? (
+                <p className="mt-1.5 text-[11px] text-red-400">
+                  Exit time must be after your entry time ({formatClockTime(correctingRecord.checkInTimestamp)}). Check AM/PM.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-[#929B9B]">
+                  Calculated study time:{' '}
+                  <strong className="text-[#F5F7F7] font-mono">
+                    {formatDurationShort(resolvePreview.netSeconds)}
+                  </strong>{' '}
+                  ·{' '}
+                  <span className={getCategoryStyle(resolvePreview.category).text}>
+                    {getDurationCategoryLabel(resolvePreview.category, db.attendanceSettings)}
+                  </span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -1029,7 +1630,9 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
                     null,
                     correctionNote.trim() || 'Closed without exit time'
                   );
+                  setSelectedDate(correctingRecord.attendanceDate);
                   setCorrectingRecord(null);
+                  showToast('Marked closed without skewing averages.');
                 }}
                 className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] border border-amber-500/40 text-xs font-medium text-amber-400"
               >
@@ -1037,18 +1640,312 @@ export const LibraryAttendanceView: React.FC<LibraryAttendanceViewProps> = ({
               </button>
               <button
                 type="button"
+                disabled={resolvePreview.invalid}
                 onClick={() => {
                   onAuthorizeCorrection(
                     correctingRecord.attendanceId,
                     correctionTime,
                     correctionNote.trim() || 'Authorized manual exit correction'
                   );
+                  setSelectedDate(correctingRecord.attendanceDate);
                   setCorrectingRecord(null);
+                  showToast('Exit time corrected.');
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold disabled:opacity-40 inline-flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Save Correction
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Add / Edit Attendance Modal */}
+      {editorOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditorOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="mobile-sheet-enter w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#121719] border-t sm:border border-white/[0.12] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4">
+            <div className="sm:hidden w-10 h-1.5 bg-white/20 rounded-full mx-auto" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#F5F7F7]">
+                {editingId ? 'Edit Attendance Entry' : 'Add Manual Attendance'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                className="p-1.5 rounded-lg text-[#929B9B] hover:text-[#F5F7F7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">Date</label>
+                <input
+                  type="date"
+                  value={editDate}
+                  max={today}
+                  disabled={Boolean(editingId)}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7] disabled:opacity-60"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">Entry Time</label>
+                  <input
+                    type="time"
+                    value={editCheckIn}
+                    onChange={(e) => setEditCheckIn(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">Exit Time</label>
+                  <input
+                    type="time"
+                    value={editCheckOut}
+                    disabled={editIsActiveToday}
+                    onChange={(e) => setEditCheckOut(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7] disabled:opacity-40"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">
+                  Break Time (minutes)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={720}
+                  value={editBreakMins}
+                  onChange={(e) => setEditBreakMins(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
+                />
+              </div>
+
+              {!editIsActiveToday && (
+                <div className="text-[11px]">
+                  {editorPreview.invalid ? (
+                    <p className="text-red-400">{editorPreview.error}</p>
+                  ) : (
+                    <p className="text-[#929B9B]">
+                      Net study time:{' '}
+                      <strong className="text-[#F5F7F7] font-mono">
+                        {formatDurationShort(editorPreview.netSeconds)}
+                      </strong>
+                      {editorPreview.category && (
+                        <>
+                          {' '}
+                          ·{' '}
+                          <span className={getCategoryStyle(editorPreview.category).text}>
+                            {getDurationCategoryLabel(
+                              editorPreview.category,
+                              db.attendanceSettings
+                            )}
+                          </span>
+                        </>
+                      )}
+                      {editorPreview.breakTooLong && (
+                        <span className="text-amber-400"> (break exceeds total span)</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs text-[#929B9B] mb-1">
+                  Daily Study Note (optional)
+                </label>
+                <input
+                  type="text"
+                  value={editSessionNote}
+                  onChange={(e) => setEditSessionNote(e.target.value)}
+                  placeholder="e.g., Polity revision + 1 mock test"
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl bg-[#0D1012] text-xs text-[#929B9B]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!editDate || editorPreview.invalid}
+                onClick={() => {
+                  onSaveEntry({
+                    attendanceId: editingId,
+                    dateStr: editDate,
+                    checkInHHMM: editCheckIn,
+                    checkOutHHMM: editIsActiveToday ? null : editCheckOut,
+                    breakMinutes: Math.max(0, Number(editBreakMins) || 0),
+                    sessionNote: editSessionNote,
+                  });
+                  setSelectedDate(editDate);
+                  setEditorOpen(false);
+                  showToast(editingId ? 'Attendance updated.' : 'Manual entry saved.');
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold disabled:opacity-40 inline-flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Save Entry
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Monthly Goal & Library Seat/Fee Modal */}
+      {goalModalOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setGoalModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="mobile-sheet-enter w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#121719] border-t sm:border border-white/[0.12] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4">
+            <div className="sm:hidden w-10 h-1.5 bg-white/20 rounded-full mx-auto" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#F5F7F7]">
+                Monthly Goal &amp; Library Seat
+              </h3>
+              <button
+                type="button"
+                onClick={() => setGoalModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#929B9B] hover:text-[#F5F7F7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Monthly Target Days
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={goalDaysInput}
+                    onChange={(e) => setGoalDaysInput(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Monthly Target Hours
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={450}
+                    value={goalHoursInput}
+                    onChange={(e) => setGoalHoursInput(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Library Name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={libNameInput}
+                    onChange={(e) => setLibNameInput(e.target.value)}
+                    placeholder="e.g., Target Library"
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Seat Number (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={seatInput}
+                    onChange={(e) => setSeatInput(e.target.value)}
+                    placeholder="e.g., A-42"
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs text-[#F5F7F7]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Monthly Fee ₹ (optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={feeInput}
+                    onChange={(e) => setFeeInput(e.target.value)}
+                    placeholder="e.g., 800"
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-sm font-mono text-[#F5F7F7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#929B9B] mb-1">
+                    Next Fee Due Date
+                  </label>
+                  <input
+                    type="date"
+                    value={feeDueInput}
+                    onChange={(e) => setFeeDueInput(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 text-xs font-mono text-[#F5F7F7]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setGoalModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl bg-[#0D1012] text-xs text-[#929B9B]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateAttendanceSettings({
+                    ...db.attendanceSettings,
+                    monthlyTargetDays: Math.min(31, Math.max(1, Number(goalDaysInput) || 24)),
+                    monthlyTargetHours: Math.min(450, Math.max(1, Number(goalHoursInput) || 150)),
+                    libraryName: libNameInput.trim() || undefined,
+                    seatNumber: seatInput.trim() || undefined,
+                    monthlyFeeAmount: feeInput ? Math.max(0, Number(feeInput) || 0) : undefined,
+                    feeDueDate: feeDueInput || undefined,
+                  });
+                  setGoalModalOpen(false);
+                  showToast('Monthly goal & library info saved.');
                 }}
                 className="min-h-[40px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Save Correction
+                Save
               </button>
             </div>
           </div>

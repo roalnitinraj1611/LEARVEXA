@@ -458,6 +458,11 @@ export interface LibraryAttendanceRecord {
   durationCategory?: DurationCategory;
   missingCheckOut: boolean;
   correctionNote?: string;
+  sessionNote?: string;
+  isPaused?: boolean;
+  pausedAtTimestamp?: number | null;
+  totalPausedSeconds?: number;
+  breakCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -475,6 +480,12 @@ export interface AttendanceSettings {
   weeklyOffDays: DayOfWeek[];
   holidayDates: string[];
   streakBreakAlertsEnabled: boolean;
+  monthlyTargetDays?: number; // Default 24
+  monthlyTargetHours?: number; // Default 150
+  libraryName?: string;
+  seatNumber?: string;
+  monthlyFeeAmount?: number;
+  feeDueDate?: string; // YYYY-MM-DD
 }
 
 export interface CalculationHistoryItem {

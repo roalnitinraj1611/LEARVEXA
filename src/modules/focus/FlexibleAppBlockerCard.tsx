@@ -372,9 +372,9 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
               <div className="flex items-start gap-2.5 rounded-lg border border-white/[0.08] bg-[#121719] px-3 py-2.5">
                 <Smartphone className="w-4 h-4 text-[#00D68F] shrink-0 mt-0.5" />
                 <div className="text-[11px] text-[#929B9B] leading-snug">
-                  <p className="text-[#F5F7F7] font-medium">Available inside the Android APK</p>
+                  <p className="text-[#F5F7F7] font-medium">Available in the Android App</p>
                   <p className="mt-0.5">
-                    Install the LEARVEXA APK on your Android phone to pick installed apps and enable Accessibility app blocking. Your preference is saved.
+                    Install LEARVEXA on your Android phone to pick installed apps and enable optional Accessibility app blocking. Your preference is saved.
                   </p>
                 </div>
               </div>

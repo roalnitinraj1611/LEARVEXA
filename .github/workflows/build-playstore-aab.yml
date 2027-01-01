@@ -5,6 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Google Play versionCode integer (must increase on every upload)"
+        required: false
+        default: "1"
+        type: string
+      version_name:
+        description: "App versionName shown to users (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+        type: string
 
 jobs:
   build-aab:
@@ -363,8 +374,12 @@ jobs:
 
           tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
-          # Generate launcher icons from public/pwa-512x512.png
-          icon_src_path = "public/pwa-512x512.png"
+          # Generate launcher icons from clean full-bleed Play Store icon (fallback to pwa-512x512.png)
+          icon_src_path = (
+              "public/playstore-icon-512x512.png"
+              if os.path.exists("public/playstore-icon-512x512.png")
+              else "public/pwa-512x512.png"
+          )
           if os.path.exists(icon_src_path):
               src = Image.open(icon_src_path).convert("RGBA")
               res_dir = "capacitor-build/android/app/src/main/res"
@@ -5062,12 +5077,15 @@ jobs:
               )
           PY
 
-      - name: Configure release lint & optional keystore signing
+      - name: Configure release lint, versioning & optional keystore signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           HAS_SIGNING=false
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
@@ -5092,12 +5110,32 @@ jobs:
           fi
 
           python3 - "$HAS_SIGNING" <<'PYINNER'
+          import os
+          import re
           import sys
           from pathlib import Path
 
           has_signing = sys.argv[1].lower() == "true"
           gradle_path = Path("capacitor-build/android/app/build.gradle")
           content = gradle_path.read_text(encoding="utf-8")
+
+          raw_vc = (os.environ.get("INPUT_VERSION_CODE") or "").strip()
+          raw_vn = (os.environ.get("INPUT_VERSION_NAME") or "").strip()
+          ref_name = (os.environ.get("GITHUB_REF_NAME") or "").strip()
+
+          version_code = raw_vc if raw_vc.isdigit() and int(raw_vc) >= 1 else "1"
+          if raw_vn:
+              version_name = raw_vn
+          elif ref_name.startswith("v") and len(ref_name) > 1:
+              version_name = ref_name[1:]
+          else:
+              version_name = "1.0.0"
+
+          version_name = re.sub(r'[^0-9A-Za-z._-]', '', version_name) or "1.0.0"
+          print(f"Setting Android versionCode={version_code}, versionName={version_name}")
+
+          content = re.sub(r'(\bversionCode\s+)\d+', rf'\g<1>{version_code}', content, count=1)
+          content = re.sub(r'(\bversionName\s+)"[^"]*"', rf'\g<1>"{version_name}"', content, count=1)
 
           snippet = """
           android {
