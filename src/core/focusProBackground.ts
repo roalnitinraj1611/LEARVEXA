@@ -129,20 +129,34 @@ export function isRainyPreset(
 /*  Persistent Wallpaper Decode Cache & Preloader (Zero Re-Decode on Rotate)  */
 /* -------------------------------------------------------------------------- */
 
+const MAX_DECODED_WALLPAPERS = 2;
 const decodedImageCache = new Map<string, HTMLImageElement>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
-let allPreloadScheduled = false;
+
+function touchDecodedWallpaper(url: string, img: HTMLImageElement): void {
+  decodedImageCache.delete(url);
+  decodedImageCache.set(url, img);
+  while (decodedImageCache.size > MAX_DECODED_WALLPAPERS) {
+    const oldestKey = decodedImageCache.keys().next().value;
+    if (!oldestKey) break;
+    decodedImageCache.delete(oldestKey);
+  }
+}
 
 export function isWallpaperDecoded(url: string | null | undefined): boolean {
   if (!url) return false;
   const img = decodedImageCache.get(url);
-  return Boolean(img && img.complete && img.naturalWidth > 0);
+  if (img && img.complete && img.naturalWidth > 0) {
+    touchDecodedWallpaper(url, img);
+    return true;
+  }
+  return false;
 }
 
 /**
- * Loads and decodes a wallpaper URL exactly once and keeps a strong reference
- * in memory so Chromium/Android WebView never evicts the raster bitmap during
- * Portrait <-> Landscape orientation changes.
+ * Loads and decodes the active wallpaper URL once and keeps only the 2 most
+ * recent bitmaps warm (LRU) so Android WebView avoids RAM pressure and GC lag
+ * while still preventing flashes on rotation or quick A/B wallpaper toggles.
  */
 export function preloadFocusWallpaper(url: string | null | undefined): Promise<boolean> {
   if (!url || typeof Image === 'undefined') return Promise.resolve(false);
@@ -160,7 +174,7 @@ export function preloadFocusWallpaper(url: string | null | undefined): Promise<b
     const finalize = (ok: boolean) => {
       inflightPreloads.delete(url);
       if (ok && img.naturalWidth > 0) {
-        decodedImageCache.set(url, img);
+        touchDecodedWallpaper(url, img);
         resolve(true);
       } else {
         resolve(false);
@@ -190,43 +204,12 @@ export function preloadFocusWallpaper(url: string | null | undefined): Promise<b
 }
 
 /**
- * Immediately warms the active wallpaper, then lazily preloads every remaining
- * bundled wallpaper in idle time so gallery switching and rotations stay instant.
+ * Warms only the active priority wallpaper to keep Android WebView memory lean
+ * (never eagerly decodes unused high-res presets in the background).
  */
 export function preloadAllFocusWallpapers(priorityUrl?: string | null): void {
-  if (typeof window === 'undefined') return;
-  if (priorityUrl) {
-    void preloadFocusWallpaper(priorityUrl);
-  }
-  if (allPreloadScheduled) return;
-  allPreloadScheduled = true;
-
-  const urls = FOCUS_BG_PRESETS.map((p) => p.imageUrl).filter(
-    (u): u is string => Boolean(u)
-  );
-  const runBatch = () => {
-    let idx = 0;
-    const step = () => {
-      if (idx >= urls.length) return;
-      const nextUrl = urls[idx++];
-      void preloadFocusWallpaper(nextUrl).finally(() => {
-        window.setTimeout(step, 120);
-      });
-    };
-    step();
-  };
-
-  window.setTimeout(() => {
-    const ric = (window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    }).requestIdleCallback;
-
-    if (typeof ric === 'function') {
-      ric(runBatch, { timeout: 2000 });
-    } else {
-      runBatch();
-    }
-  }, 1800);
+  if (typeof window === 'undefined' || !priorityUrl) return;
+  void preloadFocusWallpaper(priorityUrl);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -318,9 +301,9 @@ export function clearCachedCustomBackground(): void {
 }
 
 /**
- * Downscales massive custom camera photos to max 1920px and converts to compact
- * WebP (JPEG fallback) once on upload so every orientation change stays 60fps
- * even on low-end Android devices. Videos & GIFs are preserved verbatim.
+ * Downscales large custom camera photos to max 1280px and converts to compact
+ * WebP (JPEG fallback) once on upload so opening and rotating Focus Lock stays
+ * smooth even on low-RAM Android devices. Videos & GIFs are preserved verbatim.
  */
 export async function optimizeCustomWallpaperFile(
   file: File
@@ -334,8 +317,8 @@ export async function optimizeCustomWallpaperFile(
     return { data: await file.arrayBuffer(), mimeType: originalMime };
   }
 
-  // Already tiny WebP/JPEG -> keep untouched
-  if (file.size <= 320 * 1024 && (originalMime === 'image/webp' || originalMime === 'image/jpeg')) {
+  // Already compact WebP/JPEG -> keep untouched
+  if (file.size <= 180 * 1024 && (originalMime === 'image/webp' || originalMime === 'image/jpeg')) {
     return { data: await file.arrayBuffer(), mimeType: originalMime };
   }
 
@@ -347,7 +330,7 @@ export async function optimizeCustomWallpaperFile(
       el.onerror = () => reject(new Error('Image load failed'));
       el.src = tempUrl;
     });
-    const maxEdge = 1920;
+    const maxEdge = 1280;
     const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
     const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
     const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -363,10 +346,10 @@ export async function optimizeCustomWallpaperFile(
     const encode = (mime: string, quality: number) =>
       new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
 
-    let blob = await encode('image/webp', 0.84);
+    let blob = await encode('image/webp', 0.8);
     let outMime = 'image/webp';
     if (!blob || blob.type !== 'image/webp') {
-      blob = await encode('image/jpeg', 0.85);
+      blob = await encode('image/jpeg', 0.82);
       outMime = 'image/jpeg';
     }
     if (!blob) {

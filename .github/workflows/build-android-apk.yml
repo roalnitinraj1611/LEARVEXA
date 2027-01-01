@@ -1335,6 +1335,96 @@ jobs:
                   }
               }
 
+              private static void mergeAudioFields(JSONObject dst, JSONObject src) {
+                  if (dst == null || src == null) return;
+                  try {
+                      String dstSoundId = dst.optString("soundId", "").trim();
+                      String srcSoundId = src.optString("soundId", "").trim();
+                      if (dstSoundId.isEmpty() && !srcSoundId.isEmpty()) {
+                          dst.put("soundId", srcSoundId);
+                          dstSoundId = srcSoundId;
+                      }
+                      if (dst.optString("soundName", "").isEmpty()) {
+                          String sn = src.optString("soundName", "");
+                          if (!sn.isEmpty()) dst.put("soundName", sn);
+                      }
+                      if ("custom_audio".equals(dstSoundId) && "custom_audio".equals(srcSoundId)) {
+                          if (dst.optString("customRingtoneId", "").trim().isEmpty()) {
+                              String cid = src.optString("customRingtoneId", "").trim();
+                              if (!cid.isEmpty()) dst.put("customRingtoneId", cid);
+                          }
+                          if (dst.optString("customRingtonePath", "").trim().isEmpty()) {
+                              String cp = src.optString("customRingtonePath", "").trim();
+                              if (!cp.isEmpty()) dst.put("customRingtonePath", cp);
+                          }
+                          if (dst.optString("customRingtoneName", "").isEmpty()) {
+                              String cn = src.optString("customRingtoneName", "");
+                              if (!cn.isEmpty()) dst.put("customRingtoneName", cn);
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static JSONObject lookupSavedAudio(Context ctx, String alarmId, boolean isSnooze) {
+                  if (ctx == null) return null;
+                  String baseId = normalizeBaseAlarmId(alarmId);
+                  if ("test_lockscreen".equals(baseId)) return null;
+                  SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  JSONObject merged = new JSONObject();
+                  boolean matchedAny = false;
+
+                  if (isSnooze) {
+                      try {
+                          JSONArray snoozes = new JSONArray(prefs.getString(KEY_NATIVE_SNOOZES_JSON, "[]"));
+                          for (int i = 0; i < snoozes.length(); i++) {
+                              JSONObject obj = snoozes.optJSONObject(i);
+                              if (obj == null) continue;
+                              String existingBase = normalizeBaseAlarmId(obj.optString("alarmId", ""));
+                              if (existingBase.equals(baseId)) {
+                                  mergeAudioFields(merged, obj);
+                                  matchedAny = true;
+                                  break;
+                              }
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }
+
+                  try {
+                      JSONArray alarms = new JSONArray(prefs.getString(KEY_ALARMS_JSON, "[]"));
+                      JSONObject baseMatch = null;
+                      JSONObject snoozeMatch = null;
+                      for (int i = 0; i < alarms.length(); i++) {
+                          JSONObject obj = alarms.optJSONObject(i);
+                          if (obj == null) continue;
+                          String id = obj.optString("id", "");
+                          boolean objIsSnooze = obj.optBoolean("isSnooze", false) || id.startsWith("snooze_");
+                          if (normalizeBaseAlarmId(id).equals(baseId)) {
+                              if (objIsSnooze) {
+                                  if (snoozeMatch == null) snoozeMatch = obj;
+                              } else {
+                                  if (baseMatch == null) baseMatch = obj;
+                              }
+                          }
+                      }
+                      if (isSnooze && snoozeMatch != null) {
+                          mergeAudioFields(merged, snoozeMatch);
+                          matchedAny = true;
+                      }
+                      if (baseMatch != null) {
+                          mergeAudioFields(merged, baseMatch);
+                          matchedAny = true;
+                      } else if (!isSnooze && snoozeMatch != null) {
+                          mergeAudioFields(merged, snoozeMatch);
+                          matchedAny = true;
+                      }
+                  } catch (Exception ignored) {
+                  }
+
+                  return matchedAny ? merged : null;
+              }
+
               public static synchronized void saveNativeSnooze(
                   Context ctx,
                   String alarmId,
@@ -1348,6 +1438,7 @@ jobs:
                   long wakeAtMs,
                   String soundId,
                   String soundName,
+                  String customRingtoneId,
                   String customRingtonePath,
                   String customRingtoneName,
                   String alertMode,
@@ -1386,6 +1477,7 @@ jobs:
                       entry.put("wakeAtMs", wakeAtMs);
                       entry.put("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
                       entry.put("soundName", soundName != null ? soundName : "");
+                      entry.put("customRingtoneId", customRingtoneId != null ? customRingtoneId : "");
                       entry.put("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                       entry.put("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
                       entry.put("alertMode", alertMode != null ? alertMode : "sound_vibration");
@@ -1613,7 +1705,7 @@ jobs:
               ) {
                   scheduleExactAlarmClock(
                       ctx, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMinutes,
-                      0, 0, triggerAtMs, isRepeating, "learvexa_bass_wake", "Wake Pulse Pro", "", "",
+                      0, 0, triggerAtMs, isRepeating, "learvexa_bass_wake", "Wake Pulse Pro", "", "", "",
                       "sound_vibration", true, "strong", 90, true, false, true, false
                   );
               }
@@ -1632,6 +1724,7 @@ jobs:
                   boolean isRepeating,
                   String soundId,
                   String soundName,
+                  String customRingtoneId,
                   String customRingtonePath,
                   String customRingtoneName,
                   String alertMode,
@@ -1658,8 +1751,9 @@ jobs:
                   triggerIntent.putExtra("maxSnoozeCount", Math.max(0, maxSnoozeCount));
                   triggerIntent.putExtra("snoozeCount", Math.max(0, snoozeCount));
                   triggerIntent.putExtra("isRepeating", isRepeating);
-                  triggerIntent.putExtra("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
+                  triggerIntent.putExtra("soundId", soundId != null ? soundId : "");
                   triggerIntent.putExtra("soundName", soundName != null ? soundName : "");
+                  triggerIntent.putExtra("customRingtoneId", customRingtoneId != null ? customRingtoneId : "");
                   triggerIntent.putExtra("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                   triggerIntent.putExtra("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
                   triggerIntent.putExtra("alertMode", alertMode != null ? alertMode : "sound_vibration");
@@ -1737,10 +1831,12 @@ jobs:
                           int maxSnoozeCount = Math.max(0, obj.optInt("maxSnoozeCount", 0));
                           int snoozeCount = Math.max(0, obj.optInt("snoozeCount", 0));
                           boolean isSnooze = obj.optBoolean("isSnooze", false) || id.startsWith("snooze_");
-                          String soundId = obj.optString("soundId", "learvexa_bass_wake");
+                          String soundId = obj.optString("soundId", "").trim();
                           String soundName = obj.optString("soundName", "");
-                          String customPath = obj.optString("customRingtonePath", "");
+                          String customRingtoneId = obj.optString("customRingtoneId", "").trim();
+                          String customPath = obj.optString("customRingtonePath", "").trim();
                           String customName = obj.optString("customRingtoneName", "");
+                          if (soundId.isEmpty()) soundId = "learvexa_bass_wake";
                           String alertMode = obj.optString("alertMode", "sound_vibration");
                           boolean vibration = obj.optBoolean("vibration", true);
                           String vibrationMode = obj.optString("vibrationMode", "strong");
@@ -1766,7 +1862,7 @@ jobs:
                               scheduleExactAlarmClock(
                                   ctx, id, label, time, challenges, snoozeEnabled, snoozeMins,
                                   maxSnoozeCount, snoozeCount, triggerAtMs, isRepeating, soundId, soundName,
-                                  customPath, customName, alertMode, vibration, vibrationMode,
+                                  customRingtoneId, customPath, customName, alertMode, vibration, vibrationMode,
                                   volumePercent, highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                               );
                               count++;
@@ -1794,10 +1890,22 @@ jobs:
                               int snoozeMins = Math.max(1, obj.optInt("snoozeMinutes", 5));
                               int maxSnoozeCount = Math.max(0, obj.optInt("maxSnoozeCount", 0));
                               int snoozeCount = Math.max(0, obj.optInt("snoozeCount", 0));
-                              String soundId = obj.optString("soundId", "learvexa_bass_wake");
+                              String soundId = obj.optString("soundId", "").trim();
                               String soundName = obj.optString("soundName", "");
-                              String customPath = obj.optString("customRingtonePath", "");
+                              String customRingtoneId = obj.optString("customRingtoneId", "").trim();
+                              String customPath = obj.optString("customRingtonePath", "").trim();
                               String customName = obj.optString("customRingtoneName", "");
+                              if (soundId.isEmpty() || ("custom_audio".equals(soundId) && (customRingtoneId.isEmpty() || customPath.isEmpty()))) {
+                                  JSONObject saved = lookupSavedAudio(ctx, baseId, true);
+                                  if (saved != null) {
+                                      if (soundId.isEmpty()) soundId = saved.optString("soundId", "").trim();
+                                      if (soundName.isEmpty()) soundName = saved.optString("soundName", "");
+                                      if (customRingtoneId.isEmpty()) customRingtoneId = saved.optString("customRingtoneId", "").trim();
+                                      if (customPath.isEmpty()) customPath = saved.optString("customRingtonePath", "").trim();
+                                      if (customName.isEmpty()) customName = saved.optString("customRingtoneName", "");
+                                  }
+                              }
+                              if (soundId.isEmpty()) soundId = "learvexa_bass_wake";
                               String alertMode = obj.optString("alertMode", "sound_vibration");
                               boolean vibration = obj.optBoolean("vibration", true);
                               String vibrationMode = obj.optString("vibrationMode", "strong");
@@ -1819,6 +1927,7 @@ jobs:
                                   false,
                                   soundId,
                                   soundName,
+                                  customRingtoneId,
                                   customPath,
                                   customName,
                                   alertMode,
@@ -1876,6 +1985,7 @@ jobs:
                   int snoozeCount,
                   String soundId,
                   String soundName,
+                  String customRingtoneId,
                   String customRingtonePath,
                   String customRingtoneName,
                   String alertMode,
@@ -1895,8 +2005,9 @@ jobs:
                   dst.putExtra("snoozeMinutes", Math.max(1, snoozeMins));
                   dst.putExtra("maxSnoozeCount", Math.max(0, maxSnoozeCount));
                   dst.putExtra("snoozeCount", Math.max(0, snoozeCount));
-                  dst.putExtra("soundId", (soundId != null && !soundId.isEmpty()) ? soundId : "learvexa_bass_wake");
+                  dst.putExtra("soundId", soundId != null ? soundId : "");
                   dst.putExtra("soundName", soundName != null ? soundName : "");
+                  dst.putExtra("customRingtoneId", customRingtoneId != null ? customRingtoneId : "");
                   dst.putExtra("customRingtonePath", customRingtonePath != null ? customRingtonePath : "");
                   dst.putExtra("customRingtoneName", customRingtoneName != null ? customRingtoneName : "");
                   dst.putExtra("alertMode", alertMode != null ? alertMode : "sound_vibration");
@@ -1922,6 +2033,7 @@ jobs:
                   int snoozeCount,
                   String soundId,
                   String soundName,
+                  String customRingtoneId,
                   String customRingtonePath,
                   String customRingtoneName,
                   String alertMode,
@@ -1938,7 +2050,7 @@ jobs:
                   Intent fullScreenIntent = new Intent(ctx, LearvexaAlarmActivity.class);
                   putAudioExtras(
                       fullScreenIntent, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMins,
-                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath, customRingtoneName,
+                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customRingtonePath, customRingtoneName,
                       alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
                       gradualAfterSnooze, isSnooze
                   );
@@ -1957,7 +2069,7 @@ jobs:
                   snoozeIntent.setAction(ACTION_SNOOZE);
                   putAudioExtras(
                       snoozeIntent, alarmId, label, timeStr, challengesEnabled, snoozeEnabled, snoozeMins,
-                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath, customRingtoneName,
+                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customRingtonePath, customRingtoneName,
                       alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
                       gradualAfterSnooze, true
                   );
@@ -2026,6 +2138,7 @@ jobs:
                   int snoozeCount,
                   String soundId,
                   String soundName,
+                  String customRingtoneId,
                   String customRingtonePath,
                   String customRingtoneName,
                   String alertMode,
@@ -2044,7 +2157,7 @@ jobs:
                           ACTIVE_NOTIF_ID,
                           buildAlarmNotification(
                               ctx, channelId, alarmId, label, timeStr, challengesEnabled, snoozeEnabled,
-                              snoozeMins, maxSnoozeCount, snoozeCount, soundId, soundName, customRingtonePath,
+                              snoozeMins, maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customRingtonePath,
                               customRingtoneName, alertMode, vibration, vibrationMode, volumePercent,
                               highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                           )
@@ -2147,6 +2260,7 @@ jobs:
                       int snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                       String soundId = intent.getStringExtra("soundId");
                       String soundName = intent.getStringExtra("soundName");
+                      String customRingtoneId = intent.getStringExtra("customRingtoneId");
                       String customPath = intent.getStringExtra("customRingtonePath");
                       String customName = intent.getStringExtra("customRingtoneName");
                       String alertMode = intent.getStringExtra("alertMode");
@@ -2156,6 +2270,18 @@ jobs:
                       boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                       boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
                       boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
+
+                      if (soundId == null || soundId.trim().isEmpty()
+                          || ("custom_audio".equals(soundId.trim()) && (customRingtoneId == null || customRingtoneId.trim().isEmpty() || customPath == null || customPath.trim().isEmpty()))) {
+                          JSONObject saved = lookupSavedAudio(context, baseId, true);
+                          if (saved != null) {
+                              if (soundId == null || soundId.trim().isEmpty()) soundId = saved.optString("soundId", "").trim();
+                              if (soundName == null || soundName.isEmpty()) soundName = saved.optString("soundName", "");
+                              if (customRingtoneId == null || customRingtoneId.trim().isEmpty()) customRingtoneId = saved.optString("customRingtoneId", "").trim();
+                              if (customPath == null || customPath.trim().isEmpty()) customPath = saved.optString("customRingtonePath", "").trim();
+                              if (customName == null || customName.isEmpty()) customName = saved.optString("customRingtoneName", "");
+                          }
+                      }
 
                       if (!snoozeEnabled || (maxSnoozeCount > 0 && snoozeCount >= maxSnoozeCount)) return;
                       int nextSnoozeCount = snoozeCount + 1;
@@ -2169,7 +2295,7 @@ jobs:
                       saveNativeSnooze(
                           context, baseId, label, wakeHHMM, challenges, snoozeEnabled, snoozeMins,
                           maxSnoozeCount, nextSnoozeCount, nextMs,
-                          soundId, soundName, customPath, customName, alertMode, vibration, vibrationMode,
+                          soundId, soundName, customRingtoneId, customPath, customName, alertMode, vibration, vibrationMode,
                           volumePercent, highVolumeBoost, nextGradual, gradualAfterSnooze
                       );
                       recordPendingEvent(context, "snoozed", baseId, label, wakeHHMM, snoozeMins, nextMs);
@@ -2187,6 +2313,7 @@ jobs:
                           false,
                           soundId,
                           soundName,
+                          customRingtoneId,
                           customPath,
                           customName,
                           alertMode,
@@ -2218,6 +2345,7 @@ jobs:
                       boolean isSnooze = intent.getBooleanExtra("isSnooze", false) || alarmId.startsWith("snooze_");
                       String soundId = intent.getStringExtra("soundId");
                       String soundName = intent.getStringExtra("soundName");
+                      String customRingtoneId = intent.getStringExtra("customRingtoneId");
                       String customPath = intent.getStringExtra("customRingtonePath");
                       String customName = intent.getStringExtra("customRingtoneName");
                       String alertMode = intent.getStringExtra("alertMode");
@@ -2227,6 +2355,18 @@ jobs:
                       boolean highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                       boolean gradualVolume = intent.getBooleanExtra("gradualVolume", false);
                       boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
+
+                      if (soundId == null || soundId.trim().isEmpty()
+                          || ("custom_audio".equals(soundId.trim()) && (customRingtoneId == null || customRingtoneId.trim().isEmpty() || customPath == null || customPath.trim().isEmpty()))) {
+                          JSONObject saved = lookupSavedAudio(context, baseId, isSnooze);
+                          if (saved != null) {
+                              if (soundId == null || soundId.trim().isEmpty()) soundId = saved.optString("soundId", "").trim();
+                              if (soundName == null || soundName.isEmpty()) soundName = saved.optString("soundName", "");
+                              if (customRingtoneId == null || customRingtoneId.trim().isEmpty()) customRingtoneId = saved.optString("customRingtoneId", "").trim();
+                              if (customPath == null || customPath.trim().isEmpty()) customPath = saved.optString("customRingtonePath", "").trim();
+                              if (customName == null || customName.isEmpty()) customName = saved.optString("customRingtoneName", "");
+                          }
+                      }
 
                       if (shouldSkipDuplicateTrigger(context, baseId)) {
                           if (LearvexaAlarmService.isRingingFor(baseId)) {
@@ -2260,7 +2400,7 @@ jobs:
                           Intent svcIntent = new Intent(context, LearvexaAlarmService.class);
                           putAudioExtras(
                               svcIntent, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins,
-                              maxSnoozeCount, snoozeCount, soundId, soundName, customPath, customName,
+                              maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customPath, customName,
                               alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
                               gradualVolume, gradualAfterSnooze, isSnooze
                           );
@@ -2276,7 +2416,7 @@ jobs:
                               postAlarmNotification(
                                   context, CHANNEL_WAKE_ID, baseId, label, timeStr, challenges,
                                   snoozeEnabled, snoozeMins, maxSnoozeCount, snoozeCount, soundId, soundName,
-                                  customPath, customName, alertMode, vibration, vibrationMode, volumePercent,
+                                  customRingtoneId, customPath, customName, alertMode, vibration, vibrationMode, volumePercent,
                                   highVolumeBoost, gradualVolume, gradualAfterSnooze, isSnooze
                               );
                           }
@@ -2286,7 +2426,7 @@ jobs:
                           Intent actIntent = new Intent(context, LearvexaAlarmActivity.class);
                           putAudioExtras(
                               actIntent, baseId, label, timeStr, challenges, snoozeEnabled, snoozeMins,
-                              maxSnoozeCount, snoozeCount, soundId, soundName, customPath, customName,
+                              maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customPath, customName,
                               alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost,
                               gradualVolume, gradualAfterSnooze, isSnooze
                           );
@@ -2316,6 +2456,7 @@ jobs:
           import android.app.Service;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.ServiceInfo;
           import android.media.AudioAttributes;
           import android.media.AudioFocusRequest;
@@ -2333,7 +2474,10 @@ jobs:
           import android.os.PowerManager;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
+          import org.json.JSONObject;
           import java.io.File;
+          import java.io.FileInputStream;
+          import java.net.URLDecoder;
 
           /**
            * Dedicated foreground alarm playback service.
@@ -2344,6 +2488,7 @@ jobs:
           public class LearvexaAlarmService extends Service {
               private static volatile boolean ringing = false;
               private static volatile String activeAlarmId = "";
+              private static final String KEY_ACTIVE_ALARM_JSON = "active_ringing_alarm_json";
               private static volatile boolean usedCustomFallback = false;
 
               private MediaPlayer mediaPlayer = null;
@@ -2359,6 +2504,7 @@ jobs:
               private AudioTrack audioTrack = null;
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private Runnable gradualVolumeRunnable = null;
+              private Runnable wakeLockRenewRunnable = null;
 
               public static boolean isRingingFor(String id) {
                   if (!ringing || activeAlarmId == null || activeAlarmId.isEmpty()) return false;
@@ -2374,10 +2520,92 @@ jobs:
                   return usedCustomFallback;
               }
 
+              private static void saveActiveAlarmState(
+                  Context ctx, String alarmId, String label, String timeStr,
+                  boolean challenges, boolean snoozeEnabled, int snoozeMins, int maxSnoozeCount, int snoozeCount,
+                  String soundId, String soundName, String customRingtoneId, String customPath, String customName,
+                  String alertMode, boolean vibration, String vibrationMode, int volumePercent,
+                  boolean highVolumeBoost, boolean gradualVolume, boolean gradualAfterSnooze, boolean isSnooze
+              ) {
+                  if (ctx == null) return;
+                  try {
+                      JSONObject obj = new JSONObject();
+                      obj.put("alarmId", alarmId != null ? alarmId : "alarm");
+                      obj.put("label", label != null ? label : "Smart Alarm");
+                      obj.put("time", timeStr != null ? timeStr : "");
+                      obj.put("challengesEnabled", challenges);
+                      obj.put("snoozeEnabled", snoozeEnabled);
+                      obj.put("snoozeMinutes", snoozeMins);
+                      obj.put("maxSnoozeCount", maxSnoozeCount);
+                      obj.put("snoozeCount", snoozeCount);
+                      obj.put("soundId", soundId != null ? soundId : "");
+                      obj.put("soundName", soundName != null ? soundName : "");
+                      obj.put("customRingtoneId", customRingtoneId != null ? customRingtoneId : "");
+                      obj.put("customRingtonePath", customPath != null ? customPath : "");
+                      obj.put("customRingtoneName", customName != null ? customName : "");
+                      obj.put("alertMode", alertMode != null ? alertMode : "sound_vibration");
+                      obj.put("vibration", vibration);
+                      obj.put("vibrationMode", vibrationMode != null ? vibrationMode : "strong");
+                      obj.put("volumePercent", volumePercent);
+                      obj.put("highVolumeBoost", highVolumeBoost);
+                      obj.put("gradualVolume", gradualVolume);
+                      obj.put("gradualAfterSnooze", gradualAfterSnooze);
+                      obj.put("isSnooze", isSnooze);
+                      SharedPreferences prefs = ctx.getSharedPreferences(LearvexaAlarmReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+                      prefs.edit().putString(KEY_ACTIVE_ALARM_JSON, obj.toString()).commit();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private static void clearActiveAlarmState(Context ctx) {
+                  if (ctx == null) return;
+                  try {
+                      SharedPreferences prefs = ctx.getSharedPreferences(LearvexaAlarmReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+                      prefs.edit().remove(KEY_ACTIVE_ALARM_JSON).commit();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private static Intent restoreActiveAlarmIntent(Context ctx) {
+                  if (ctx == null) return null;
+                  try {
+                      SharedPreferences prefs = ctx.getSharedPreferences(LearvexaAlarmReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+                      String raw = prefs.getString(KEY_ACTIVE_ALARM_JSON, "");
+                      if (raw == null || raw.trim().isEmpty()) return null;
+                      JSONObject obj = new JSONObject(raw);
+                      Intent restored = new Intent(ctx, LearvexaAlarmService.class);
+                      restored.putExtra("alarmId", obj.optString("alarmId", "alarm"));
+                      restored.putExtra("label", obj.optString("label", "Smart Alarm"));
+                      restored.putExtra("time", obj.optString("time", ""));
+                      restored.putExtra("challengesEnabled", obj.optBoolean("challengesEnabled", false));
+                      restored.putExtra("snoozeEnabled", obj.optBoolean("snoozeEnabled", true));
+                      restored.putExtra("snoozeMinutes", obj.optInt("snoozeMinutes", 5));
+                      restored.putExtra("maxSnoozeCount", obj.optInt("maxSnoozeCount", 0));
+                      restored.putExtra("snoozeCount", obj.optInt("snoozeCount", 0));
+                      restored.putExtra("soundId", obj.optString("soundId", ""));
+                      restored.putExtra("soundName", obj.optString("soundName", ""));
+                      restored.putExtra("customRingtoneId", obj.optString("customRingtoneId", ""));
+                      restored.putExtra("customRingtonePath", obj.optString("customRingtonePath", ""));
+                      restored.putExtra("customRingtoneName", obj.optString("customRingtoneName", ""));
+                      restored.putExtra("alertMode", obj.optString("alertMode", "sound_vibration"));
+                      restored.putExtra("vibration", obj.optBoolean("vibration", true));
+                      restored.putExtra("vibrationMode", obj.optString("vibrationMode", "strong"));
+                      restored.putExtra("volumePercent", obj.optInt("volumePercent", 90));
+                      restored.putExtra("highVolumeBoost", obj.optBoolean("highVolumeBoost", true));
+                      restored.putExtra("gradualVolume", obj.optBoolean("gradualVolume", false));
+                      restored.putExtra("gradualAfterSnooze", obj.optBoolean("gradualAfterSnooze", true));
+                      restored.putExtra("isSnooze", obj.optBoolean("isSnooze", false));
+                      return restored;
+                  } catch (Exception ignored) {
+                      return null;
+                  }
+              }
+
               public static void stopService(Context ctx) {
                   ringing = false;
                   activeAlarmId = "";
                   usedCustomFallback = false;
+                  clearActiveAlarmState(ctx);
                   if (ctx == null) return;
                   try {
                       ctx.stopService(new Intent(ctx, LearvexaAlarmService.class));
@@ -2393,8 +2621,12 @@ jobs:
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
                   if (intent == null) {
-                      stopSelf();
-                      return START_NOT_STICKY;
+                      intent = restoreActiveAlarmIntent(this);
+                      if (intent == null) {
+                          stopSelf();
+                          return START_NOT_STICKY;
+                      }
+                      LearvexaAlarmReceiver.recordDiagnosticLog(this, "svc_recovered", intent.getStringExtra("alarmId"));
                   }
 
                   String alarmId = LearvexaAlarmReceiver.normalizeBaseAlarmId(intent.getStringExtra("alarmId"));
@@ -2407,10 +2639,12 @@ jobs:
                   int maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
                   int snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
                   String soundId = intent.getStringExtra("soundId");
-                  if (soundId == null || soundId.isEmpty()) soundId = "learvexa_bass_wake";
+                  if (soundId != null) soundId = soundId.trim();
                   String soundName = intent.getStringExtra("soundName");
-                  if (soundName == null) soundName = "";
+                  String customRingtoneId = intent.getStringExtra("customRingtoneId");
+                  if (customRingtoneId != null) customRingtoneId = customRingtoneId.trim();
                   String customPath = intent.getStringExtra("customRingtonePath");
+                  if (customPath != null) customPath = customPath.trim();
                   String customName = intent.getStringExtra("customRingtoneName");
                   String alertMode = intent.getStringExtra("alertMode");
                   if (alertMode == null || alertMode.isEmpty()) alertMode = "sound_vibration";
@@ -2423,10 +2657,27 @@ jobs:
                   boolean gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
                   boolean isSnooze = intent.getBooleanExtra("isSnooze", false);
 
+                  if (soundId == null || soundId.isEmpty()
+                      || ("custom_audio".equals(soundId) && ((customRingtoneId == null || customRingtoneId.isEmpty()) || (customPath == null || customPath.isEmpty())))) {
+                      JSONObject saved = LearvexaAlarmReceiver.lookupSavedAudio(this, alarmId, isSnooze);
+                      if (saved != null) {
+                          if (soundId == null || soundId.isEmpty()) soundId = saved.optString("soundId", "").trim();
+                          if (soundName == null || soundName.isEmpty()) soundName = saved.optString("soundName", "");
+                          if (customRingtoneId == null || customRingtoneId.isEmpty()) customRingtoneId = saved.optString("customRingtoneId", "").trim();
+                          if (customPath == null || customPath.isEmpty()) customPath = saved.optString("customRingtonePath", "").trim();
+                          if (customName == null || customName.isEmpty()) customName = saved.optString("customRingtoneName", "");
+                      }
+                  }
+                  if (soundId == null || soundId.isEmpty()) soundId = "learvexa_bass_wake";
+                  if (soundName == null) soundName = "";
+                  if (customRingtoneId == null) customRingtoneId = "";
+                  if (customPath == null) customPath = "";
+                  if (customName == null) customName = "";
+
                   Notification notif = LearvexaAlarmReceiver.buildAlarmNotification(
                       this, LearvexaAlarmReceiver.CHANNEL_WAKE_ID, alarmId, label, timeStr,
                       challenges, snoozeEnabled, snoozeMins, maxSnoozeCount, snoozeCount,
-                      soundId, soundName, customPath, customName, alertMode, vibration,
+                      soundId, soundName, customRingtoneId, customPath, customName, alertMode, vibration,
                       vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
                       gradualAfterSnooze, isSnooze
                   );
@@ -2456,18 +2707,37 @@ jobs:
                   ringing = true;
                   activeAlarmId = alarmId;
                   usedCustomFallback = false;
+                  saveActiveAlarmState(
+                      this, alarmId, label, timeStr, challenges, snoozeEnabled, snoozeMins,
+                      maxSnoozeCount, snoozeCount, soundId, soundName, customRingtoneId, customPath, customName,
+                      alertMode, vibration, vibrationMode, volumePercent, highVolumeBoost, gradualVolume,
+                      gradualAfterSnooze, isSnooze
+                  );
 
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                       if (pm != null) {
                           wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "learvexa:alarm_svc");
+                          wakeLock.setReferenceCounted(false);
                           wakeLock.acquire(10 * 60_000L);
+                          wakeLockRenewRunnable = new Runnable() {
+                              @Override
+                              public void run() {
+                                  if (!ringing || wakeLock == null) return;
+                                  try {
+                                      wakeLock.acquire(10 * 60_000L);
+                                  } catch (Exception ignored) {
+                                  }
+                                  mainHandler.postDelayed(this, 8 * 60_000L);
+                              }
+                          };
+                          mainHandler.postDelayed(wakeLockRenewRunnable, 8 * 60_000L);
                       }
                   } catch (Exception ignored) {
                   }
 
                   startOutputs(
-                      soundId, customPath, alertMode, vibration, vibrationMode,
+                      soundId, customRingtoneId, customPath, alertMode, vibration, vibrationMode,
                       volumePercent, highVolumeBoost, gradualVolume
                   );
                   return START_STICKY;
@@ -2511,73 +2781,320 @@ jobs:
                   }
               }
 
-              private File resolveCustomAudioFile(String rawPath) {
-                  if (rawPath == null || rawPath.trim().isEmpty()) return null;
-                  String p = rawPath.trim();
-                  try {
-                      if (p.startsWith("file://")) {
-                          Uri u = Uri.parse(p);
-                          if (u.getPath() != null) {
-                              File f = new File(u.getPath());
-                              if (f.exists() && f.length() > 0L) return f;
+              private File checkAudioCandidate(File f) {
+                  return (f != null && f.isFile() && f.exists() && f.length() > 0L) ? f : null;
+              }
+
+              private File resolveCustomAudioFile(String rawPath, String customRingtoneId) {
+                  File filesDir = getFilesDir();
+                  if (rawPath != null && !rawPath.trim().isEmpty()) {
+                      String p = rawPath.trim();
+                      String decodedP = p;
+                      try {
+                          decodedP = URLDecoder.decode(p, "UTF-8");
+                      } catch (Exception ignored) {
+                      }
+                      String[] candidates = decodedP.equals(p) ? new String[]{p} : new String[]{decodedP, p};
+                      for (String cand : candidates) {
+                          try {
+                              if (cand.startsWith("file://")) {
+                                  Uri u = Uri.parse(cand);
+                                  String up = u.getPath();
+                                  if (up != null) {
+                                      File f = checkAudioCandidate(new File(up));
+                                      if (f != null) return f;
+                                      try {
+                                          String dup = URLDecoder.decode(up, "UTF-8");
+                                          f = checkAudioCandidate(new File(dup));
+                                          if (f != null) return f;
+                                      } catch (Exception ignored) {
+                                      }
+                                  }
+                              }
+                              File f = checkAudioCandidate(new File(cand));
+                              if (f != null) return f;
+                              f = checkAudioCandidate(new File(filesDir, cand));
+                              if (f != null) return f;
+                              int idx = cand.indexOf("learvexa_ringtones/");
+                              if (idx >= 0) {
+                                  String rel = cand.substring(idx);
+                                  int q = rel.indexOf('?');
+                                  if (q >= 0) rel = rel.substring(0, q);
+                                  int h = rel.indexOf('#');
+                                  if (h >= 0) rel = rel.substring(0, h);
+                                  f = checkAudioCandidate(new File(filesDir, rel));
+                                  if (f != null) return f;
+                                  int lastSlash = rel.lastIndexOf('/');
+                                  if (lastSlash >= 0 && lastSlash + 1 < rel.length()) {
+                                      String baseName = rel.substring(lastSlash + 1);
+                                      f = checkAudioCandidate(new File(filesDir, "learvexa_ringtones/" + baseName));
+                                      if (f != null) return f;
+                                  }
+                              }
+                          } catch (Exception ignored) {
                           }
                       }
-                      File direct = new File(p);
-                      if (direct.exists() && direct.length() > 0L) return direct;
-                      File inFiles = new File(getFilesDir(), p);
-                      if (inFiles.exists() && inFiles.length() > 0L) return inFiles;
-                  } catch (Exception ignored) {
+                  }
+
+                  if (customRingtoneId != null) {
+                      String id = customRingtoneId.trim();
+                      if (!id.isEmpty() && id.indexOf('/') < 0 && id.indexOf('\\\\') < 0 && !"..".equals(id)) {
+                          try {
+                              File dir = new File(filesDir, "learvexa_ringtones");
+                              File[] list = dir.listFiles();
+                              if (list != null) {
+                                  String prefix = id + ".";
+                                  for (File item : list) {
+                                      if (item == null || !item.isFile() || item.length() <= 0L) continue;
+                                      String name = item.getName();
+                                      if (name.equals(id) || name.startsWith(prefix)) {
+                                          return item;
+                                      }
+                                  }
+                              }
+                          } catch (Exception ignored) {
+                          }
+                      }
                   }
                   return null;
               }
 
-              private double[] toneProfileFreqs(String soundId) {
-                  if (soundId == null) return new double[]{1760.0, 2349.32, 2637.02, 2093.0};
-                  switch (soundId) {
-                      case "learvexa_bass_wake": return new double[]{1760.0, 2349.32, 2637.02, 2093.0};
-                      case "vip_golden_horizon": return new double[]{440.0, 659.25, 880.0, 1318.51};
-                      case "vip_royal_carillon": return new double[]{523.25, 659.25, 783.99, 1046.50, 1318.51};
-                      case "vip_apex_pulse": return new double[]{740.0, 1108.73, 740.0, 1480.0};
-                      case "vip_zen_crystal": return new double[]{528.0, 792.0, 1056.0};
-                      case "vip_velvet_sunrise": return new double[]{392.0, 493.88, 587.33, 739.99};
-                      case "classic_twin_bell": return new double[]{1450.0, 1780.0, 1450.0, 1780.0};
-                      case "mechanical_ring": return new double[]{1200.0, 1520.0, 1200.0};
-                      case "emerald_pulse": return new double[]{987.77, 1318.51, 987.77, 1567.98};
-                      case "sharp_quartz_beep": return new double[]{2048.0, 0.0, 2048.0, 0.0, 2048.0, 0.0, 2048.0};
-                      case "temple_bronze_bell": return new double[]{330.0, 660.0, 990.0};
-                      case "deep_chime": return new double[]{392.0, 587.33, 784.0};
-                      case "hyper_synth_alarm": return new double[]{523.25, 659.25, 783.99, 1046.50};
-                      case "cyber_siren_pro": return new double[]{660.0, 990.0, 660.0, 990.0};
-                      case "dawn_birdsong_chime": return new double[]{1046.50, 1318.51, 1567.98, 1174.66};
-                      case "mountain_stream_rise": return new double[]{440.0, 554.37, 659.25, 880.0};
-                      case "urgent_beacon": return new double[]{880.0, 1320.0, 880.0, 1320.0};
-                      default: return new double[]{1760.0, 2349.32, 2637.02, 2093.0};
+              private static final int WAVE_SINE = 0;
+              private static final int WAVE_TRIANGLE = 1;
+              private static final int WAVE_SQUARE = 2;
+              private static final int WAVE_SAWTOOTH = 3;
+
+              private static double oscSample(int waveType, double phase) {
+                  double p = phase - Math.floor(phase);
+                  switch (waveType) {
+                      case WAVE_TRIANGLE:
+                          return p < 0.25 ? (4.0 * p) : (p < 0.75 ? (2.0 - 4.0 * p) : (4.0 * p - 4.0));
+                      case WAVE_SQUARE:
+                          return p < 0.5 ? 1.0 : -1.0;
+                      case WAVE_SAWTOOTH:
+                          return 2.0 * p - 1.0;
+                      default:
+                          return Math.sin(2.0 * Math.PI * p);
                   }
               }
 
-              private boolean isSquareWaveTone(String soundId) {
-                  return "cyber_siren_pro".equals(soundId)
-                      || "sharp_quartz_beep".equals(soundId)
-                      || "urgent_beacon".equals(soundId)
-                      || "classic_twin_bell".equals(soundId);
+              private void addTone(
+                  double[] mix,
+                  int sampleRate,
+                  double startSec,
+                  double durSec,
+                  int waveType,
+                  double startFreq,
+                  double endFreq,
+                  double gain
+              ) {
+                  int startIdx = Math.max(0, (int) Math.round(startSec * sampleRate));
+                  int len = Math.max(1, (int) Math.round(durSec * sampleRate));
+                  int endIdx = Math.min(mix.length, startIdx + len);
+                  int atkSamples = Math.max(1, (int) Math.round(0.008 * sampleRate));
+                  double phase = 0.0;
+                  boolean slide = endFreq > 0.0 && Math.abs(endFreq - startFreq) > 0.01;
+                  double freqRatio = slide ? (endFreq / Math.max(1.0, startFreq)) : 1.0;
+                  double decayRate = Math.log(Math.max(gain, 0.0021) / 0.002);
+                  for (int i = startIdx; i < endIdx; i++) {
+                      int local = i - startIdx;
+                      double frac = (double) local / Math.max(1, len);
+                      double freq = slide ? (startFreq * Math.pow(freqRatio, frac)) : startFreq;
+                      double env;
+                      if (local < atkSamples) {
+                          env = gain * ((double) local / atkSamples);
+                      } else {
+                          double df = (double) (local - atkSamples) / Math.max(1, len - atkSamples);
+                          env = gain * Math.exp(-decayRate * df);
+                      }
+                      mix[i] += oscSample(waveType, phase) * env;
+                      phase += freq / sampleRate;
+                  }
               }
 
-              private int toneStepDurationMs(String soundId) {
-                  if ("learvexa_bass_wake".equals(soundId)) return 230;
-                  if ("sharp_quartz_beep".equals(soundId)) return 110;
-                  if ("classic_twin_bell".equals(soundId) || "mechanical_ring".equals(soundId)) return 95;
-                  if ("temple_bronze_bell".equals(soundId) || "vip_zen_crystal".equals(soundId)) return 460;
-                  if ("vip_golden_horizon".equals(soundId) || "vip_velvet_sunrise".equals(soundId)) return 260;
-                  if ("dawn_birdsong_chime".equals(soundId) || "mountain_stream_rise".equals(soundId)) return 220;
-                  return 175;
+              private void addTone(
+                  double[] mix,
+                  int sampleRate,
+                  double startSec,
+                  double durSec,
+                  int waveType,
+                  double freq,
+                  double gain
+              ) {
+                  addTone(mix, sampleRate, startSec, durSec, waveType, freq, 0.0, gain);
               }
 
-              private int toneCyclePauseMs(String soundId) {
-                  if ("learvexa_bass_wake".equals(soundId)) return 160;
-                  if ("classic_twin_bell".equals(soundId) || "mechanical_ring".equals(soundId)) return 180;
-                  if ("sharp_quartz_beep".equals(soundId)) return 420;
-                  if ("temple_bronze_bell".equals(soundId) || "vip_zen_crystal".equals(soundId)) return 520;
-                  return 300;
+              private int cycleDurationMsForTone(String soundId) {
+                  if (soundId == null) return 1180;
+                  switch (soundId) {
+                      case "learvexa_bass_wake": return 1180;
+                      case "vip_golden_horizon": return 1550;
+                      case "vip_royal_carillon": return 1450;
+                      case "vip_apex_pulse": return 1250;
+                      case "vip_zen_crystal": return 1650;
+                      case "vip_velvet_sunrise": return 1600;
+                      case "classic_twin_bell": return 1150;
+                      case "mechanical_ring": return 1100;
+                      case "urgent_beacon": return 1050;
+                      case "sharp_quartz_beep": return 1000;
+                      case "emerald_pulse": return 1100;
+                      case "temple_bronze_bell": return 1350;
+                      case "deep_chime": return 1300;
+                      case "hyper_synth_alarm": return 900;
+                      case "cyber_siren_pro": return 1000;
+                      case "dawn_birdsong_chime": return 1300;
+                      case "mountain_stream_rise": return 1250;
+                      default: return 1180;
+                  }
+              }
+
+              private void renderToneProfile(String soundId, double[] mix, int sampleRate) {
+                  switch (soundId) {
+                      case "learvexa_bass_wake": {
+                          double[] ts = new double[]{0.0, 0.24, 0.50, 0.82};
+                          double[] basses = new double[]{110.0, 146.83, 164.81, 146.83};
+                          double[] chimes = new double[]{1760.0, 2349.32, 2637.02, 2093.0};
+                          double[] ds = new double[]{0.22, 0.22, 0.28, 0.20};
+                          for (int i = 0; i < ts.length; i++) {
+                              double t = ts[i], b = basses[i], c = chimes[i], d = ds[i];
+                              addTone(mix, sampleRate, t, d, WAVE_SINE, b, b * 0.92, 0.78);
+                              addTone(mix, sampleRate, t, d * 0.85, WAVE_TRIANGLE, b * 2.0, 0.56);
+                              addTone(mix, sampleRate, t, d * 0.70, WAVE_SAWTOOTH, c, 0.34);
+                              addTone(mix, sampleRate, t, d * 0.78, WAVE_TRIANGLE, c * 0.5, 0.38);
+                          }
+                          break;
+                      }
+                      case "vip_golden_horizon": {
+                          double[] fs = new double[]{392.0, 587.33, 783.99, 1174.66};
+                          double[] ts = new double[]{0.0, 0.14, 0.28, 0.44};
+                          double[] ds = new double[]{0.90, 0.85, 0.85, 0.95};
+                          for (int i = 0; i < fs.length; i++) {
+                              addTone(mix, sampleRate, ts[i], ds[i], WAVE_TRIANGLE, fs[i], 0.42);
+                              addTone(mix, sampleRate, ts[i] + 0.02, ds[i] * 0.65, WAVE_SINE, fs[i] * 2.0, 0.18);
+                          }
+                          break;
+                      }
+                      case "vip_royal_carillon": {
+                          double[] seq = new double[]{659.25, 830.61, 987.77, 1318.51, 987.77, 1318.51};
+                          for (int i = 0; i < seq.length; i++) {
+                              double f = seq[i], offset = i * 0.17;
+                              addTone(mix, sampleRate, offset, 0.55, WAVE_SINE, f, 0.52);
+                              addTone(mix, sampleRate, offset, 0.34, WAVE_TRIANGLE, f * 1.5, 0.20);
+                              addTone(mix, sampleRate, offset, 0.18, WAVE_SINE, f * 3.0, 0.12);
+                          }
+                          break;
+                      }
+                      case "vip_apex_pulse": {
+                          double[] steps = new double[]{0.0, 0.18, 0.36, 0.62, 0.80};
+                          for (int i = 0; i < steps.length; i++) {
+                              double base = i >= 3 ? 1046.5 : 880.0;
+                              double offset = steps[i];
+                              addTone(mix, sampleRate, offset, 0.13, WAVE_SAWTOOTH, base, 0.42);
+                              addTone(mix, sampleRate, offset, 0.14, WAVE_TRIANGLE, base * 0.5, 0.52);
+                              addTone(mix, sampleRate, offset, 0.08, WAVE_SINE, base * 1.5, 0.22);
+                          }
+                          break;
+                      }
+                      case "vip_zen_crystal": {
+                          addTone(mix, sampleRate, 0.0, 1.35, WAVE_SINE, 432.0, 0.52);
+                          addTone(mix, sampleRate, 0.06, 1.05, WAVE_SINE, 864.0, 0.26);
+                          addTone(mix, sampleRate, 0.22, 0.85, WAVE_TRIANGLE, 1296.0, 0.20);
+                          addTone(mix, sampleRate, 0.42, 0.95, WAVE_SINE, 648.0, 0.32);
+                          break;
+                      }
+                      case "vip_velvet_sunrise": {
+                          double[] maj7 = new double[]{261.63, 329.63, 392.0, 493.88, 659.25};
+                          for (int i = 0; i < maj7.length; i++) {
+                              double t = i * 0.19, f = maj7[i];
+                              addTone(mix, sampleRate, t, 0.78, WAVE_SINE, f, 0.38);
+                              addTone(mix, sampleRate, t + 0.03, 0.52, WAVE_TRIANGLE, f * 2.0, 0.16);
+                          }
+                          break;
+                      }
+                      case "classic_twin_bell": {
+                          for (int i = 0; i < 14; i++) {
+                              double t = i * 0.065;
+                              addTone(mix, sampleRate, t, 0.055, WAVE_TRIANGLE, i % 2 == 0 ? 1960.0 : 2120.0, 0.65);
+                              addTone(mix, sampleRate, t, 0.045, WAVE_SINE, i % 2 == 0 ? 2940.0 : 3180.0, 0.35);
+                          }
+                          break;
+                      }
+                      case "mechanical_ring": {
+                          for (int i = 0; i < 10; i++) {
+                              double t = i * 0.08;
+                              addTone(mix, sampleRate, t, 0.07, WAVE_SQUARE, 1480.0, 0.35);
+                              addTone(mix, sampleRate, t, 0.06, WAVE_TRIANGLE, 2220.0, 0.45);
+                          }
+                          break;
+                      }
+                      case "urgent_beacon": {
+                          addTone(mix, sampleRate, 0.0, 0.28, WAVE_SAWTOOTH, 880.0, 1180.0, 0.62);
+                          addTone(mix, sampleRate, 0.30, 0.28, WAVE_SAWTOOTH, 1180.0, 880.0, 0.62);
+                          addTone(mix, sampleRate, 0.62, 0.26, WAVE_SQUARE, 960.0, 1320.0, 0.48);
+                          break;
+                      }
+                      case "sharp_quartz_beep": {
+                          double[] offsets = new double[]{0.0, 0.14, 0.28, 0.42};
+                          for (double offset : offsets) {
+                              addTone(mix, sampleRate, offset, 0.09, WAVE_SQUARE, 2450.0, 0.55);
+                              addTone(mix, sampleRate, offset, 0.09, WAVE_TRIANGLE, 1225.0, 0.30);
+                          }
+                          break;
+                      }
+                      case "emerald_pulse": {
+                          double[] offsets = new double[]{0.0, 0.22, 0.44};
+                          for (int i = 0; i < offsets.length; i++) {
+                              addTone(mix, sampleRate, offsets[i], 0.16, WAVE_TRIANGLE, i == 2 ? 988.0 : 740.0, 0.60);
+                              addTone(mix, sampleRate, offsets[i], 0.14, WAVE_SINE, i == 2 ? 1480.0 : 1110.0, 0.35);
+                          }
+                          break;
+                      }
+                      case "temple_bronze_bell": {
+                          addTone(mix, sampleRate, 0.0, 1.15, WAVE_SINE, 587.0, 0.68);
+                          addTone(mix, sampleRate, 0.0, 0.85, WAVE_TRIANGLE, 1174.0, 0.42);
+                          addTone(mix, sampleRate, 0.0, 0.55, WAVE_SINE, 1760.0, 0.25);
+                          break;
+                      }
+                      case "deep_chime": {
+                          addTone(mix, sampleRate, 0.0, 0.90, WAVE_SINE, 528.0, 0.62);
+                          addTone(mix, sampleRate, 0.18, 0.80, WAVE_SINE, 792.0, 0.45);
+                          addTone(mix, sampleRate, 0.36, 0.75, WAVE_TRIANGLE, 1056.0, 0.30);
+                          break;
+                      }
+                      case "hyper_synth_alarm": {
+                          double[] notes = new double[]{523.25, 659.25, 783.99, 1046.5, 1318.5};
+                          for (int i = 0; i < notes.length; i++) {
+                              addTone(mix, sampleRate, i * 0.11, 0.12, WAVE_SAWTOOTH, notes[i], 0.48);
+                              addTone(mix, sampleRate, i * 0.11, 0.12, WAVE_TRIANGLE, notes[i] * 0.5, 0.40);
+                          }
+                          break;
+                      }
+                      case "cyber_siren_pro": {
+                          addTone(mix, sampleRate, 0.0, 0.22, WAVE_SQUARE, 740.0, 0.52);
+                          addTone(mix, sampleRate, 0.22, 0.22, WAVE_SQUARE, 1108.0, 0.52);
+                          addTone(mix, sampleRate, 0.44, 0.22, WAVE_SAWTOOTH, 880.0, 0.55);
+                          addTone(mix, sampleRate, 0.66, 0.22, WAVE_SAWTOOTH, 1318.0, 0.55);
+                          break;
+                      }
+                      case "dawn_birdsong_chime": {
+                          addTone(mix, sampleRate, 0.0, 0.14, WAVE_SINE, 1320.0, 1760.0, 0.48);
+                          addTone(mix, sampleRate, 0.18, 0.16, WAVE_SINE, 1680.0, 2090.0, 0.45);
+                          addTone(mix, sampleRate, 0.42, 0.45, WAVE_TRIANGLE, 1046.0, 0.42);
+                          addTone(mix, sampleRate, 0.52, 0.42, WAVE_SINE, 1568.0, 0.35);
+                          break;
+                      }
+                      case "mountain_stream_rise": {
+                          double[] freqs = new double[]{440.0, 554.37, 659.25, 880.0};
+                          for (int i = 0; i < freqs.length; i++) {
+                              addTone(mix, sampleRate, i * 0.18, 0.36, WAVE_SINE, freqs[i], 0.48);
+                          }
+                          break;
+                      }
+                      default: {
+                          addTone(mix, sampleRate, 0.0, 0.35, WAVE_TRIANGLE, 880.0, 0.60);
+                          break;
+                      }
+                  }
               }
 
               private boolean startSynthesizedTone(
@@ -2589,17 +3106,7 @@ jobs:
               ) {
                   final String resolvedId = (soundId == null || soundId.trim().isEmpty()) ? "learvexa_bass_wake" : soundId;
                   final int sampleRate = 22050;
-                  final double[] freqs = toneProfileFreqs(resolvedId);
-                  final double[] bassSeq = new double[]{110.0, 146.83, 164.81, 146.83};
-                  final int stepSamples = Math.max(512, (sampleRate * toneStepDurationMs(resolvedId)) / 1000);
-                  final int pauseSamples = Math.max(512, (sampleRate * toneCyclePauseMs(resolvedId)) / 1000);
-                  final int cycleSamples = (freqs.length * stepSamples) + pauseSamples;
-                  final boolean isBassWake = "learvexa_bass_wake".equals(resolvedId);
-                  final boolean useSquare = isSquareWaveTone(resolvedId);
-                  final boolean softBell = "temple_bronze_bell".equals(resolvedId)
-                      || "deep_chime".equals(resolvedId)
-                      || "vip_zen_crystal".equals(resolvedId)
-                      || "vip_royal_carillon".equals(resolvedId);
+                  final int cycleSamples = Math.max(4096, (sampleRate * cycleDurationMsForTone(resolvedId)) / 1000);
                   final float boost = highVolumeBoost ? 1.15f : 0.72f;
 
                   final int minBuf = AudioTrack.getMinBufferSize(
@@ -2627,42 +3134,18 @@ jobs:
                       track.play();
                       synthRunning = true;
                       final long startedAtMs = System.currentTimeMillis();
+                      final double[] mix = new double[cycleSamples];
+                      renderToneProfile(resolvedId, mix, sampleRate);
+                      double peak = 0.0;
+                      for (int i = 0; i < cycleSamples; i++) {
+                          double a = Math.abs(mix[i]);
+                          if (a > peak) peak = a;
+                      }
+                      final double norm = peak > 0.001 ? Math.min(1.0, 0.95 / peak) : 1.0;
                       final short[] pcm = new short[cycleSamples];
-
-                      for (int s = 0; s < freqs.length; s++) {
-                          double f = freqs[s];
-                          int base = s * stepSamples;
-                          if (f <= 0.0) continue;
-                          double bf = bassSeq[s % bassSeq.length];
-                          for (int i = 0; i < stepSamples; i++) {
-                              double t = (double) i / sampleRate;
-                              double env;
-                              if (softBell) {
-                                  double atk = Math.min(1.0, (double) i / (sampleRate * 0.012));
-                                  double dec = Math.exp(-3.2 * ((double) i / stepSamples));
-                                  env = atk * dec;
-                              } else {
-                                  double atk = Math.min(1.0, (double) i / (sampleRate * 0.006));
-                                  double rel = Math.min(1.0, (double) (stepSamples - i) / (sampleRate * 0.012));
-                                  env = atk * rel;
-                              }
-                              double wave;
-                              if (isBassWake) {
-                                  // Layered deep bass punch + warm octave harmonic + crisp wake transient
-                                  double bassBody = 0.56 * Math.sin(2.0 * Math.PI * bf * t)
-                                      + 0.34 * Math.sin(2.0 * Math.PI * (bf * 2.0) * t);
-                                  double wakeTransient = 0.30 * Math.sin(2.0 * Math.PI * f * t)
-                                      + 0.22 * Math.sin(2.0 * Math.PI * (f * 0.5) * t);
-                                  wave = bassBody + wakeTransient;
-                              } else if (useSquare) {
-                                  wave = (Math.sin(2.0 * Math.PI * f * t) >= 0 ? 0.72 : -0.72);
-                              } else {
-                                  wave = (0.76 * Math.sin(2.0 * Math.PI * f * t) + 0.24 * Math.sin(2.0 * Math.PI * (f * 2.0) * t));
-                              }
-                              // Studio soft-knee limiter (tanh) maximizes clean perceived loudness without speaker distortion
-                              double sampleVal = Math.tanh(wave * env * boost * 1.25) * 0.94;
-                              pcm[base + i] = (short) Math.round(sampleVal * 32767.0);
-                          }
+                      for (int i = 0; i < cycleSamples; i++) {
+                          double sampleVal = Math.tanh(mix[i] * norm * boost * 1.25) * 0.94;
+                          pcm[i] = (short) Math.round(sampleVal * 32767.0);
                       }
 
                       synthThread = new Thread(() -> {
@@ -2747,6 +3230,7 @@ jobs:
 
               private void startOutputs(
                   String soundId,
+                  String customRingtoneId,
                   String customPath,
                   String alertMode,
                   boolean enableVibration,
@@ -2768,12 +3252,23 @@ jobs:
 
                       boolean startedCustom = false;
                       if ("custom_audio".equals(soundId)) {
-                          File customFile = resolveCustomAudioFile(customPath);
-                          if (customFile != null) {
+                          File customFile = resolveCustomAudioFile(customPath, customRingtoneId);
+                          boolean hasContentUri = (customFile == null && customPath != null && customPath.trim().startsWith("content://"));
+                          if (customFile != null || hasContentUri) {
                               try {
                                   mediaPlayer = new MediaPlayer();
                                   mediaPlayer.setAudioAttributes(attrs);
-                                  mediaPlayer.setDataSource(customFile.getAbsolutePath());
+                                  if (customFile != null) {
+                                      try (FileInputStream fis = new FileInputStream(customFile)) {
+                                          mediaPlayer.setDataSource(fis.getFD());
+                                      } catch (Exception fdErr) {
+                                          mediaPlayer.reset();
+                                          mediaPlayer.setAudioAttributes(attrs);
+                                          mediaPlayer.setDataSource(customFile.getAbsolutePath());
+                                      }
+                                  } else {
+                                      mediaPlayer.setDataSource(this, Uri.parse(customPath.trim()));
+                                  }
                                   final float initVol = gradualVolume ? startVol : targetVol;
                                   mediaPlayer.setVolume(initVol, initVol);
                                   mediaPlayer.setLooping(true);
@@ -2816,7 +3311,7 @@ jobs:
                               }
                           } else {
                               usedCustomFallback = true;
-                              LearvexaAlarmReceiver.recordDiagnosticLog(this, "custom_audio_missing", String.valueOf(customPath));
+                              LearvexaAlarmReceiver.recordDiagnosticLog(this, "custom_audio_missing", customRingtoneId + "|" + String.valueOf(customPath));
                           }
                       }
 
@@ -2920,6 +3415,10 @@ jobs:
                       }
                   }
                   abandonAlarmAudioFocus();
+                  if (wakeLockRenewRunnable != null) {
+                      mainHandler.removeCallbacks(wakeLockRenewRunnable);
+                      wakeLockRenewRunnable = null;
+                  }
                   if (wakeLock != null) {
                       try {
                           if (wakeLock.isHeld()) wakeLock.release();
@@ -2966,6 +3465,7 @@ jobs:
           import android.widget.TextClock;
           import android.widget.TextView;
           import android.widget.Toast;
+          import org.json.JSONObject;
           import java.util.Calendar;
           import java.util.Locale;
 
@@ -2986,6 +3486,7 @@ jobs:
               private int snoozeCount = 0;
               private String soundId = "learvexa_bass_wake";
               private String soundName = "";
+              private String customRingtoneId = "";
               private String customRingtonePath = "";
               private String customRingtoneName = "";
               private String alertMode = "sound_vibration";
@@ -3013,14 +3514,27 @@ jobs:
                   snoozeMinutes = Math.max(1, intent.getIntExtra("snoozeMinutes", 5));
                   maxSnoozeCount = Math.max(0, intent.getIntExtra("maxSnoozeCount", 0));
                   snoozeCount = Math.max(0, intent.getIntExtra("snoozeCount", 0));
+                  isSnooze = intent.getBooleanExtra("isSnooze", false);
                   String sid = intent.getStringExtra("soundId");
-                  soundId = (sid != null && !sid.isEmpty()) ? sid : "learvexa_bass_wake";
+                  soundId = sid != null ? sid.trim() : "";
                   String sn = intent.getStringExtra("soundName");
                   soundName = sn != null ? sn : "";
+                  String cid = intent.getStringExtra("customRingtoneId");
+                  customRingtoneId = cid != null ? cid.trim() : "";
                   String cp = intent.getStringExtra("customRingtonePath");
-                  customRingtonePath = cp != null ? cp : "";
+                  customRingtonePath = cp != null ? cp.trim() : "";
                   String cn = intent.getStringExtra("customRingtoneName");
                   customRingtoneName = cn != null ? cn : "";
+                  if (soundId.isEmpty() || ("custom_audio".equals(soundId) && (customRingtoneId.isEmpty() || customRingtonePath.isEmpty()))) {
+                      JSONObject saved = LearvexaAlarmReceiver.lookupSavedAudio(this, alarmId, isSnooze);
+                      if (saved != null) {
+                          if (soundId.isEmpty()) soundId = saved.optString("soundId", "").trim();
+                          if (soundName.isEmpty()) soundName = saved.optString("soundName", "");
+                          if (customRingtoneId.isEmpty()) customRingtoneId = saved.optString("customRingtoneId", "").trim();
+                          if (customRingtonePath.isEmpty()) customRingtonePath = saved.optString("customRingtonePath", "").trim();
+                          if (customRingtoneName.isEmpty()) customRingtoneName = saved.optString("customRingtoneName", "");
+                      }
+                  }
                   String am = intent.getStringExtra("alertMode");
                   alertMode = (am != null && !am.isEmpty()) ? am : "sound_vibration";
                   vibration = intent.getBooleanExtra("vibration", true);
@@ -3030,7 +3544,6 @@ jobs:
                   highVolumeBoost = intent.getBooleanExtra("highVolumeBoost", true);
                   gradualVolume = intent.getBooleanExtra("gradualVolume", false);
                   gradualAfterSnooze = intent.getBooleanExtra("gradualAfterSnooze", true);
-                  isSnooze = intent.getBooleanExtra("isSnooze", false);
                   actionHandled = false;
               }
 
@@ -3064,6 +3577,7 @@ jobs:
                   svcIntent.putExtra("snoozeCount", snoozeCount);
                   svcIntent.putExtra("soundId", soundId);
                   svcIntent.putExtra("soundName", soundName);
+                  svcIntent.putExtra("customRingtoneId", customRingtoneId);
                   svcIntent.putExtra("customRingtonePath", customRingtonePath);
                   svcIntent.putExtra("customRingtoneName", customRingtoneName);
                   svcIntent.putExtra("alertMode", alertMode);
@@ -3598,7 +4112,7 @@ jobs:
                   LearvexaAlarmReceiver.saveNativeSnooze(
                       this, baseId, cleanLbl, wakeHHMM, challengesEnabled, snoozeEnabled, mins,
                       maxSnoozeCount, nextSnoozeCount, nextMs,
-                      soundId, soundName, customRingtonePath, customRingtoneName, alertMode, vibration,
+                      soundId, soundName, customRingtoneId, customRingtonePath, customRingtoneName, alertMode, vibration,
                       vibrationMode, volumePercent, highVolumeBoost, nextGradual, gradualAfterSnooze
                   );
                   LearvexaAlarmReceiver.recordPendingEvent(
@@ -3618,6 +4132,7 @@ jobs:
                       false,
                       soundId,
                       soundName,
+                      customRingtoneId,
                       customRingtonePath,
                       customRingtoneName,
                       alertMode,

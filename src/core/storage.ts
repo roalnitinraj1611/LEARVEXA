@@ -581,11 +581,13 @@ export function loadDatabase(): AppDatabaseState {
   }
 }
 
-export function saveDatabase(state: AppDatabaseState): void {
+export function saveDatabase(state: AppDatabaseState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch (err) {
     console.error('Failed to persist local database:', err);
+    return false;
   }
 }
 

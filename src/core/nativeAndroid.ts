@@ -467,13 +467,48 @@ export async function saveOrShareBlob(
   return { saved: true, shared: false };
 }
 
-function mimeToAudioExt(mimeType: string, fallbackName = ''): string {
+function detectAudioExt(
+  data: ArrayBuffer | null,
+  mimeType: string,
+  fallbackName = ''
+): string {
+  if (data && data.byteLength >= 12) {
+    const h = new Uint8Array(data, 0, Math.min(16, data.byteLength));
+    // RIFF....WAVE
+    if (h[0] === 0x52 && h[1] === 0x49 && h[2] === 0x46 && h[3] === 0x46 && h[8] === 0x57 && h[9] === 0x41) {
+      return 'wav';
+    }
+    // OggS
+    if (h[0] === 0x4f && h[1] === 0x67 && h[2] === 0x67 && h[3] === 0x53) {
+      return 'ogg';
+    }
+    // fLaC
+    if (h[0] === 0x66 && h[1] === 0x4c && h[2] === 0x61 && h[3] === 0x43) {
+      return 'flac';
+    }
+    // MP4 / M4A (....ftyp)
+    if (h[4] === 0x66 && h[5] === 0x74 && h[6] === 0x79 && h[7] === 0x70) {
+      return 'm4a';
+    }
+    // WebM / Matroska
+    if (h[0] === 0x1a && h[1] === 0x45 && h[2] === 0xdf && h[3] === 0xa3) {
+      return 'webm';
+    }
+    // ID3v2 or MPEG frame sync
+    if (
+      (h[0] === 0x49 && h[1] === 0x44 && h[2] === 0x33) ||
+      (h[0] === 0xff && (h[1] & 0xe0) === 0xe0)
+    ) {
+      return 'mp3';
+    }
+  }
   const lower = (mimeType || '').toLowerCase();
   if (lower.includes('wav')) return 'wav';
   if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('flac')) return 'flac';
   if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return 'm4a';
   if (lower.includes('webm')) return 'webm';
-  const match = fallbackName.toLowerCase().match(/\.(mp3|wav|ogg|m4a|aac|webm)$/);
+  const match = fallbackName.toLowerCase().match(/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/);
   return match ? match[1] : 'mp3';
 }
 
@@ -491,7 +526,7 @@ export async function persistCustomRingtoneToNative(
   const fs = getPlugins()?.Filesystem;
   if (!fs || !ringtoneId || !data || data.byteLength === 0) return null;
   try {
-    const ext = mimeToAudioExt(mimeType, originalName);
+    const ext = detectAudioExt(data, mimeType, originalName);
     const relPath = `learvexa_ringtones/${ringtoneId}.${ext}`;
     const base64Data = await blobToBase64(new Blob([data], { type: mimeType || 'audio/mpeg' }));
     const res = await fs.writeFile({
@@ -510,10 +545,17 @@ export async function persistCustomRingtoneToNative(
 export async function validateNativeCustomRingtone(uriOrPath?: string): Promise<boolean> {
   if (!uriOrPath) return false;
   const fs = getPlugins()?.Filesystem;
-  if (!fs?.stat) return true;
+  if (!fs?.stat) return false;
   try {
-    const relMatch = uriOrPath.match(/learvexa_ringtones\/[^/?#]+/);
-    if (!relMatch) return true;
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(uriOrPath);
+      } catch {
+        return uriOrPath;
+      }
+    })();
+    const relMatch = decoded.match(/learvexa_ringtones\/[^/?#]+/);
+    if (!relMatch) return false;
     const info = await fs.stat({ path: relMatch[0], directory: 'DATA' });
     return Boolean(info && (info.size === undefined || info.size > 0));
   } catch {
@@ -527,7 +569,14 @@ export async function removeCustomRingtoneFromNative(uriOrPath?: string): Promis
   const fs = getPlugins()?.Filesystem;
   if (!fs?.deleteFile) return;
   try {
-    const relMatch = uriOrPath.match(/learvexa_ringtones\/[^/?#]+/);
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(uriOrPath);
+      } catch {
+        return uriOrPath;
+      }
+    })();
+    const relMatch = decoded.match(/learvexa_ringtones\/[^/?#]+/);
     if (!relMatch) return;
     await fs.deleteFile({ path: relMatch[0], directory: 'DATA' });
   } catch {

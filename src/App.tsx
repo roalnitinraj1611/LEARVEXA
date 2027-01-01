@@ -115,6 +115,7 @@ import {
   getCurrentDayOfWeek,
   getTodayDateStr,
   loadDatabase,
+  migrateDatabase,
   pruneAlarmHistory30Days,
   pruneFocusSessions30Days,
   saveDatabase,
@@ -127,55 +128,19 @@ import {
 import { getEnabledMainModules } from './core/moduleControls';
 import { DashboardView } from './modules/dashboard/DashboardView';
 import { FocusLockOverlay } from './modules/focus/FocusLockOverlay';
-const FocusLockView = React.lazy(() =>
-  import('./modules/focus/FocusLockView').then((m) => ({ default: m.FocusLockView }))
-);
-const SmartAlarmView = React.lazy(() =>
-  import('./modules/alarm/SmartAlarmView').then((m) => ({ default: m.SmartAlarmView }))
-);
-const PdfLibraryView = React.lazy(() =>
-  import('./modules/pdf/PdfLibraryView').then((m) => ({ default: m.PdfLibraryView }))
-);
-const DocumentScannerView = React.lazy(() =>
-  import('./modules/scanner/DocumentScannerView').then((m) => ({
-    default: m.DocumentScannerView,
-  }))
-);
-const TimetableView = React.lazy(() =>
-  import('./modules/timetable/TimetableView').then((m) => ({ default: m.TimetableView }))
-);
-const LibraryAttendanceView = React.lazy(() =>
-  import('./modules/attendance/LibraryAttendanceView').then((m) => ({
-    default: m.LibraryAttendanceView,
-  }))
-);
-const CalculatorView = React.lazy(() =>
-  import('./modules/calculator/CalculatorView').then((m) => ({ default: m.CalculatorView }))
-);
-const CalcSpeedMasterView = React.lazy(() =>
-  import('./modules/calcspeed/CalcSpeedMasterView').then((m) => ({
-    default: m.CalcSpeedMasterView,
-  }))
-);
-const AnalyticsView = React.lazy(() =>
-  import('./modules/analytics/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
-);
-const JobUtilityCenterView = React.lazy(() =>
-  import('./modules/jobutility/JobUtilityCenterView').then((m) => ({
-    default: m.JobUtilityCenterView,
-  }))
-);
-const SettingsView = React.lazy(() =>
-  import('./modules/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const HealthHubView = React.lazy(() =>
-  import('./modules/vitalpro/HealthHubView').then((m) => ({ default: m.HealthHubView }))
-);
-const StudyPlanMasterView = React.lazy(() =>
-  import('./modules/studyplan/StudyPlanMasterView').then((m) => ({
-    default: m.StudyPlanMasterView,
-  }))
-);
+import { FocusLockView } from './modules/focus/FocusLockView';
+import { SmartAlarmView } from './modules/alarm/SmartAlarmView';
+import { PdfLibraryView } from './modules/pdf/PdfLibraryView';
+import { DocumentScannerView } from './modules/scanner/DocumentScannerView';
+import { TimetableView } from './modules/timetable/TimetableView';
+import { LibraryAttendanceView } from './modules/attendance/LibraryAttendanceView';
+import { CalculatorView } from './modules/calculator/CalculatorView';
+import { CalcSpeedMasterView } from './modules/calcspeed/CalcSpeedMasterView';
+import { AnalyticsView } from './modules/analytics/AnalyticsView';
+import { JobUtilityCenterView } from './modules/jobutility/JobUtilityCenterView';
+import { SettingsView } from './modules/settings/SettingsView';
+import { HealthHubView } from './modules/vitalpro/HealthHubView';
+import { StudyPlanMasterView } from './modules/studyplan/StudyPlanMasterView';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -422,9 +387,12 @@ export default function App() {
   const lastBgAtMsRef = useRef<number | null>(null);
   const wasStrictLockedRef = useRef<boolean>(false);
 
+  const [storageSaveFailed, setStorageSaveFailed] = useState(false);
+
   // Persist DB & Active Focus changes locally
   useEffect(() => {
-    saveDatabase(db);
+    const ok = saveDatabase(db);
+    setStorageSaveFailed(!ok);
   }, [db]);
 
   const lastFocusSaveSigRef = useRef<string>('');
@@ -2452,6 +2420,25 @@ export default function App() {
       {!isStrictFocusActive && <OfflineIndicator />}
       {!isStrictFocusActive && <PWAUpdateBanner />}
 
+      {!isStrictFocusActive && storageSaveFailed && (
+        <div
+          role="alert"
+          className="fixed top-[calc(3.75rem+env(safe-area-inset-top))] inset-x-3 sm:left-auto sm:right-4 sm:max-w-md z-50 rounded-xl bg-[#1A1212] border border-red-500/40 px-4 py-3 text-xs text-[#FEE2E2] shadow-xl flex items-start justify-between gap-3"
+        >
+          <span className="leading-relaxed">
+            Device storage is full — recent changes could not be saved. Export a backup in Settings or remove old files to free space.
+          </span>
+          <button
+            type="button"
+            onClick={() => setStorageSaveFailed(false)}
+            className="shrink-0 text-[#FCA5A5] hover:text-white font-semibold px-1"
+            aria-label="Dismiss storage warning"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Main Content Viewport */}
       <main className="flex-1 lg:pl-64 w-full max-w-full min-w-0 overflow-x-clip">
         <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10 overflow-x-clip">
@@ -2501,16 +2488,6 @@ export default function App() {
             />
           )}
 
-          <React.Suspense
-            fallback={
-              <div className="min-h-[45vh] flex items-center justify-center">
-                <div className="flex flex-col items-center gap-3 text-[#929B9B]">
-                  <div className="w-7 h-7 rounded-full border-2 border-white/[0.12] border-t-[#00D68F] animate-spin" />
-                  <span className="text-xs font-medium">Opening…</span>
-                </div>
-              </div>
-            }
-          >
           {activeSection === 'focus' && (
             <FocusLockView
               db={db}
@@ -3451,7 +3428,7 @@ export default function App() {
                       : prev.preferences,
                 }));
               }}
-              onImportDatabase={(nextState) => setDb(nextState)}
+              onImportDatabase={(nextState) => setDb(migrateDatabase(nextState))}
               onClearSampleData={() => {
                 setDb((prev) => ({
                   ...prev,
@@ -3498,7 +3475,6 @@ export default function App() {
               }}
             />
           )}
-          </React.Suspense>
           </ErrorBoundary>
           <footer className="mt-10 pt-5 border-t border-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] text-[#929B9B]/80 lg:hidden whitespace-nowrap">
             <span>Made in India</span>

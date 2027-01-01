@@ -82,6 +82,7 @@ interface NativeAlarmPayload {
   snoozeCount?: number;
   soundId?: string;
   soundName?: string;
+  customRingtoneId?: string;
   customRingtonePath?: string;
   customRingtoneName?: string;
   alertMode?: string;
@@ -473,6 +474,8 @@ export async function syncNativeAlarmSchedules(
             snoozeCount: Math.max(0, Number(snoozeUsedByAlarmId[alarm.id]) || 0),
             soundId: alarm.soundId,
             soundName: toneInfo.name,
+            customRingtoneId:
+              alarm.soundId === 'custom_audio' ? alarm.customRingtoneId || '' : '',
             customRingtonePath:
               alarm.soundId === 'custom_audio' ? alarm.customRingtoneNativePath || '' : '',
             customRingtoneName:
@@ -512,6 +515,8 @@ export async function syncNativeAlarmSchedules(
             snoozeCount: usedCount,
             soundId: toneId,
             soundName: toneInfo.name,
+            customRingtoneId:
+              toneId === 'custom_audio' ? matched?.customRingtoneId || '' : '',
             customRingtonePath:
               toneId === 'custom_audio' ? matched?.customRingtoneNativePath || '' : '',
             customRingtoneName:

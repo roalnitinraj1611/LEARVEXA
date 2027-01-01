@@ -1041,6 +1041,7 @@ export interface AppDatabaseState {
     focusBgCustomName?: string;
     focusBgCustomMime?: string;
     focusBgDimPercent?: number;
+    focusRainEffectEnabled?: boolean;
     focusShowCurrentClock?: boolean;
     focusOrientationMode?: FocusOrientationMode;
     focusAutoPortraitForTools?: boolean;

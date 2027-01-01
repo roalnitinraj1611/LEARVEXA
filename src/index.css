@@ -525,6 +525,17 @@ html:not(.dark) .premium-glass-bar {
   backface-visibility: hidden;
 }
 
+.emergency-break-surface {
+  background-color: #09131c;
+  background-image:
+    radial-gradient(ellipse 85% 55% at 50% 24%, rgba(0, 214, 143, 0.11) 0%, rgba(14, 116, 144, 0.04) 45%, transparent 75%),
+    radial-gradient(ellipse 75% 45% at 50% 96%, rgba(59, 130, 246, 0.1) 0%, transparent 70%),
+    linear-gradient(155deg, #091916 0%, #09131c 52%, #0c1524 100%);
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
 .alarm-backdrop-enter {
   animation: alarmBackdropIn 280ms ease-out both;
 }
@@ -663,51 +674,6 @@ html:not(.dark) .focus-complete-ring {
      replaces expensive SVG filter: drop-shadow() which stalls Android WebView rotation. */
 }
 
-/* Whisper-soft GPU-composited rain overlay (zero software repaints on Android WebView) */
-@keyframes focusRainDrift {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    transform: translate3d(-32px, 240px, 0);
-  }
-}
-
-.focus-rain-veil {
-  background-image:
-    repeating-linear-gradient(
-      102deg,
-      transparent 0px,
-      transparent 38px,
-      rgba(255, 255, 255, 0.22) 39px,
-      transparent 40px
-    ),
-    repeating-linear-gradient(
-      102deg,
-      transparent 0px,
-      transparent 64px,
-      rgba(200, 232, 214, 0.16) 65px,
-      transparent 66px
-    );
-  background-size: 200px 240px, 280px 240px;
-  will-change: transform;
-  animation: focusRainDrift 3.8s linear infinite;
-}
-
-.focus-rain-veil-dark {
-  background-image:
-    repeating-linear-gradient(
-      102deg,
-      transparent 0px,
-      transparent 42px,
-      rgba(220, 240, 255, 0.12) 43px,
-      transparent 44px
-    );
-  background-size: 210px 240px;
-  will-change: transform;
-  animation: focusRainDrift 3.4s linear infinite;
-}
-
 /* Smooth GPU-composited Focus Lock wallpaper layer (zero flicker/re-decode on rotation) */
 .focus-bg-layer {
   position: absolute;
@@ -743,15 +709,8 @@ html:not(.dark) .focus-complete-ring {
 }
 
 /* Freeze heavy decorative animations, blur, shadows & transitions during rotation */
-.focus-overlay-rotating .focus-rain-veil,
-.focus-overlay-rotating .focus-rain-veil-dark,
 .focus-overlay-rotating .focus-timer-breathe {
   animation-play-state: paused !important;
-}
-
-.focus-overlay-rotating .focus-rain-veil,
-.focus-overlay-rotating .focus-rain-veil-dark {
-  opacity: 0.15 !important;
 }
 
 .focus-overlay-rotating *,

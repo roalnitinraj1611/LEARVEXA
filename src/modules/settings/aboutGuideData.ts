@@ -133,8 +133,8 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Requires no special permissions. Works completely offline.',
     },
     troubleshooting: {
-      hi: 'यदि कोई कार्ड होम पर न दिखे, तो Settings → Module Controls में चेक करें कि वह मॉड्यूल ऑन है।',
-      en: 'If a card or shortcut is hidden, check Settings → Module Controls to ensure that module is enabled.',
+      hi: 'यदि कोई कार्ड होम पर न दिखे, तो Settings → Overview → App & Health Modules में चेक करें कि वह मॉड्यूल ऑन है।',
+      en: 'If a card or shortcut is hidden, check Settings → Overview → App & Health Modules to ensure it is enabled.',
     },
   },
   {
@@ -149,21 +149,21 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'Vertical व Horizontal Desk Mode (1-टैप Rotate बटन व Auto-Rotate)',
-        'Normal, Strict व Dedicated Kiosk मोड (Android Screen Pinning)',
-        'Timetable Auto-Lock शेड्यूल व App-Switch Auto-Pause',
-        'PDF, Notes & Calc के लिए Auto-Vertical व ऑफ़लाइन Ambient Audio',
+        '3 मोड: Flexible (सिर्फ़ टाइमर), Strict Lock (पूरा DND) व Kiosk Lock (कॉल्स अलाउ) + Screen Pinning गाइड',
+        'Quick Presets (Exam Sprint / Revision / Quick Sprint), +30m–3h व Custom Start–End टाइम',
+        '9 Ambient Sounds (Soft Rain, Alpha 10 Hz, Brown Noise आदि) + 4 Completion Alert Sounds',
+        'Desk Mode, ऑफ़लाइन/कस्टम वॉलपेपर, Rain Effect ON/OFF, App Blocker व Schedules/History टैब',
       ],
       en: [
-        'Vertical & Horizontal Desk Mode (1-tap Rotate toggle & Auto-Rotate)',
-        'Normal, Strict & Dedicated Kiosk modes (Android Screen Pinning)',
-        'Scheduled Auto-Lock windows & App-Switch Auto-Pause',
-        'Auto-Vertical for PDF, Notes & Calc + offline Ambient Audio',
+        '3 modes: Flexible (timer only), Strict Lock (full DND) & Kiosk Lock (calls allowed) + Screen Pinning guide',
+        'Quick Presets (Exam Sprint / Revision / Quick Sprint), +30m–3h chips & Custom Start–End window',
+        '9 Ambient Sounds (Soft Rain, Alpha 10 Hz, Brown Noise, etc.) + 4 Completion Alert Sounds',
+        'Desk Mode, offline/custom wallpapers, Rain Effect ON/OFF, App Blocker & Schedules/History tabs',
       ],
     },
     whatItDoes: {
-      hi: 'पढ़ाई के दौरान फ़ोन के ध्यान भटकाने वाले उपयोग को रोकने के लिए टाइमर-आधारित स्टडी लॉक स्क्रीन देता है, जो पेज रिफ्रेश या ऐप दोबारा खोलने पर भी चलती रहती है।',
-      en: 'Locks your workspace into a calm, wall-clock accurate study timer with optional auto-lock schedules, emergency timed breaks, and whitelisted study tools.',
+      hi: 'पढ़ाई के दौरान ध्यान भटकने से बचाने के लिए वॉल-क्लॉक आधारित स्टडी लॉक स्क्रीन देता है। Android पर Screen Pinning, DND या App Blocker से पहले सरल भाषा में कारण बताया जाता है ताकि आप आसानी से Allow या Not Now चुन सकें।',
+      en: 'Locks your workspace into a calm, wall-clock accurate study timer. On Android, a plain-language guide explains Screen Pinning, DND, or App Blocker before any system prompt so you can choose Allow or Not Now comfortably.',
     },
     howToOpen: {
       hi: 'साइडबार या मोबाइल बॉटम बार में "Focus Lock" चुनें।',
@@ -171,31 +171,33 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     steps: {
       hi: [
-        'विषय, मोड (Normal / Strict), अवधि और स्टडी टारगेट चुनें।',
-        'Start Focus दबाकर सेशन शुरू करें; चाहें तो ऑफ़लाइन Ambient Audio ऑन करें।',
-        'ज़रूरत पड़ने पर Timed Emergency Break लें—ब्रेक समाप्त होते ही टाइमर अपने-आप फिर से लॉक हो जाता है।',
-        'Auto-Lock शेड्यूल जोड़ें ताकि तय समय पर पढ़ाई स्वतः शुरू हो सके।',
+        'Focus टैब में विषय, टारगेट और मोड (Flexible / Strict Lock / Kiosk Lock) चुनें।',
+        'Quick Preset, अवधि चिप्स (+30m–3h) या Custom Start–End टाइम (ओवरनाइट सहित) सेट करें।',
+        'चाहें तो 9 Ambient Sounds, 4 Completion Sounds (Emerald Chime / Royal Bell / Crystal Bowl / Zen Gong), वॉलपेपर व Rain Effect ON/OFF चुनकर Start Focus दबाएँ।',
+        'लॉक के दौरान अंदर से ही Study PDFs, Quick Notes, Calculator या Timed Emergency Break (शांत रंग-ग्रेडिएंट के साथ) उपयोग करें।',
+        'सेशन पूरा होने या पहले बाहर आने पर स्क्रीन अनपिन करने के लिए Back + Recents एक साथ दबाएँ (या gesture में नीचे से स्वाइप कर होल्ड करें)।',
       ],
       en: [
-        'Select your subject, mode (Normal / Strict), duration, and study target.',
-        'Start the session and optionally toggle offline ambient audio.',
-        'Use Timed Emergency Break if needed—the timer resumes automatically when the break ends.',
-        'Add daily Auto-Lock windows to trigger sessions at fixed study times.',
+        'In the Focus tab, choose your subject, target, and mode (Flexible / Strict Lock / Kiosk Lock).',
+        'Set duration via Quick Presets, quick chips (+30m–3h), or a Custom Start–End time window (overnight supported).',
+        'Optionally pick from 9 Ambient Sounds, 4 Completion Sounds (Emerald Chime / Royal Bell / Crystal Bowl / Zen Gong), wallpaper & Rain Effect ON/OFF, then tap Start Focus.',
+        'While locked, use Study PDFs, Quick Notes, Calculator, or Timed Emergency Break (calm muted gradient that restores your wallpaper automatically).',
+        'To unpin after finishing or exiting, hold Back + Recents together (or swipe up and hold on gesture navigation).',
       ],
     },
     buttons: [
       {
         name: { hi: 'Start Focus', en: 'Start Focus' },
         action: {
-          hi: 'टाइमर शुरू कर फुलस्क्रीन स्टडी लॉक खोलता है।',
-          en: 'Starts the wall-clock session and enters focus screen.',
+          hi: 'टाइमर शुरू कर फुलस्क्रीन स्टडी लॉक खोलता है और ज़रूरी होने पर पहले आसान गाइड दिखाता है।',
+          en: 'Starts the wall-clock session and shows a clear guide before any Android system prompt.',
         },
       },
       {
-        name: { hi: 'Study PDFs / Quick Notes', en: 'Study PDFs / Quick Notes' },
+        name: { hi: 'PDFs / Notes / Calculator', en: 'PDFs / Notes / Calculator' },
         action: {
-          hi: 'लॉक तोड़े बिना नोट्स और PDF पढ़ने देता है।',
-          en: 'Access notes and PDFs inside the lock without interrupting focus.',
+          hi: 'लॉक तोड़े बिना अंदर ही नोट्स, PDF और कैलकुलेटर खोलने देता है।',
+          en: 'Access PDFs, quick notes, and Calculator inside the lock without interrupting focus.',
         },
       },
     ],
@@ -204,12 +206,12 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       en: 'Completed/interrupted sessions and schedules save locally and feed directly into Study Analytics.',
     },
     permissions: {
-      hi: 'ब्राउज़र में फुलस्क्रीन मोड उपयोग होता है। Android ऐप में Strict/Kiosk मोड स्क्रीन को पिन कर Home, Recents व Back बटन ब्लॉक करता है; Emergency Exit हमेशा सुरक्षित उपलब्ध है।',
-      en: 'Uses fullscreen mode on web. In the Android app, Strict/Kiosk mode pins the screen to block Home, Recents, and Back until finished or safely exited.',
+      hi: 'Strict व Kiosk में Android Screen Pinning और DND (Kiosk में कॉल्स व मैसेज अलाउ रहते हैं) उपयोग होता है; सेशन खत्म होते ही DND अपने-आप पुरानी स्थिति में लौट आता है। Flexible App Blocker पूरी तरह वैकल्पिक (Accessibility) है।',
+      en: 'Strict and Kiosk use Android Screen Pinning and DND (calls & messages stay allowed in Kiosk); DND automatically restores when your session ends. Flexible App Blocker (Accessibility) is completely optional.',
     },
     troubleshooting: {
-      hi: 'यदि फुलस्क्रीन बंद हो जाए, तो ऊपर दिए "Re-enter Fullscreen" बटन को दबाएँ—आपका टाइमर सुरक्षित रूप से चलता रहता है।',
-      en: 'If fullscreen exits in a browser, tap "Re-enter Fullscreen"—your study timer keeps running accurately.',
+      hi: 'अगर आप Screen Pinning को Don’t Allow कर दें तो भी टाइमर बिना रुके चलता रहेगा। अनपिन करने के लिए Back + Recents (या swipe up & hold) इस्तेमाल करें।',
+      en: 'If you tap Don’t Allow on Screen Pinning, your study timer still runs normally. Unpin anytime with Back + Recents (or swipe up & hold).',
     },
   },
   {
@@ -450,15 +452,15 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     highlights: {
       hi: [
         'Math, Memory, Typing, Shake और बाहरी फ़ोन कैमरे से तेज़ QR वेक-अप मिशन',
-        'लॉक-स्क्रीन अलार्म का ऐप से सीमलेस सिंक (दोहरी आवाज़ नहीं) व Max Snooze नियम',
+        'Preview दबाते ही टोन ऑटो-सेलेक्ट; सभी 17 built-in टोन व Custom ऑडियो लॉक-स्क्रीन पर भी वही बजते हैं',
         'Power Nap (15–90m), Sleep Cycles व ऑफ़लाइन Rain/Brown/White/Ocean साउंड',
-        'अलार्म बंद होते ही सीधा Strict Focus सेशन व Morning Brief',
+        'अलार्म बंद होते ही सीधा Strict Focus सेशन, Snooze सुरक्षा व Morning Brief',
       ],
       en: [
         'Math, Memory, Typing, Shake & native phone camera QR wake-up missions',
-        'Single lock-screen alarm synced seamlessly with the app & Snooze rules',
+        'Play/Preview auto-selects the tone; all 17 built-in tones & custom audio match on lock-screen',
         'Power Nap (15–90m), Sleep Cycles & offline Rain/Brown/White/Ocean sounds',
-        'Instant post-alarm Strict Focus launch & Morning Brief',
+        'Instant post-alarm Strict Focus launch, safe Snooze recovery & Morning Brief',
       ],
     },
     whatItDoes: {
@@ -471,16 +473,16 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     steps: {
       hi: [
-        'Add Alarm दबाकर समय, लेबल, दोहराए जाने वाले दिन और रिंगटोन चुनें।',
+        'Add Alarm दबाकर समय, लेबल, दोहराए जाने वाले दिन और रिंगटोन चुनें (Play/Preview दबाने पर भी वही टोन सेलेक्ट हो जाती है)।',
         'Generate QR दबाकर अपना यूनिक LEARVEXA-QR डाउनलोड व प्रिंट करें और स्टडी डेस्क पर लगाएँ।',
-        'अलार्म बजने पर स्नूज़ करें या QR स्कैन कर पूरा करें।',
-        'बंद न हो पाने वाले अलार्म Missed History में सुरक्षित दर्ज होते हैं।',
+        'एक ही टोन सभी अलार्म पर लगाने के लिए "Apply to All Alarms" दबाएँ—custom ऑडियो फ़ाइल अपने-आप चेक/सिंक हो जाती है।',
+        'अलार्म बजने पर स्नूज़ करें या मिशन/QR पूरा करें; बंद न हो पाने वाले अलार्म Missed History में सुरक्षित दर्ज होते हैं।',
       ],
       en: [
-        'Tap Add Alarm to configure time, label, repeat days, and ringtone.',
+        'Tap Add Alarm to set time, label, repeat days, and ringtone (tapping Play/Preview also selects that tone).',
         'Generate and print a unique LEARVEXA-QR to place at your study desk.',
-        'When ringing, scan the QR or snooze as configured.',
-        'Track completed and missed wake-ups inside Alarm History.',
+        'Use "Apply to All Alarms" to share one tone across alarms — custom audio is checked and synced automatically.',
+        'When ringing, snooze or complete your mission/QR; track results inside Alarm History.',
       ],
     },
     buttons: [
@@ -494,18 +496,18 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
       {
         name: { hi: 'Upload Ringtone', en: 'Upload Ringtone' },
         action: {
-          hi: 'अपनी पसंद की ऑडियो फाइल को आपके डिवाइस में सुरक्षित सेव करता है।',
-          en: 'Saves your custom alarm audio privately on your device.',
+          hi: 'अपनी पसंद की ऑडियो फाइल को डिवाइस पर सुरक्षित सेव कर लॉक-स्क्रीन अलार्म के लिए सिंक करता है।',
+          en: 'Saves your custom alarm audio locally and syncs it for lock-screen playback.',
         },
       },
     ],
     dataManagement: {
-      hi: 'अलार्म नियम, QR कोड, इतिहास और कस्टम रिंगटोन पूरी तरह आपके डिवाइस में सेव होते हैं। पुराने प्रिंटेड QR कोड भी पूरी तरह काम करते हैं।',
-      en: 'Alarm rules, history, and custom ringtones stay saved privately on your device. Previously printed QR codes remain compatible.',
+      hi: 'अलार्म नियम, QR कोड, इतिहास और कस्टम रिंगटोन पूरी तरह आपके डिवाइस में सेव होते हैं। डिफ़ॉल्ट टोन सिर्फ़ तभी बजती है जब चुनी हुई custom फ़ाइल सच में न मिले या प्ले न हो सके।',
+      en: 'Alarm rules, history, and custom ringtones stay saved privately on your device. Fallback tone only plays if a chosen custom file is truly missing or unreadable.',
     },
     permissions: {
-      hi: 'QR स्कैन हेतु Camera व लॉक-स्क्रीन अलर्ट हेतु Notifications, Exact Alarms और Full-Screen Alarm की अनुमति। Android ऐप में स्क्रीन बंद होने पर भी अलार्म स्क्रीन अपने-आप खुलती है।',
-      en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Alarm permission. On the Android app, the alarm wakes even when your screen is locked or off.',
+      hi: 'QR स्कैन हेतु Camera व लॉक-स्क्रीन अलर्ट हेतु Notifications, Exact Alarms और Full-Screen Alarm की अनुमति। Android ऐप में स्क्रीन बंद होने पर भी अलार्म स्क्रीन अपने-आप खुलती है और लंबे रिंग के दौरान wake lock सुरक्षित renew होता है।',
+      en: 'Uses Camera (for QR), Notifications, Exact Alarms, and Full-Screen Alarm permission. On Android, alarms wake reliably with the screen off and keep ringing cleanly even on long rings or low-memory restarts.',
     },
     troubleshooting: {
       hi: 'Android ऐप में Notifications, Exact Alarms, Full-Screen Alarm और Battery = Unrestricted चालू रखें; Xiaomi/Oppo/Vivo/Realme पर Display Over Other Apps भी Allow करें ताकि स्क्रीन बंद होने पर अलार्म समय पर खुले।',
@@ -1105,21 +1107,21 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     highlights: {
       hi: [
-        'Dark / Light थीम, Focus Lock Orientation (Vertical/Horizontal/Auto) व Header Tagline',
-        'किसी भी मुख्य या Health मॉड्यूल को Show/Hide करें',
-        'पूरा बैकअप एक्सपोर्ट व रिस्टोर',
-        'ऐप इंस्टॉल और Permissions डैशबोर्ड',
+        'Overview में सर्च बार व साफ़ कॉम्पैक्ट कार्ड्स (1-लाइन सारांश के साथ)',
+        'Profile & Subjects, Focus/Alarm/Display (Rain Effect ON/OFF सहित) और Attendance & Holidays कंट्रोल',
+        'App & Health Modules को एक टैप में Show/Hide करें',
+        'सुरक्षित Backup Restore (ऑटो-migration) और स्टोरेज भरने पर तुरंत वॉर्निंग',
       ],
       en: [
-        'Dark / Light theme, Focus Orientation (Vertical/Horizontal/Auto) & tagline',
-        'Show/Hide any Main or Health module with presets',
-        'One-click full backup & restore',
-        'App install guide & clear permissions dashboard',
+        'Overview tab with live Search and collapsible summary cards',
+        'Profile & Subjects, Focus/Alarm/Display (incl. Rain Effect ON/OFF) & Attendance/Holidays controls',
+        'One-tap Show/Hide toggles for App & Health Modules',
+        'Safe Backup Restore (auto-migration) & storage-full warning alert',
       ],
     },
     whatItDoes: {
-      hi: 'पूरे LEARVEXA ऐप को अपनी ज़रूरत के अनुसार अनुकूलित करने, डेटा का सुरक्षित बैकअप लेने, परमिशन देखने और ऐप को मोबाइल होम स्क्रीन पर इंस्टॉल करने का केंद्र।',
-      en: 'Central configuration panel to tailor LEARVEXA modules, themes, attendance rules, permissions, local backups, and offline app installation.',
+      hi: 'पूरे LEARVEXA ऐप को अपनी ज़रूरत के अनुसार व्यवस्थित करने, डेटा का सुरक्षित बैकअप लेने और Android अनुमतियों को साफ़ देखने का केंद्र।',
+      en: 'Central configuration hub to organize LEARVEXA modules, appearance, attendance rules, Android permissions, and local backups.',
     },
     howToOpen: {
       hi: 'साइडबार या मोबाइल "More" मेनू से "Settings" खोलें।',
@@ -1127,15 +1129,15 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
     },
     steps: {
       hi: [
-        'General में प्रोफ़ाइल, दैनिक लक्ष्य, थीम और दिखाई देने वाले मॉड्यूल चुनें।',
-        'Backup में नियमित रूप से Export Full Backup डाउनलोड करें।',
-        'Permissions में ऐप की ज़रूरी अनुमतियाँ आसानी से देखें और कंट्रोल करें।',
-        'About & User Guide में किसी भी समय इस द्विभाषी गाइड को दोबारा पढ़ें।',
+        'Overview में सर्च बार से कोई भी सेटिंग तुरंत खोजें या संबंधित कार्ड खोलकर बदलाव करें।',
+        'Permissions कार्ड से अलार्म, नोटिफिकेशन, DND, App Blocker व कैमरा अनुमतियाँ देखें।',
+        'Backup & Data में नियमित रूप से Export Full Backup डाउनलोड करें; पुराने बैकअप भी सुरक्षित रूप से रिस्टोर हो जाते हैं।',
+        'About & User Guide में किसी भी समय इस द्विभाषी गाइड को पढ़ें।',
       ],
       en: [
-        'Set profile, daily goal, theme, and visible modules in General.',
-        'Regularly download a backup file in the Backup tab.',
-        'Review and manage app permissions clearly in Permissions.',
+        'In Overview, use the search bar to jump to any setting or expand a summary card.',
+        'Open Permissions to check alarm, notification, DND, App Blocker, and camera access.',
+        'Use Backup & Data regularly to save an offline backup file; older backups auto-migrate safely on restore.',
         'Reopen this bilingual guide anytime under About & User Guide.',
       ],
     },
@@ -1148,24 +1150,24 @@ export const MODULE_GUIDES: ModuleGuideEntry[] = [
         },
       },
       {
-        name: { hi: 'Install LEARVEXA App', en: 'Install LEARVEXA App' },
+        name: { hi: 'Reset Settings Only', en: 'Reset Settings Only' },
         action: {
-          hi: 'होम स्क्रीन पर स्टैंडअलोन ऑफ़लाइन ऐप इंस्टॉल करता है।',
-          en: 'Installs LEARVEXA as an offline standalone app on your device.',
+          hi: 'आपके पढ़ाई के रिकॉर्ड सुरक्षित रखते हुए केवल सेटिंग्स डिफ़ॉल्ट पर लाता है।',
+          en: 'Restores default preferences while keeping your saved study records untouched.',
         },
       },
     ],
     dataManagement: {
-      hi: 'बैकअप रिस्टोर, केवल Health डेटा हटाने और पूर्ण रीसेट के अलग-अलग सुरक्षित विकल्प उपलब्ध हैं।',
-      en: 'Includes separate safe controls for backup restore, clearing Health data only, or full reset.',
+      hi: 'बैकअप रिस्टोर, केवल Health डेटा हटाने, केवल सेटिंग्स रीसेट करने और पूर्ण रीसेट के अलग-अलग सुरक्षित विकल्प हैं। अगर कभी डिवाइस स्टोरेज भर जाए तो ऐप तुरंत वॉर्निंग दिखाता है ताकि डेटा चुपचाप मिस न हो।',
+      en: 'Provides separate safe options for backup restore, clearing Health data, resetting preferences only, or full reset. If device storage fills up, an alert warns you immediately so changes are never lost silently.',
     },
     permissions: {
       hi: 'LEARVEXA किसी भी परमिशन को मांगने से पहले उसका कारण स्पष्ट बताता है।',
       en: 'Explains why each permission is needed before ever prompting.',
     },
     troubleshooting: {
-      hi: 'डिवाइस बदलने या ऐप हटाने से पहले हमेशा बैकअप सेव कर लें।',
-      en: 'Always save a backup before switching devices or removing the app.',
+      hi: 'डिवाइस बदलने या ऐप हटाने से पहले हमेशा Backup & Data से बैकअप सेव कर लें।',
+      en: 'Always save a backup in Backup & Data before switching devices or uninstalling.',
     },
   },
 ];

@@ -55,10 +55,10 @@ import {
   isRainyPreset,
   isWallpaperDecoded,
   loadCachedCustomBackground,
-  preloadAllFocusWallpapers,
   preloadFocusWallpaper,
   resolvePresetBgUrl,
 } from '../../core/focusProBackground';
+import { FocusRainCanvas } from './FocusRainCanvas';
 
 interface FocusLockOverlayProps {
   db: AppDatabaseState;
@@ -286,13 +286,13 @@ interface FocusBackgroundLayerProps {
   bgUrl: string;
   isVideo: boolean;
   isLightNatureBg: boolean;
-  isRainyBg: boolean;
+  showRainEffect: boolean;
   bgDimPercent: number;
   rainPaused: boolean;
 }
 
 const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
-  ({ bgUrl, isVideo, isLightNatureBg, isRainyBg, bgDimPercent, rainPaused }) => (
+  ({ bgUrl, isVideo, isLightNatureBg, showRainEffect, bgDimPercent, rainPaused }) => (
     <div
       className="focus-bg-layer"
       style={{ backgroundColor: isLightNatureBg ? '#DCEEE2' : '#070A0D' }}
@@ -316,7 +316,7 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
           aria-hidden="true"
           referrerPolicy="no-referrer"
           loading="eager"
-          decoding="sync"
+          decoding="async"
           draggable={false}
           className="focus-bg-media"
         />
@@ -337,13 +337,8 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
               )}) 100%)`,
         }}
       />
-      {isRainyBg && !rainPaused && (
-        <div
-          className={`pointer-events-none absolute -top-[240px] left-0 -right-[32px] bottom-0 ${
-            isLightNatureBg ? 'focus-rain-veil opacity-45' : 'focus-rain-veil-dark opacity-40'
-          }`}
-          aria-hidden="true"
-        />
+      {showRainEffect && (
+        <FocusRainCanvas lightBackdrop={isLightNatureBg} paused={rainPaused} />
       )}
     </div>
   )
@@ -409,6 +404,9 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const bgDimPercent = Math.max(15, Math.min(80, db.preferences.focusBgDimPercent ?? 30));
   const isLightNatureBg = bgPreset !== 'custom' && isLightNaturePreset(bgPreset);
   const isRainyBg = bgPreset !== 'custom' && isRainyPreset(bgPreset);
+  const showRainEffect =
+    db.preferences.focusRainEffectEnabled === true ||
+    (db.preferences.focusRainEffectEnabled === undefined && isRainyBg);
   const showCurrentClock = db.preferences.focusShowCurrentClock === true;
   const savedOrientationMode: FocusOrientationMode =
     db.preferences.focusOrientationMode ?? 'portrait';
@@ -658,8 +656,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   }));
 
   useEffect(() => {
-    preloadAllFocusWallpapers(targetBgUrl);
-  }, [targetBgUrl]);
+    if (targetBgUrl && !targetIsVideo) {
+      void preloadFocusWallpaper(targetBgUrl);
+    }
+  }, [targetBgUrl, targetIsVideo]);
 
   useEffect(() => {
     if (targetBgUrl === displayedBg.url && targetIsVideo === displayedBg.isVideo) {
@@ -1006,10 +1006,18 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
           bgUrl={effectiveBgUrl}
           isVideo={effectiveIsVideo}
           isLightNatureBg={isLightNatureBg}
-          isRainyBg={isRainyBg}
+          showRainEffect={showRainEffect}
           bgDimPercent={bgDimPercent}
           rainPaused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
         />
+      )}
+      {!effectiveBgUrl && showRainEffect && !isBreakActive && (
+        <div className="focus-bg-layer">
+          <FocusRainCanvas
+            lightBackdrop={false}
+            paused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
+          />
+        </div>
       )}
 
       {/* Whitelisted In-Lock PDF Reader Layer */}
@@ -1082,18 +1090,18 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       {/* Emergency Break Active Shield (Auto-Resumes Focus Lock at 00:00) */}
       {isBreakActive && activeSession.emergencyBreak ? (
         <div
-          className={`flex-1 flex flex-col justify-between bg-slate-50 dark:bg-[#090C10] text-slate-900 dark:text-[#F5F7F7] ${
+          className={`emergency-break-surface flex-1 flex flex-col justify-between text-[#F4F8F7] ${
             useHorizontalDeskLayout
               ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'p-5 sm:p-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
           }`}
         >
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+            <div className="flex items-center gap-2 text-xs font-medium text-amber-400">
               <Coffee className="w-4 h-4 shrink-0" />
               <span className="truncate">Emergency Break · App Locked</span>
             </div>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#929B9B] shrink-0">
+            <span className="text-xs font-mono tabular-nums text-[#DCEAE7]/70 shrink-0">
               Paused at {formatMMSS(activeSession.remainingSeconds)}
             </span>
           </div>
@@ -1116,14 +1124,14 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                     100
                 )
               )}
-              strokeColor={isDarkTheme ? '#FBBF24' : '#D97706'}
+              strokeColor="#FBBF24"
               glowClass="bg-amber-400"
               statusLabel="Break Time"
               deskMode={useHorizontalDeskLayout}
               subLabel={`Resumes at ${formatEndClockFromRemaining(
                 activeSession.emergencyBreak.remainingSeconds
               )}`}
-              textColorClass="text-amber-700 dark:text-amber-300"
+              textColorClass="text-amber-300"
             />
 
             <div
@@ -1131,13 +1139,13 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                 useHorizontalDeskLayout ? 'items-start text-left max-w-sm' : 'items-center text-center mt-5'
               }`}
             >
-              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+              <p className="text-xs font-semibold text-amber-400">
                 {activeSession.emergencyBreak.reason}
               </p>
-              <h2 className="mt-1.5 text-lg sm:text-2xl font-semibold text-slate-900 dark:text-[#F5F7F7]">
+              <h2 className="mt-1.5 text-lg sm:text-2xl font-semibold text-[#F4F8F7]">
                 Focus Lock resumes automatically at 00:00
               </h2>
-              <p className="mt-2 text-xs text-slate-500 dark:text-[#929B9B] font-mono tabular-nums">
+              <p className="mt-2 text-xs text-[#DCEAE7]/70 font-mono tabular-nums">
                 {formatMMSS(activeSession.remainingSeconds)} study left · Resumes{' '}
                 {formatEndClockFromRemaining(activeSession.emergencyBreak.remainingSeconds)}
               </p>
@@ -1157,7 +1165,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-[#929B9B]">
+          <div className="flex items-center justify-between pt-3 border-t border-white/[0.1] text-xs text-[#DCEAE7]/70">
             <span>
               {breaksRemaining} break{breaksRemaining === 1 ? '' : 's'} left this session
             </span>

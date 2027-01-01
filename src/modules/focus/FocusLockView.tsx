@@ -56,6 +56,7 @@ import {
 import {
   DEFAULT_FOCUS_BG_PRESET,
   FOCUS_BG_PRESETS,
+  isRainyPreset,
 } from '../../core/focusProBackground';
 import {
   FocusTimePicker,
@@ -105,6 +106,7 @@ interface FocusLockViewProps {
     focusAmbientSound?: AmbientSoundId;
     focusAmbientVolume?: number;
     focusBgPreset?: FocusBackgroundPresetId;
+    focusRainEffectEnabled?: boolean;
     focusAppBlockerEnabled?: boolean;
     focusBlockedAppPackages?: string[];
     focusBlockedAppLabels?: Record<string, string>;
@@ -1734,6 +1736,8 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                                   <img
                                     src={preset.imageUrl}
                                     alt={preset.name}
+                                    loading="lazy"
+                                    decoding="async"
                                     referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover"
                                   />
@@ -1756,6 +1760,31 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                           );
                         })}
                       </div>
+
+                      <label className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#121719] border border-white/[0.06] cursor-pointer">
+                        <div className="min-w-0">
+                          <span className="block text-xs font-medium text-[#F5F7F7]">
+                            Rain Effect
+                          </span>
+                          <span className="block text-[10px] text-[#929B9B]">
+                            Realistic layered raindrops &amp; glass mist
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={
+                            db.preferences.focusRainEffectEnabled === true ||
+                            (db.preferences.focusRainEffectEnabled === undefined &&
+                              isRainyPreset(activeBgPreset))
+                          }
+                          onChange={(e) =>
+                            onUpdateCompletionAlertPrefs({
+                              focusRainEffectEnabled: e.target.checked,
+                            })
+                          }
+                          className="accent-[#00D68F] shrink-0"
+                        />
+                      </label>
 
                       <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
                         <span className="text-[#929B9B]">

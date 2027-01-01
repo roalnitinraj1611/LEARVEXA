@@ -52,6 +52,7 @@ import {
   FOCUS_BG_PRESETS,
   FOCUS_PRO_ACCESS,
   clearCachedCustomBackground,
+  isRainyPreset,
   optimizeCustomWallpaperFile,
   preloadFocusWallpaper,
   setCachedCustomBackground,
@@ -290,14 +291,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
+    reader.onerror = () => {
+      setRestoreMsg('Could not read the selected file. Please try again with a valid LEARVEXA backup.');
+    };
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(reader.result as string) as AppDatabaseState;
-        if (!parsed.profile || !Array.isArray(parsed.subjects)) {
+        const parsed = JSON.parse(String(reader.result ?? '')) as Partial<AppDatabaseState> | null;
+        if (!parsed || typeof parsed !== 'object' || !parsed.profile || !Array.isArray(parsed.subjects)) {
           setRestoreMsg('Invalid backup file. Choose a valid LEARVEXA backup.');
           return;
         }
-        onImportDatabase(parsed);
+        onImportDatabase(parsed as AppDatabaseState);
         setRestoreMsg('Backup restored successfully.');
       } catch {
         setRestoreMsg('Could not read this backup file. Please choose a valid LEARVEXA backup.');
@@ -1178,8 +1182,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Dimness & Optional Clock Toggle */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {/* Dimness, Optional Clock & Realistic Rain Toggle */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                   <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#121719] border border-white/[0.06]">
                     <span className="text-xs text-[#F5F7F7]">Background Softness</span>
                     <div className="flex items-center gap-2">
@@ -1216,6 +1220,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         })
                       }
                       className="accent-[#00D68F]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#121719] border border-white/[0.06] cursor-pointer">
+                    <div className="min-w-0">
+                      <span className="block text-xs text-[#F5F7F7]">Rain Effect</span>
+                      <span className="block text-[10px] text-[#929B9B] truncate">
+                        Realistic drops &amp; mist
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={
+                        db.preferences.focusRainEffectEnabled === true ||
+                        (db.preferences.focusRainEffectEnabled === undefined &&
+                          isRainyPreset(db.preferences.focusBgPreset))
+                      }
+                      onChange={(e) =>
+                        onUpdatePreferences({
+                          ...db.preferences,
+                          focusRainEffectEnabled: e.target.checked,
+                        })
+                      }
+                      className="accent-[#00D68F] shrink-0"
                     />
                   </label>
                 </div>

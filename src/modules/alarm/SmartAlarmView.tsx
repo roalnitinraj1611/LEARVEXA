@@ -918,7 +918,63 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setConfirmDeleteCustomId(null);
   };
 
-  const handleApplyToneToAllAlarms = () => {
+  const handleSelectCustomRingtone = async (item: { id: string; name: string }) => {
+    if (!editingAlarm) return;
+    const draftId = editingAlarm.id;
+    const isNative = isNativeCapacitor();
+    setEditingAlarm((prev) =>
+      prev && prev.id === draftId
+        ? {
+            ...prev,
+            soundId: 'custom_audio',
+            alertMode: 'sound_vibration',
+            customRingtoneId: item.id,
+            customRingtoneName: item.name,
+            customRingtoneNativePath:
+              prev.customRingtoneId === item.id
+                ? prev.customRingtoneNativePath
+                : undefined,
+          }
+        : prev
+    );
+    let syncedPath: string | undefined;
+    try {
+      const stored = await getCustomRingtoneBlob(item.id);
+      if (stored?.data) {
+        syncedPath =
+          (await persistCustomRingtoneToNative(
+            stored.id,
+            stored.mimeType,
+            stored.data,
+            stored.name
+          )) || undefined;
+      }
+    } catch {
+      // Non-fatal on web
+    }
+    if (isNative && !syncedPath) {
+      setCustomUploadStatus(
+        `Selected "${item.name}", but lock-screen file sync failed.`
+      );
+    } else {
+      setCustomUploadStatus('');
+    }
+    if (syncedPath) {
+      setEditingAlarm((prev) =>
+        prev &&
+        prev.id === draftId &&
+        prev.soundId === 'custom_audio' &&
+        prev.customRingtoneId === item.id
+          ? {
+              ...prev,
+              customRingtoneNativePath: syncedPath,
+            }
+          : prev
+      );
+    }
+  };
+
+  const handleApplyToneToAllAlarms = async () => {
     if (!editingAlarm || db.alarms.length === 0) return;
     if (
       editingAlarm.soundId === 'custom_audio' &&
@@ -928,34 +984,70 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
       setCustomUploadStatus('Select or upload a custom audio file before applying to all alarms.');
       return;
     }
+
+    let nextSoundId = editingAlarm.soundId;
+    let nextNativePath = editingAlarm.customRingtoneNativePath;
+    let warningNote = '';
+    if (nextSoundId === 'custom_audio' && editingAlarm.alertMode !== 'vibration_only') {
+      const check = await alarmAudioEngine.validateCustomRingtone(editingAlarm.customRingtoneId);
+      if (!check.ok) {
+        setCustomUploadStatus(
+          `${check.reason || 'Custom ringtone missing.'} Could not apply to all alarms.`
+        );
+        return;
+      }
+      if (editingAlarm.customRingtoneId) {
+        const nativeOk = nextNativePath
+          ? await validateNativeCustomRingtone(nextNativePath)
+          : false;
+        if (!nativeOk) {
+          try {
+            const stored = await getCustomRingtoneBlob(editingAlarm.customRingtoneId);
+            if (stored?.data) {
+              const synced = await persistCustomRingtoneToNative(
+                stored.id,
+                stored.mimeType,
+                stored.data,
+                stored.name
+              );
+              nextNativePath = synced || undefined;
+            }
+          } catch {
+            // Keep warning below if native sync fails
+          }
+        }
+        if (isNativeCapacitor() && !nextNativePath) {
+          warningNote = ' (lock-screen file sync failed)';
+        }
+      }
+    }
+
     const toneName = getRingtoneInfo(
-      editingAlarm.soundId,
+      nextSoundId,
       editingAlarm.customRingtoneName
     ).name;
     db.alarms.forEach((a) => {
       onSaveAlarm({
         ...a,
-        soundId: editingAlarm.soundId,
+        soundId: nextSoundId,
         alertMode: editingAlarm.alertMode ?? 'sound_vibration',
         vibration: editingAlarm.alertMode === 'vibration_only' ? true : a.vibration,
         customRingtoneId:
-          editingAlarm.soundId === 'custom_audio'
+          nextSoundId === 'custom_audio'
             ? editingAlarm.customRingtoneId
             : undefined,
         customRingtoneName:
-          editingAlarm.soundId === 'custom_audio'
+          nextSoundId === 'custom_audio'
             ? editingAlarm.customRingtoneName
             : undefined,
         customRingtoneNativePath:
-          editingAlarm.soundId === 'custom_audio'
-            ? editingAlarm.customRingtoneNativePath
-            : undefined,
+          nextSoundId === 'custom_audio' ? nextNativePath : undefined,
       });
     });
     setApplyAllToneStatus(
       editingAlarm.alertMode === 'vibration_only'
         ? `Set Vibration Only on ${db.alarms.length} alarms.`
-        : `Applied "${toneName}" to ${db.alarms.length} alarms.`
+        : `Applied "${toneName}" to ${db.alarms.length} alarms${warningNote}.`
     );
     window.setTimeout(() => setApplyAllToneStatus(''), 3500);
   };
@@ -4219,7 +4311,14 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleTogglePreviewTone(tone.id)}
+                        onClick={() => {
+                          setEditingAlarm({
+                            ...editingAlarm,
+                            soundId: tone.id,
+                            alertMode: 'sound_vibration',
+                          });
+                          void handleTogglePreviewTone(tone.id);
+                        }}
                         className="min-h-[36px] min-w-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 text-[#00D68F]"
                         aria-label={`Preview ${tone.name}`}
                       >
@@ -4317,44 +4416,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             <>
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  const draftId = editingAlarm.id;
-                                  const isNative = isNativeCapacitor();
-                                  let syncedPath: string | undefined;
-                                  try {
-                                    const stored = await getCustomRingtoneBlob(item.id);
-                                    if (stored?.data) {
-                                      syncedPath =
-                                        (await persistCustomRingtoneToNative(
-                                          stored.id,
-                                          stored.mimeType,
-                                          stored.data,
-                                          stored.name
-                                        )) || undefined;
-                                    }
-                                  } catch {
-                                    // Non-fatal on web
-                                  }
-                                  if (isNative && !syncedPath) {
-                                    setCustomUploadStatus(
-                                      `Selected "${item.name}", but lock-screen file sync failed.`
-                                    );
-                                  } else {
-                                    setCustomUploadStatus('');
-                                  }
-                                  setEditingAlarm((prev) =>
-                                    prev && prev.id === draftId
-                                      ? {
-                                          ...prev,
-                                          soundId: 'custom_audio',
-                                          alertMode: 'sound_vibration',
-                                          customRingtoneId: item.id,
-                                          customRingtoneName: item.name,
-                                          customRingtoneNativePath: syncedPath,
-                                        }
-                                      : prev
-                                  );
-                                }}
+                                onClick={() => void handleSelectCustomRingtone(item)}
                                 className="text-left min-w-0 flex-1"
                               >
                                 <div className="text-xs font-semibold text-[#F5F7F7] truncate">
@@ -4390,11 +4452,12 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                   <>
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleTogglePreviewTone('custom_audio', {
+                                      onClick={() => {
+                                        void handleSelectCustomRingtone(item);
+                                        void handleTogglePreviewTone('custom_audio', {
                                           customRingtoneId: item.id,
-                                        })
-                                      }
+                                        });
+                                      }}
                                       className="min-h-[40px] sm:min-h-[34px] min-w-[40px] sm:min-w-[34px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center text-[#00D68F]"
                                       aria-label={`Preview ${item.name}`}
                                     >
