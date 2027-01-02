@@ -129,7 +129,7 @@ export function isRainyPreset(
 /*  Persistent Wallpaper Decode Cache & Preloader (Zero Re-Decode on Rotate)  */
 /* -------------------------------------------------------------------------- */
 
-const MAX_DECODED_WALLPAPERS = 2;
+const MAX_DECODED_WALLPAPERS = 4;
 const decodedImageCache = new Map<string, HTMLImageElement>();
 const inflightPreloads = new Map<string, Promise<boolean>>();
 
@@ -154,9 +154,9 @@ export function isWallpaperDecoded(url: string | null | undefined): boolean {
 }
 
 /**
- * Loads and decodes the active wallpaper URL once and keeps only the 2 most
- * recent bitmaps warm (LRU) so Android WebView avoids RAM pressure and GC lag
- * while still preventing flashes on rotation or quick A/B wallpaper toggles.
+ * Loads and decodes the active wallpaper URL once and keeps the 4 most recent
+ * bitmaps warm (LRU) so mobile portrait/landscape rotation paints immediately
+ * with zero blank frame or slow re-decode.
  */
 export function preloadFocusWallpaper(url: string | null | undefined): Promise<boolean> {
   if (!url || typeof Image === 'undefined') return Promise.resolve(false);
@@ -167,7 +167,7 @@ export function preloadFocusWallpaper(url: string | null | undefined): Promise<b
 
   const task = new Promise<boolean>((resolve) => {
     const img = new Image();
-    img.decoding = 'async';
+    img.decoding = 'sync';
     img.referrerPolicy = 'no-referrer';
     img.src = url;
 

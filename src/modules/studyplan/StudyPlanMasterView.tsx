@@ -44,6 +44,7 @@ import {
 } from '../../core/studyPlanEngine';
 import { PlanSetupModal } from './PlanSetupModal';
 import { DaySubjectModal } from './DaySubjectModal';
+import { ProBadge } from '../../components/ProBadge';
 
 interface StudyPlanMasterViewProps {
   db: AppDatabaseState;
@@ -488,9 +489,10 @@ export const StudyPlanMasterView: React.FC<StudyPlanMasterViewProps> = ({
     <div className="space-y-5">
       {/* Clean Single-Line Header */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#F5F7F7] whitespace-nowrap shrink-0">
-            Study Plan
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#F5F7F7] whitespace-nowrap shrink-0 flex items-center gap-2">
+            <span>Study Plan</span>
+            <ProBadge />
           </h1>
 
           <div className="flex items-center gap-2 shrink-0">

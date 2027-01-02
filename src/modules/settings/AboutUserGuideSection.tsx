@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlarmClock,
   ArrowRight,
+  BookOpen,
   Briefcase,
   Check,
   ChevronDown,
@@ -9,7 +10,10 @@ import {
   Database,
   Footprints,
   Lightbulb,
+  ListChecks,
   Search,
+  Settings,
+  Shield,
   ShieldCheck,
   SlidersHorizontal,
   X,
@@ -66,8 +70,8 @@ export const AboutUserGuideSection: React.FC = () => {
       name: 'Pure Study',
       desc:
         lang === 'hi'
-          ? 'Focus, Attendance, Plan, Timetable, PDF — बिना किसी शोर के।'
-          : 'Focus, Attendance, Plan, Timetable & PDF — zero distractions.',
+          ? 'नए यूज़र्स के लिए डिफ़ॉल्ट — Focus, Attendance, Plan, Timetable, PDF (बिना शोर के)।'
+          : 'Default for new users — Focus, Attendance, Plan, Timetable & PDF (zero clutter).',
     },
     {
       name: 'Exam + OMR',
@@ -115,11 +119,11 @@ export const AboutUserGuideSection: React.FC = () => {
     {
       id: 'job-utility',
       icon: Briefcase,
-      title: lang === 'hi' ? 'Photo Studio & PDF Suite' : 'Photo Studio & PDF Suite',
+      title: lang === 'hi' ? 'Job Utility (7 साफ़ कार्ड्स)' : 'Job Utility (7 Clean Cards)',
       detail:
         lang === 'hi'
-          ? 'All-in-One क्रॉप, W×H, KB, Name/Date स्ट्रिप + PDF Merge, Delete, Watermark, Page No. & Compress।'
-          : 'All-in-One crop, W×H, KB, Name/Date strip + PDF Merge, Delete, Watermark, Page No. & Compress.',
+          ? 'Photo Studio (All-in-One/Compress/Enhance), Image to PDF & A4, PDF Tools, Resume व Docs/Checklist।'
+          : 'Photo Studio (All-in-One/Compress/Enhance), Image to PDF & A4, PDF Tools, Resume & Docs/Checklist.',
     },
     {
       id: 'health',
@@ -132,6 +136,63 @@ export const AboutUserGuideSection: React.FC = () => {
     },
   ];
 
+  const moduleOverview = [
+    {
+      id: 'focus',
+      icon: Shield,
+      title: lang === 'hi' ? 'Focus Lock' : 'Focus Lock',
+      detail:
+        lang === 'hi'
+          ? 'Flexible, Strict/Kiosk Lock [PRO], App Blocker [PRO], Hard Focus Security (PIN / Phrase / Math / QR / Anti-Bypass) [PRO], Wallpapers & Orientation।'
+          : 'Flexible, Strict/Kiosk Lock [PRO], App Blocker [PRO], Hard Focus Security (PIN / Phrase / Math / QR / Anti-Bypass) [PRO], Wallpapers & Orientation.',
+    },
+    {
+      id: 'alarm',
+      icon: AlarmClock,
+      title: lang === 'hi' ? 'Smart Alarm & Sleep' : 'Smart Alarm & Sleep',
+      detail:
+        lang === 'hi'
+          ? 'Math, Memory [PRO], Typing, Shake, QR [PRO], Wake-Up Check [PRO], Power Nap, Sleep Cycles व Sleep Sounds [PRO]।'
+          : 'Math, Memory [PRO], Typing, Shake, QR [PRO], Wake-Up Check [PRO], Power Nap, Sleep Cycles & Sleep Sounds [PRO].',
+    },
+    {
+      id: 'study-plan',
+      icon: ListChecks,
+      title: lang === 'hi' ? 'Study & Planning' : 'Study & Planning',
+      detail:
+        lang === 'hi'
+          ? 'Study Plan [PRO], Library Attendance, Timetable, Exam Tracker व Study Analytics [PRO]।'
+          : 'Study Plan [PRO], Library Attendance, Timetable, Exam Tracker & Study Analytics [PRO].',
+    },
+    {
+      id: 'pdf',
+      icon: BookOpen,
+      title: lang === 'hi' ? 'PDF, Notes & Scanner' : 'PDF, Notes & Scanner',
+      detail:
+        lang === 'hi'
+          ? 'ऑफ़लाइन PDF Library, Notes व Flashcards [PRO], और Camera Document Scanner (OCR & PDF)।'
+          : 'Offline PDF Library, Notes & Flashcards [PRO], and Camera Document Scanner (OCR & PDF).',
+    },
+    {
+      id: 'job-utility',
+      icon: Briefcase,
+      title: lang === 'hi' ? 'Job Utility (7 कार्ड्स)' : 'Job Utility (7 Cards)',
+      detail:
+        lang === 'hi'
+          ? 'Resume [PRO], Photo Studio [PRO], Signature [PRO], Image to PDF & A4 [PRO], DOC to PDF [PRO], PDF Tools [PRO], Docs & Checklist।'
+          : 'Resume [PRO], Photo Studio [PRO], Signature [PRO], Image to PDF & A4 [PRO], DOC to PDF [PRO], PDF Tools [PRO], Docs & Checklist.',
+    },
+    {
+      id: 'settings',
+      icon: Settings,
+      title: lang === 'hi' ? 'Practice, Health व Settings' : 'Practice, Health & Settings',
+      detail:
+        lang === 'hi'
+          ? 'Calc Speed, OMR, Calculator, Rest & Exercise (GPS/Yoga/Sleep/Water), Pure Study डिफ़ॉल्ट व Backup।'
+          : 'Calc Speed, OMR, Calculator, Rest & Exercise (GPS/Yoga/Sleep/Water), Pure Study default & Backup.',
+    },
+  ];
+
   return (
     <div className="space-y-5">
       {/* Clean Aligned App Overview Header */}
@@ -140,15 +201,31 @@ export const AboutUserGuideSection: React.FC = () => {
           <div className="space-y-3 min-w-0">
             <LearvexaLogo size="md" />
             <div className="space-y-2.5 text-xs sm:text-[13px] text-[#929B9B] leading-relaxed max-w-2xl">
-              <p className="text-[#F5F7F7] font-semibold">
-                Larveksha में आपका स्वागत है!
-              </p>
-              <p>
-                Larveksha एक ऑल-इन-वन स्टूडेंट प्रोडक्टिविटी और स्टडी ऐप है, जिसे खास तौर पर आपकी पढ़ाई को अनुशासित, डिस्ट्रैक्शन-फ़्री और आसान बनाने के लिए तैयार किया गया है। अब अलग-अलग ऐप्स में भटकने की ज़रूरत नहीं — आपका डेली रूटीन, स्मार्ट अलार्म, फोकस लॉक, स्टडी टूल्स और डेटा बैकअप सब कुछ एक ही जगह मिलता है।
-              </p>
-              <p>
-                इस गाइड में आपको ऐप के हर मॉड्यूल को आसानी से इस्तेमाल और कस्टमाइज़ करने की पूरी जानकारी मिलेगी। बस अपनी प्रोफाइल और ज़रूरी परमिशन सेट करें, और आज ही अपनी पढ़ाई को बेहतर दिशा दें।
-              </p>
+              {lang === 'hi' ? (
+                <>
+                  <p className="text-[#F5F7F7] font-semibold">
+                    Larveksha में आपका स्वागत है!
+                  </p>
+                  <p>
+                    Larveksha एक ऑल-इन-वन स्टूडेंट प्रोडक्टिविटी और स्टडी ऐप है, जिसे खास तौर पर आपकी पढ़ाई को अनुशासित, डिस्ट्रैक्शन-फ़्री और आसान बनाने के लिए तैयार किया गया है। अब अलग-अलग ऐप्स में भटकने की ज़रूरत नहीं — आपका डेली रूटीन, स्मार्ट अलार्म, फोकस लॉक, स्टडी टूल्स और डेटा बैकअप सब कुछ एक ही जगह मिलता है।
+                  </p>
+                  <p>
+                    इस गाइड में आपको ऐप के हर मॉड्यूल को आसानी से इस्तेमाल और कस्टमाइज़ करने की पूरी जानकारी मिलेगी। बस अपनी प्रोफाइल और ज़रूरी परमिशन सेट करें, और आज ही अपनी पढ़ाई को बेहतर दिशा दें।
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-[#F5F7F7] font-semibold">
+                    Welcome to LEARVEXA!
+                  </p>
+                  <p>
+                    LEARVEXA is an all-in-one student productivity and study app designed to keep your studies disciplined, distraction-free, and simple. No more switching between multiple apps — your daily routine, smart alarms, focus lock, study tools, and local data backup are all in one place.
+                  </p>
+                  <p>
+                    In this guide, you will find everything you need to use and customize each module with ease. Just set up your profile and required permissions, and give your studies a better direction today.
+                  </p>
+                </>
+              )}
             </div>
           </div>
 
@@ -418,6 +495,56 @@ export const AboutUserGuideSection: React.FC = () => {
                     </p>
                   </div>
                 ))}
+              </div>
+
+              {/* Modules Overview */}
+              <div className="rounded-2xl bg-[#0D1012] border border-white/[0.08] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-[#F5F7F7]">
+                    {lang === 'hi'
+                      ? 'मॉड्यूल में क्या-क्या है'
+                      : 'What’s Inside Each Module'}
+                  </h4>
+                  <span className="text-[11px] text-[#00D68F]">
+                    {lang === 'hi'
+                      ? 'गाइड खोलने के लिए टैप करें'
+                      : 'Tap any card to view guide'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {moduleOverview.map((item, idx) => {
+                    const Icon = item.icon;
+                    const isTrailingOdd =
+                      moduleOverview.length % 2 === 1 &&
+                      idx === moduleOverview.length - 1;
+                    return (
+                      <button
+                        key={item.title}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGroup('all');
+                          setSelectedId(item.id);
+                        }}
+                        className={`text-left rounded-xl bg-[#121719] border border-white/[0.07] hover:border-[#00D68F]/45 p-3 space-y-1 transition-colors group ${
+                          isTrailingOdd ? 'sm:col-span-2' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Icon className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                            <span className="text-xs font-semibold text-[#F5F7F7] leading-snug">
+                              {item.title}
+                            </span>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#929B9B] group-hover:text-[#00D68F] shrink-0 transition-colors" />
+                        </div>
+                        <p className="text-[11px] text-[#929B9B] leading-relaxed">
+                          {item.detail}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Steps */}

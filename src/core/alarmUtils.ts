@@ -249,9 +249,10 @@ export function verifyScannedQrPayload(
 }
 
 export function resolveAlarmDismissMethod(alarm: AlarmConfiguration): 'normal' | 'qr' {
+  if (!alarm.challengesEnabled) return 'normal';
   if (alarm.dismissMethod === 'qr') return 'qr';
   if (alarm.dismissMethod === 'normal') return 'normal';
-  return alarm.challengesEnabled && alarm.enableQrChallenge ? 'qr' : 'normal';
+  return alarm.enableQrChallenge ? 'qr' : 'normal';
 }
 
 export function hasAnyAlarmMission(alarm: AlarmConfiguration): boolean {

@@ -427,7 +427,8 @@ export async function syncNativeAlarmSchedules(
   snoozedAlarms: Array<{ alarmId: string; alarmLabel?: string; wakeAtMs: number; snoozeMinutes?: number }>,
   notificationsEnabled: boolean,
   activeNapEndsAtMs: number | null = null,
-  snoozeUsedByAlarmId: Record<string, number> = {}
+  snoozeUsedByAlarmId: Record<string, number> = {},
+  wakeUpCheckPending: { alarm: AlarmConfiguration; expiresAtMs: number } | null = null
 ): Promise<void> {
   const nativeAlarm = getNativeAlarmPlugin();
   const plugin = getLocalNotifications();
@@ -557,6 +558,44 @@ export async function syncNativeAlarmSchedules(
             gradualVolume: true,
             gradualAfterSnooze: false,
             triggerAtMs: activeNapEndsAtMs,
+            isSnooze: false,
+          });
+        }
+        if (wakeUpCheckPending && wakeUpCheckPending.expiresAtMs > nowMs + 500) {
+          const checkAlarm = wakeUpCheckPending.alarm;
+          const checkDate = new Date(wakeUpCheckPending.expiresAtMs);
+          const checkHHMM = `${String(checkDate.getHours()).padStart(2, '0')}:${String(
+            checkDate.getMinutes()
+          ).padStart(2, '0')}`;
+          const toneId = checkAlarm.soundId || 'learvexa_bass_wake';
+          const toneInfo = getRingtoneInfo(toneId, checkAlarm.customRingtoneName);
+          payload.push({
+            id: `wakeup_check_${checkAlarm.id}`,
+            label: `Wake-Up Check · ${checkAlarm.label || 'Alarm'}`,
+            notes: 'Confirm you are still awake to stop this check.',
+            time: checkHHMM,
+            repeatDays: [],
+            challengesEnabled: Boolean(checkAlarm.challengesEnabled),
+            snoozeEnabled: false,
+            snoozeMinutes: 5,
+            maxSnoozeCount: 0,
+            snoozeCount: 0,
+            soundId: toneId,
+            soundName: toneInfo.name,
+            customRingtoneId:
+              toneId === 'custom_audio' ? checkAlarm.customRingtoneId || '' : '',
+            customRingtonePath:
+              toneId === 'custom_audio' ? checkAlarm.customRingtoneNativePath || '' : '',
+            customRingtoneName:
+              toneId === 'custom_audio' ? checkAlarm.customRingtoneName || '' : '',
+            alertMode: checkAlarm.alertMode || 'sound_vibration',
+            vibration: checkAlarm.vibration !== false,
+            vibrationMode: checkAlarm.vibrationMode || 'strong',
+            volumePercent: checkAlarm.volumePercent ?? 90,
+            highVolumeBoost: checkAlarm.highVolumeBoost ?? true,
+            gradualVolume: false,
+            gradualAfterSnooze: false,
+            triggerAtMs: wakeUpCheckPending.expiresAtMs,
             isSnooze: false,
           });
         }
@@ -707,6 +746,27 @@ export async function syncNativeAlarmSchedules(
         extra: { kind: 'alarm', alarmId: 'nap_timer' },
         schedule: {
           at: new Date(activeNapEndsAtMs),
+          allowWhileIdle: true,
+        },
+      });
+    }
+    if (
+      wakeUpCheckPending &&
+      wakeUpCheckPending.expiresAtMs > nowMs + 1000
+    ) {
+      const checkId = hashToNotifId('wakeup_check', 800000000, 899999999);
+      nextIds.push(checkId);
+      toSchedule.push({
+        id: checkId,
+        title: `LEARVEXA Wake-Up Check · ${wakeUpCheckPending.alarm.label}`,
+        body: 'Confirm you are awake so the alarm does not re-ring.',
+        largeBody: 'Confirm you are awake so the alarm does not re-ring.',
+        channelId: 'learvexa_alarms_v1',
+        sound: 'default',
+        autoCancel: true,
+        extra: { kind: 'alarm', alarmId: `wakeup_check_${wakeUpCheckPending.alarm.id}` },
+        schedule: {
+          at: new Date(wakeUpCheckPending.expiresAtMs),
           allowWhileIdle: true,
         },
       });

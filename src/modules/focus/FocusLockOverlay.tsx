@@ -1,22 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import jsQR from 'jsqr';
 import {
   AlertTriangle,
   BellOff,
   BookOpen,
   Calculator as CalcIcon,
+  Camera,
   CheckCircle2,
   Coffee,
   FileText,
   Headphones,
+  KeyRound,
   Lock,
   Maximize2,
   Minimize2,
   Pause,
   PhoneCall,
   Play,
+  QrCode,
   RotateCw,
   Smartphone,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -39,6 +44,17 @@ import {
 import { PdfLibraryView } from '../pdf/PdfLibraryView';
 import { CalculatorView } from '../calculator/CalculatorView';
 import { isNativeCapacitor } from '../../core/nativeNotifications';
+import {
+  FocusExitChallengeMode,
+  FocusExitMathProblem,
+  generateFocusExitMathProblems,
+  pickHardExitPhrase,
+  verifyFocusPin,
+} from '../../core/focusHardSecurity';
+import {
+  maskQrTokenForDisplay,
+  verifyScannedQrPayload,
+} from '../../core/alarmUtils';
 import {
   getNativeDndStatus,
   setNativeScreenOrientation,
@@ -96,9 +112,13 @@ const BREAK_DURATION_CHOICES = [2, 5, 10] as const;
 const QUICK_BREAK_REASONS = ['Water / Washroom', 'Urgent Family Call', 'Quick Eye Rest'];
 
 function formatMMSS(totalSeconds: number): string {
-  const s = Math.max(0, totalSeconds);
-  const mins = Math.floor(s / 60);
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
   const secs = s % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
@@ -136,13 +156,15 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = React.memo(({
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - clampedPct / 100);
   const timeText = formatMMSS(remainingSeconds);
   const isLongTime = timeText.length > 5;
+  const isHourFormat = timeText.length >= 8;
   const isActivelyFocusing = statusLabel === 'Focusing';
   const isAmberState =
     strokeColor.toUpperCase() === '#FBBF24' ||
     strokeColor.toUpperCase() === '#D97706';
   const isBlueState =
     strokeColor.toUpperCase() === '#438BFF' ||
-    strokeColor.toUpperCase() === '#2563EB';
+    strokeColor.toUpperCase() === '#2563EB' ||
+    strokeColor.toUpperCase() === '#60A5FA';
   const midColor = isAmberState
     ? '#F59E0B'
     : isBlueState
@@ -254,9 +276,13 @@ const FocusTimerRing: React.FC<FocusTimerRingProps> = React.memo(({
               : textColorClass
           } ${
             deskMode
-              ? isLongTime
+              ? isHourFormat
+                ? 'text-2xl sm:text-3xl'
+                : isLongTime
                 ? 'text-3xl sm:text-4xl'
                 : 'text-[42px] sm:text-5xl'
+              : isHourFormat
+              ? 'text-3xl sm:text-4xl'
               : isLongTime
               ? 'text-4xl sm:text-5xl'
               : 'text-[52px] sm:text-6xl'
@@ -286,13 +312,11 @@ interface FocusBackgroundLayerProps {
   bgUrl: string;
   isVideo: boolean;
   isLightNatureBg: boolean;
-  showRainEffect: boolean;
   bgDimPercent: number;
-  rainPaused: boolean;
 }
 
 const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
-  ({ bgUrl, isVideo, isLightNatureBg, showRainEffect, bgDimPercent, rainPaused }) => (
+  ({ bgUrl, isVideo, isLightNatureBg, bgDimPercent }) => (
     <div
       className="focus-bg-layer"
       style={{ backgroundColor: isLightNatureBg ? '#DCEEE2' : '#070A0D' }}
@@ -310,19 +334,27 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
           className="focus-bg-media"
         />
       ) : (
-        <img
-          src={bgUrl}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          loading="eager"
-          decoding="async"
-          draggable={false}
-          className="focus-bg-media"
-        />
+        <>
+          <div
+            className="focus-bg-backing"
+            style={{ backgroundImage: `url("${bgUrl}")` }}
+            aria-hidden="true"
+          />
+          <img
+            src={bgUrl}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
+            draggable={false}
+            className="focus-bg-media"
+          />
+        </>
       )}
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 pointer-events-none"
         style={{
           background: isLightNatureBg
             ? bgDimPercent > 50
@@ -337,9 +369,6 @@ const FocusBackgroundLayer: React.FC<FocusBackgroundLayerProps> = React.memo(
               )}) 100%)`,
         }}
       />
-      {showRainEffect && (
-        <FocusRainCanvas lightBackdrop={isLightNatureBg} paused={rainPaused} />
-      )}
     </div>
   )
 );
@@ -383,6 +412,15 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const [showPermanentExitPane, setShowPermanentExitPane] = useState(false);
   const [unlockPhrase, setUnlockPhrase] = useState('');
   const [unlockCooldown, setUnlockCooldown] = useState(10);
+  const [exitPinInput, setExitPinInput] = useState('');
+  const [exitTargetPhrase, setExitTargetPhrase] = useState(() => pickHardExitPhrase());
+  const [exitMathProblems, setExitMathProblems] = useState<FocusExitMathProblem[]>(() =>
+    generateFocusExitMathProblems(3)
+  );
+  const [exitMathAnswers, setExitMathAnswers] = useState<string[]>(['', '', '']);
+  const [exitQrVerified, setExitQrVerified] = useState(false);
+  const [exitQrStatus, setExitQrStatus] = useState('');
+  const [pasteBlockedNotice, setPasteBlockedNotice] = useState(false);
 
   // Native Fullscreen Tracking
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(
@@ -691,6 +729,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const localAmbientVolumeRef = React.useRef(ambientVolume);
   localAmbientVolumeRef.current = localAmbientVolume;
   const volumeSaveTimerRef = React.useRef<number | null>(null);
+  const onUpdateAmbientPrefsRef = React.useRef(onUpdateAmbientPrefs);
+  onUpdateAmbientPrefsRef.current = onUpdateAmbientPrefs;
 
   useEffect(() => {
     setLocalAmbientVolume(ambientVolume);
@@ -700,6 +740,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     return () => {
       if (volumeSaveTimerRef.current !== null) {
         window.clearTimeout(volumeSaveTimerRef.current);
+        volumeSaveTimerRef.current = null;
+        onUpdateAmbientPrefsRef.current?.({
+          focusAmbientVolume: localAmbientVolumeRef.current,
+        });
       }
     };
   }, []);
@@ -754,10 +798,10 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   const isViewportLandscape = viewport.width > viewport.height;
   const isToolOpen = inLockTool !== 'none' || showNotesDrawer;
   // Activate horizontal Desk layout in landscape on ALL 3 modes (Strict, Kiosk, Flexible)
-  // whenever the user chooses landscape or rotates sideways in auto mode.
+  // on both mobile and tablet whenever the user picks Horizontal or rotates sideways in Auto mode.
   const useHorizontalDeskLayout =
     (localOrientationMode === 'landscape' &&
-      (isViewportLandscape || viewport.width >= 600)) ||
+      (isViewportLandscape || viewport.width >= 520)) ||
     (localOrientationMode === 'auto' && isViewportLandscape);
 
   // Sync native Android (and supporting mobile browser) screen orientation cleanly on next frame
@@ -796,10 +840,8 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     };
   }, []);
 
-  const cycleOrientationMode = () => {
-    const order: FocusOrientationMode[] = ['portrait', 'landscape', 'auto'];
-    const nextIdx = (order.indexOf(localOrientationMode) + 1) % order.length;
-    const nextMode = order[nextIdx];
+  const applyOrientationMode = (nextMode: FocusOrientationMode) => {
+    if (nextMode === localOrientationMode) return;
 
     const node = overlayRootRef.current;
     if (node) {
@@ -810,7 +852,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       rotateFreezeTimerRef.current = window.setTimeout(() => {
         rotateFreezeTimerRef.current = null;
         overlayRootRef.current?.classList.remove('focus-overlay-rotating');
-      }, 450);
+      }, 360);
     }
 
     setLocalOrientationMode(nextMode);
@@ -824,13 +866,13 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       const toSave = pendingOrientationRef.current;
       pendingOrientationRef.current = null;
       if (toSave) onUpdateOrientationModeRef.current?.(toSave);
-    }, 480);
+    }, 420);
 
     if (nextMode === 'landscape') {
       setOrientationToast(
-        isViewportLandscape || viewport.width >= 600
+        isViewportLandscape || viewport.width >= 520
           ? 'Horizontal Desk Mode'
-          : 'Horizontal Mode — rotating...'
+          : 'Horizontal Mode'
       );
     } else if (nextMode === 'portrait') {
       setOrientationToast('Vertical (Portrait)');
@@ -843,12 +885,13 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
   uiBusyForFsRef.current =
     showEmergencyModal || showNotesDrawer || showSoundPicker || inLockTool !== 'none';
 
-  // Watch browser fullscreen & enforce automatic fullscreen in Strict / Kiosk modes (no manual button)
+  // Watch browser fullscreen & auto-enter fullscreen when strict OR preferred in Flexible mode
+  const preferFullscreenInFlexible = db.preferences.focusFullscreenPreferred !== false;
   useEffect(() => {
     if (!shouldRenderShield) return;
 
     const tryAutoFullscreen = () => {
-      if (!isStrictLock) return;
+      if (!isStrictLock && !preferFullscreenInFlexible) return;
       if (typeof document === 'undefined' || !document.fullscreenEnabled) return;
       if (document.fullscreenElement) return;
       try {
@@ -859,7 +902,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     };
 
     setIsBrowserFullscreen(Boolean(document.fullscreenElement));
-    if (isStrictLock && !isBreakActive) {
+    if (!isBreakActive && (isStrictLock || preferFullscreenInFlexible)) {
       tryAutoFullscreen();
     }
 
@@ -937,18 +980,34 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [shouldRenderShield, isStrictLock, isBreakActive]);
+  }, [shouldRenderShield, isStrictLock, isBreakActive, preferFullscreenInFlexible]);
 
-  // Cooldown countdown when Permanent Override pane is opened in Strict/Kiosk
+  // Cooldown & fresh Exit Challenge initialization when Permanent Override pane is opened in Strict/Kiosk
   useEffect(() => {
     if (!showEmergencyModal || !showPermanentExitPane || !isStrictLock) {
       setUnlockCooldown(10);
+      setExitPinInput('');
+      setUnlockPhrase('');
+      setExitMathAnswers(['', '', '']);
+      setExitQrVerified(false);
+      setExitQrStatus('');
+      setPasteBlockedNotice(false);
       return;
     }
     if (unlockCooldown <= 0) return;
     const t = window.setTimeout(() => setUnlockCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearTimeout(t);
   }, [showEmergencyModal, showPermanentExitPane, isStrictLock, unlockCooldown]);
+
+  useEffect(() => {
+    if (showEmergencyModal && showPermanentExitPane && isStrictLock) {
+      setExitTargetPhrase(pickHardExitPhrase());
+      setExitMathProblems(generateFocusExitMathProblems(3));
+      setExitMathAnswers(['', '', '']);
+      setExitQrVerified(false);
+      setExitQrStatus('');
+    }
+  }, [showEmergencyModal, showPermanentExitPane, isStrictLock]);
 
   if (!shouldRenderShield) return null;
 
@@ -988,34 +1047,107 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
     }
   };
 
+  const hardPinRequired = Boolean(
+    isStrictLock &&
+      db.preferences.focusHardPinEnabled &&
+      db.preferences.focusHardPinHash
+  );
+  const hardPinMatches =
+    !hardPinRequired ||
+    verifyFocusPin(exitPinInput, db.preferences.focusHardPinHash);
+  const configuredExitMode: FocusExitChallengeMode =
+    db.preferences.focusExitChallengeMode ?? 'phrase';
+  const effectiveExitMode: FocusExitChallengeMode =
+    configuredExitMode === 'qr' && !db.preferences.focusExitQrPayload?.trim()
+      ? 'phrase'
+      : configuredExitMode;
+  const mathAllCorrect =
+    exitMathProblems.length > 0 &&
+    exitMathProblems.every((prob, idx) => {
+      const raw = (exitMathAnswers[idx] || '').trim();
+      return raw !== '' && Number(raw) === prob.answer;
+    });
+  const phraseMatches =
+    unlockPhrase.trim().toUpperCase().replace(/\s+/g, ' ') ===
+    exitTargetPhrase.trim().toUpperCase().replace(/\s+/g, ' ');
+  const challengeSatisfied =
+    effectiveExitMode === 'math'
+      ? mathAllCorrect
+      : effectiveExitMode === 'qr'
+      ? exitQrVerified
+      : phraseMatches;
+
+  const handleExitQrFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const maxDim = 1400;
+        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+        const decoded = code?.data?.trim();
+        if (decoded && verifyScannedQrPayload(decoded, db.preferences.focusExitQrPayload)) {
+          setExitQrVerified(true);
+          setExitQrStatus('QR verified! You can now confirm abort.');
+        } else {
+          setExitQrVerified(false);
+          setExitQrStatus(
+            decoded
+              ? 'Wrong QR code — scan your linked Focus Exit QR.'
+              : 'No readable QR found in this photo. Try again in better light.'
+          );
+        }
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setExitQrStatus('Could not read the selected photo.');
+    };
+    img.src = url;
+  };
+
   const canConfirmPermanentExit = isStrictLock
-    ? unlockCooldown === 0 && unlockPhrase.trim().toUpperCase() === 'UNLOCK STUDY'
+    ? unlockCooldown === 0 && hardPinMatches && challengeSatisfied
     : true;
 
   return createPortal(
     <div
       ref={overlayRootRef}
-      className="fixed inset-0 h-[100dvh] z-[90] bg-[#070A0D] text-white flex flex-col justify-between overflow-hidden"
+      className="fixed inset-0 z-[90] bg-[#070A0D] text-white flex flex-col justify-between overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Focus Lock Active"
     >
-      {/* Full HD Calm Background Layer (Memoized so 1s timer ticks never repaint bg image) */}
-      {effectiveBgUrl && !isBreakActive && (
+      {/* Full HD Calm Background Layer (Decoupled from rain canvas so rotation never re-decodes) */}
+      {effectiveBgUrl && (
         <FocusBackgroundLayer
           bgUrl={effectiveBgUrl}
           isVideo={effectiveIsVideo}
           isLightNatureBg={isLightNatureBg}
-          showRainEffect={showRainEffect}
           bgDimPercent={bgDimPercent}
-          rainPaused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
         />
       )}
-      {!effectiveBgUrl && showRainEffect && !isBreakActive && (
-        <div className="focus-bg-layer">
+      {showRainEffect && (
+        <div className="focus-rain-layer">
           <FocusRainCanvas
-            lightBackdrop={false}
-            paused={Boolean(activeSession.isPaused || activeSession.autoPausedAway)}
+            lightBackdrop={Boolean(effectiveBgUrl && isLightNatureBg)}
+            paused={Boolean(
+              activeSession.isPaused || activeSession.autoPausedAway || isBreakActive
+            )}
           />
         </div>
       )}
@@ -1090,7 +1222,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
       {/* Emergency Break Active Shield (Auto-Resumes Focus Lock at 00:00) */}
       {isBreakActive && activeSession.emergencyBreak ? (
         <div
-          className={`emergency-break-surface flex-1 flex flex-col justify-between text-[#F4F8F7] ${
+          className={`emergency-break-surface relative z-10 flex-1 flex flex-col justify-between text-[#F4F8F7] ${
             useHorizontalDeskLayout
               ? 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'p-5 sm:p-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]'
@@ -1152,7 +1284,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (isStrictLock || db.preferences.focusFullscreenPreferred) {
+                  if (isStrictLock || db.preferences.focusFullscreenPreferred !== false) {
                     requestEnterFullscreen();
                   }
                   onEndEmergencyBreakEarly();
@@ -1346,18 +1478,23 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                 )}
               </div>
 
+              {/* Single Minimal Orientation Button (cycles Vertical -> Horizontal -> Auto) */}
               <button
                 type="button"
-                onClick={cycleOrientationMode}
+                onClick={() => {
+                  const order: FocusOrientationMode[] = ['portrait', 'landscape', 'auto'];
+                  const next = order[(order.indexOf(localOrientationMode) + 1) % order.length];
+                  applyOrientationMode(next);
+                }}
                 title={
                   localOrientationMode === 'portrait'
-                    ? 'Screen: Vertical (tap for Horizontal Desk Mode)'
+                    ? 'Vertical (tap for Horizontal)'
                     : localOrientationMode === 'landscape'
-                    ? 'Screen: Horizontal Desk Mode (tap for Auto-Rotate)'
-                    : 'Screen: Auto-Rotate (tap for Vertical)'
+                    ? 'Horizontal (tap for Auto-Rotate)'
+                    : 'Auto-Rotate (tap for Vertical)'
                 }
-                aria-label="Toggle screen orientation"
-                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+                aria-label="Switch screen orientation"
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
                   isLightNatureBg
                     ? localOrientationMode === 'landscape'
                       ? 'bg-white/85 border-[#0E9F6E]/45 text-[#0E9F6E]'
@@ -1371,63 +1508,40 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   <RotateCw className="w-4 h-4" />
                 ) : (
                   <Smartphone
-                    className={`w-4 h-4 transition-transform duration-300 ${
+                    className={`w-4 h-4 transition-transform duration-200 ${
                       localOrientationMode === 'landscape' ? 'rotate-90' : ''
                     }`}
                   />
                 )}
               </button>
 
-              {activeSession.mode === 'Normal' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isBrowserFullscreen || document.fullscreenElement) {
-                      requestExitFullscreen();
-                    } else if (typeof document !== 'undefined' && !document.fullscreenEnabled) {
-                      onSetFullscreenOpen(false);
-                    } else {
-                      requestEnterFullscreen();
-                    }
-                  }}
-                  title={
-                    typeof document !== 'undefined' && !document.fullscreenEnabled
-                      ? 'Minimize'
-                      : isBrowserFullscreen
-                      ? 'Exit Fullscreen'
-                      : 'Enter Fullscreen'
-                  }
-                  aria-label={
-                    typeof document !== 'undefined' && !document.fullscreenEnabled
-                      ? 'Minimize'
-                      : isBrowserFullscreen
-                      ? 'Exit Fullscreen'
-                      : 'Enter Fullscreen'
-                  }
-                  className={`h-10 px-3 rounded-full border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
-                    isLightNatureBg
-                      ? 'bg-white/72 border-[#123126]/12 text-[#123126]/85 hover:bg-white/85'
-                      : 'bg-black/48 border-white/15 text-white/85 hover:text-white'
-                  }`}
-                >
-                  {isBrowserFullscreen ||
-                  (typeof document !== 'undefined' && !document.fullscreenEnabled) ? (
-                    <>
-                      <Minimize2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="hidden sm:inline">
-                        {typeof document !== 'undefined' && !document.fullscreenEnabled
-                          ? 'Minimize'
-                          : 'Exit Fullscreen'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="hidden sm:inline">Enter Fullscreen</span>
-                    </>
-                  )}
-                </button>
-              )}
+              {activeSession.mode === 'Normal' &&
+                typeof document !== 'undefined' &&
+                document.fullscreenEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isBrowserFullscreen || document.fullscreenElement) {
+                        requestExitFullscreen();
+                      } else {
+                        requestEnterFullscreen();
+                      }
+                    }}
+                    title={isBrowserFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                    aria-label={isBrowserFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                    className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                      isLightNatureBg
+                        ? 'bg-white/72 border-[#123126]/12 text-[#123126]/85 hover:bg-white/85'
+                        : 'bg-black/48 border-white/15 text-white/85 hover:text-white'
+                    }`}
+                  >
+                    {isBrowserFullscreen ? (
+                      <Minimize2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 shrink-0" />
+                    )}
+                  </button>
+                )}
 
               {activeSession.mode === 'Normal' && (
                 <button
@@ -1899,18 +2013,18 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
             {/* Section 2: Strict Permanent Abort (collapsed by default) */}
             <div className="pt-2 border-t border-white/[0.08] space-y-3">
               {!showPermanentExitPane ? (
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <button
                     type="button"
                     onClick={() => setShowEmergencyModal(false)}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
+                    className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs font-semibold"
                   >
                     Return to Study Lock
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowPermanentExitPane(true)}
-                    className="text-xs text-red-400 hover:underline"
+                    className="min-h-[40px] sm:min-h-0 text-xs text-red-400 hover:underline self-center sm:self-auto"
                   >
                     Permanent Abort Session
                   </button>
@@ -1923,35 +2037,163 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                   </div>
                   <p className="text-xs text-[#929B9B] leading-relaxed">
                     {isStrictLock
-                      ? 'Strict Mode friction active: wait for the cooldown and type UNLOCK STUDY to terminate your session early.'
+                      ? `Hard Focus Security active: wait for the cooldown${hardPinRequired ? ', enter your PIN,' : ''} and complete the ${
+                          effectiveExitMode === 'math'
+                            ? '3 Math problems'
+                            : effectiveExitMode === 'qr'
+                            ? 'linked QR scan'
+                            : 'no-paste phrase'
+                        } to stop early.`
                       : 'Exiting early logs this session as an interruption in your Focus history.'}
                   </p>
 
                   {isStrictLock && (
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       <div className="text-[11px] font-mono tabular-nums text-amber-300">
                         {unlockCooldown > 0
                           ? `Cooldown remaining: ${unlockCooldown}s — take a breath and keep studying`
-                          : 'Cooldown finished. Type UNLOCK STUDY below to override:'}
+                          : 'Cooldown finished. Complete the security check below:'}
                       </div>
-                      <input
-                        type="text"
-                        value={unlockPhrase}
-                        onChange={(e) => setUnlockPhrase(e.target.value)}
-                        autoCapitalize="characters"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        placeholder="Type UNLOCK STUDY"
-                        className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-red-500/30 px-3 text-xs font-mono text-[#F5F7F7]"
-                      />
+
+                      {hardPinRequired && (
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#F5F7F7] flex items-center gap-1.5">
+                            <KeyRound className="w-3.5 h-3.5 text-[#00D68F]" />
+                            Hard Mode PIN
+                          </label>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={exitPinInput}
+                            onChange={(e) => setExitPinInput(e.target.value.replace(/\D/g, ''))}
+                            onPaste={(e) => e.preventDefault()}
+                            placeholder="Enter your 4–6 digit PIN"
+                            className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-white/[0.12] px-3 text-xs font-mono text-[#F5F7F7]"
+                          />
+                          {exitPinInput.length >= 4 && !hardPinMatches && (
+                            <p className="text-[11px] text-red-400">Incorrect PIN.</p>
+                          )}
+                          {exitPinInput.length >= 4 && hardPinMatches && (
+                            <p className="text-[11px] text-[#00D68F]">PIN verified.</p>
+                          )}
+                        </div>
+                      )}
+
+                      {effectiveExitMode === 'phrase' && (
+                        <div className="space-y-1.5">
+                          <div className="rounded-lg bg-[#0D1012] border border-white/[0.08] px-3 py-2 text-[11px] font-mono font-semibold text-[#F5F7F7] select-none">
+                            {exitTargetPhrase}
+                          </div>
+                          <input
+                            type="text"
+                            value={unlockPhrase}
+                            onChange={(e) => {
+                              setUnlockPhrase(e.target.value);
+                              setPasteBlockedNotice(false);
+                            }}
+                            onPaste={(e) => {
+                              e.preventDefault();
+                              setPasteBlockedNotice(true);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setPasteBlockedNotice(true);
+                            }}
+                            autoCapitalize="characters"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            placeholder="Type the exact phrase above (no paste)"
+                            className="w-full min-h-[40px] rounded-xl bg-[#0D1012] border border-red-500/30 px-3 text-xs font-mono text-[#F5F7F7]"
+                          />
+                          {pasteBlockedNotice && (
+                            <p className="text-[11px] text-amber-300">
+                              Paste is disabled in Hard Focus mode — type it manually.
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {effectiveExitMode === 'math' && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-semibold text-[#F5F7F7]">
+                            Solve all 3 problems to unlock:
+                          </div>
+                          <div className="grid grid-cols-1 gap-2">
+                            {exitMathProblems.map((prob, idx) => {
+                              const raw = (exitMathAnswers[idx] || '').trim();
+                              const isCorrect = raw !== '' && Number(raw) === prob.answer;
+                              return (
+                                <div
+                                  key={`${prob.prompt}-${idx}`}
+                                  className="flex items-center justify-between gap-3 rounded-xl bg-[#0D1012] border border-white/[0.08] px-3 py-2"
+                                >
+                                  <span className="text-xs font-mono font-semibold text-[#F5F7F7]">
+                                    {idx + 1}. {prob.prompt} =
+                                  </span>
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    value={exitMathAnswers[idx] || ''}
+                                    onChange={(e) => {
+                                      const next = [...exitMathAnswers];
+                                      next[idx] = e.target.value;
+                                      setExitMathAnswers(next);
+                                    }}
+                                    className={`w-24 min-h-[42px] sm:min-h-[36px] rounded-lg bg-[#121719] border px-2.5 text-center text-xs font-mono text-[#F5F7F7] ${
+                                      isCorrect ? 'border-[#00D68F]' : 'border-white/[0.12]'
+                                    }`}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {effectiveExitMode === 'qr' && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] text-[#929B9B]">
+                            Scan Focus Exit QR ({maskQrTokenForDisplay(db.preferences.focusExitQrPayload || '')}):
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="min-h-[40px] px-3 rounded-xl bg-[#00D68F]/15 border border-[#00D68F]/40 text-xs font-semibold text-[#00D68F] inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                              <Camera className="w-3.5 h-3.5" />
+                              Camera Scan
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={handleExitQrFile}
+                                className="hidden"
+                              />
+                            </label>
+                            <label className="min-h-[40px] px-3 rounded-xl bg-[#0D1012] border border-white/[0.12] text-xs font-medium text-[#F5F7F7] inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                              <Upload className="w-3.5 h-3.5 text-[#438BFF]" />
+                              Upload QR
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleExitQrFile}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                          {exitQrStatus && (
+                            <p className={`text-[11px] ${exitQrVerified ? 'text-[#00D68F]' : 'text-amber-300'}`}>
+                              {exitQrStatus}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  <div className="flex justify-end gap-2">
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setShowEmergencyModal(false)}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] text-xs font-medium text-[#F5F7F7]"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl bg-[#0D1012] text-xs font-medium text-[#F5F7F7]"
                     >
                       Keep Studying
                     </button>
@@ -1965,7 +2207,7 @@ export const FocusLockOverlay: React.FC<FocusLockOverlayProps> = ({
                         onEmergencyExit(breakReason.trim() || 'Manual override exit');
                         setShowEmergencyModal(false);
                       }}
-                      className="min-h-[40px] px-4 rounded-xl bg-red-500 text-white text-xs font-semibold disabled:opacity-35 disabled:cursor-not-allowed"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 rounded-xl bg-red-500 text-white text-xs font-semibold disabled:opacity-35 disabled:cursor-not-allowed"
                     >
                       Confirm Abort
                     </button>

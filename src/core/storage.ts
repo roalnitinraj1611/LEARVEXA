@@ -281,7 +281,21 @@ export function createInitialSampleState(): AppDatabaseState {
       focusAppBlockerEnabled: false,
       focusBlockedAppPackages: [],
       focusBlockedAppLabels: {},
+      focusHardPinEnabled: false,
+      focusHardPinHash: '',
+      focusExitChallengeMode: 'phrase',
+      focusExitQrPayload: '',
+      focusAntiBypassGuard: false,
       dashboardCardOrder: [...DEFAULT_DASHBOARD_CARD_ORDER],
+      enabledNavSections: [
+        'dashboard',
+        'attendance',
+        'focus',
+        'study-plan',
+        'timetable',
+        'pdf',
+        'settings',
+      ],
     },
   };
 }
@@ -508,6 +522,11 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
       ...baseline.preferences,
       ...(raw.preferences || {}),
       focusAllowPauseInNormal: raw.preferences?.focusAllowPauseInNormal ?? true,
+      enabledNavSections:
+        Array.isArray(raw.preferences?.enabledNavSections) &&
+        raw.preferences.enabledNavSections.length > 0
+          ? raw.preferences.enabledNavSections
+          : undefined,
       focusFullscreenPreferred: raw.preferences?.focusFullscreenPreferred ?? true,
       focusAmbientSound: raw.preferences?.focusAmbientSound ?? 'none',
       focusAmbientVolume:
@@ -540,6 +559,22 @@ export function migrateDatabase(raw: Partial<AppDatabaseState>): AppDatabaseStat
         typeof raw.preferences.focusBlockedAppLabels === 'object'
           ? { ...raw.preferences.focusBlockedAppLabels }
           : {},
+      focusHardPinEnabled: Boolean(raw.preferences?.focusHardPinEnabled),
+      focusHardPinHash:
+        typeof raw.preferences?.focusHardPinHash === 'string'
+          ? raw.preferences.focusHardPinHash
+          : '',
+      focusExitChallengeMode:
+        raw.preferences?.focusExitChallengeMode === 'math' ||
+        raw.preferences?.focusExitChallengeMode === 'qr' ||
+        raw.preferences?.focusExitChallengeMode === 'phrase'
+          ? raw.preferences.focusExitChallengeMode
+          : 'phrase',
+      focusExitQrPayload:
+        typeof raw.preferences?.focusExitQrPayload === 'string'
+          ? raw.preferences.focusExitQrPayload
+          : '',
+      focusAntiBypassGuard: Boolean(raw.preferences?.focusAntiBypassGuard),
       dashboardCardOrder: (() => {
         const saved = Array.isArray(raw.preferences?.dashboardCardOrder)
           ? raw.preferences.dashboardCardOrder.filter((id): id is DashboardCardId =>

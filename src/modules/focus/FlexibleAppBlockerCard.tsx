@@ -26,6 +26,7 @@ import {
   FocusGuideVariant,
   FocusPermissionGuideSheet,
 } from './FocusPermissionGuideSheet';
+import { ProBadge } from '../../components/ProBadge';
 
 interface FlexibleAppBlockerCardProps {
   enabled: boolean;
@@ -148,12 +149,30 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
     setDraftPackages(new Set());
   }, []);
 
+  const installedPackageSet = useMemo(
+    () => new Set(apps.map((app) => app.packageName)),
+    [apps]
+  );
+
+  const staleDraftCount = useMemo(() => {
+    if (!appsLoadedOnce || apps.length === 0) return 0;
+    let count = 0;
+    for (const pkg of draftPackages) {
+      if (!installedPackageSet.has(pkg)) count += 1;
+    }
+    return count;
+  }, [apps.length, appsLoadedOnce, draftPackages, installedPackageSet]);
+
+  const effectiveSelectedCount = Math.max(0, draftPackages.size - staleDraftCount);
+
   const handleSaveDraft = useCallback(() => {
     const labelLookup = new Map<string, string>();
     for (const app of apps) {
       labelLookup.set(app.packageName, app.appName);
     }
-    const nextPackages = Array.from(draftPackages);
+    const nextPackages = Array.from(draftPackages).filter(
+      (pkg) => !appsLoadedOnce || apps.length === 0 || installedPackageSet.has(pkg)
+    );
     const nextLabels: Record<string, string> = {};
     for (const pkg of nextPackages) {
       nextLabels[pkg] = labelLookup.get(pkg) || blockedLabels[pkg] || fallbackLabelFromPackage(pkg);
@@ -164,7 +183,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
       ...(nextPackages.length > 0 && !enabled ? { focusAppBlockerEnabled: true } : {}),
     });
     setPickerOpen(false);
-  }, [apps, blockedLabels, draftPackages, enabled, onChange]);
+  }, [apps, appsLoadedOnce, blockedLabels, draftPackages, enabled, installedPackageSet, onChange]);
 
   const handleResetStats = useCallback(async () => {
     await resetNativeAppBlockerStats();
@@ -224,6 +243,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
                 <h4 className="text-xs sm:text-sm font-semibold text-[#F5F7F7]">
                   App Blocker
                 </h4>
+                <ProBadge />
                 <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white/[0.06] text-[#929B9B]">
                   Flexible Mode
                 </span>
@@ -441,7 +461,7 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
                     [
                       { id: 'all', label: `All (${apps.length})` },
                       { id: 'recommended', label: `Social & Video (${recommendedCount})` },
-                      { id: 'selected', label: `Selected (${draftPackages.size})` },
+                      { id: 'selected', label: `Selected (${effectiveSelectedCount})` },
                     ] as Array<{ id: PickerFilter; label: string }>
                   ).map((tab) => (
                     <button
@@ -573,21 +593,28 @@ export const FlexibleAppBlockerCard: React.FC<FlexibleAppBlockerCardProps> = ({
             </div>
 
             {/* Sticky Footer */}
-            <div className="flex items-center justify-between gap-2.5 px-4 py-3 border-t border-white/[0.08] bg-[#0B0E10]">
-              <button
-                type="button"
-                onClick={() => setPickerOpen(false)}
-                className="min-h-[42px] px-4 rounded-xl border border-white/[0.1] bg-[#14191C] text-xs font-semibold text-[#F5F7F7] hover:border-white/[0.2]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveDraft}
-                className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs sm:text-sm font-semibold hover:bg-[#00C07F] transition-colors"
-              >
-                {`Save Selection (${draftPackages.size})`}
-              </button>
+            <div className="border-t border-white/[0.08] bg-[#0B0E10] px-4 py-3 space-y-2">
+              {staleDraftCount > 0 && (
+                <p className="text-[10px] text-amber-300/90">
+                  {staleDraftCount} uninstalled app{staleDraftCount === 1 ? '' : 's'} will be removed on save.
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(false)}
+                  className="min-h-[42px] px-4 rounded-xl border border-white/[0.1] bg-[#14191C] text-xs font-semibold text-[#F5F7F7] hover:border-white/[0.2]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#00D68F] text-[#050607] text-xs sm:text-sm font-semibold hover:bg-[#00C07F] transition-colors"
+                >
+                  {`Save Selection (${effectiveSelectedCount})`}
+                </button>
+              </div>
             </div>
           </div>
         </div>

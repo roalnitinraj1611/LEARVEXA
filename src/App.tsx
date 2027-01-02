@@ -107,6 +107,7 @@ import {
   syncNativeStatusBar,
   triggerNativeHaptic,
 } from './core/nativeAndroid';
+import { ANTI_BYPASS_PACKAGES } from './core/focusHardSecurity';
 import { BiometricLockScreen } from './components/BiometricLockScreen';
 import {
   clearAllJobDocBlobs,
@@ -539,7 +540,12 @@ export default function App() {
     let stopInAppRing = false;
 
     for (const ev of freshEvents) {
-      const baseId = ev.alarmId.startsWith('snooze_') ? ev.alarmId.slice(7) : ev.alarmId;
+      const isWakeUpCheckEvent = ev.alarmId.startsWith('wakeup_check_');
+      const baseId = ev.alarmId.startsWith('snooze_')
+        ? ev.alarmId.slice(7)
+        : isWakeUpCheckEvent
+        ? ev.alarmId.slice(13)
+        : ev.alarmId;
       if (baseId === 'test_lockscreen') continue;
 
       if (baseId === 'nap_timer') {
@@ -549,6 +555,10 @@ export default function App() {
           dismissedIds.add('nap_timer');
         }
         continue;
+      }
+
+      if (isWakeUpCheckEvent && (ev.type === 'dismissed' || ev.type === 'snoozed')) {
+        setWakeUpCheckPending((curr) => (curr?.alarm.id === baseId ? null : curr));
       }
 
       const matched = alarmsRef.current.find((a) => a.id === baseId);
@@ -600,7 +610,7 @@ export default function App() {
       } else if (ev.type === 'dismissed') {
         dismissedIds.add(baseId);
         stopInAppRing = true;
-        if (matched && ev.timestampMs >= latestDismissedTimestampMs) {
+        if (matched && !isWakeUpCheckEvent && ev.timestampMs >= latestDismissedTimestampMs) {
           latestDismissedAlarm = matched;
           latestDismissedTimestampMs = ev.timestampMs;
         }
@@ -827,7 +837,12 @@ export default function App() {
         }
       } else if (tab === 'alarm') {
         setActiveSection('alarm');
-        const baseId = alarmId?.startsWith('snooze_') ? alarmId.slice(7) : alarmId;
+        const isWakeUpCheckShortcut = Boolean(alarmId?.startsWith('wakeup_check_'));
+        const baseId = alarmId?.startsWith('snooze_')
+          ? alarmId.slice(7)
+          : isWakeUpCheckShortcut
+          ? alarmId!.slice(13)
+          : alarmId;
         void applyPendingNativeAlarmEvents.current();
         if (action === 'ring') {
           setShowSplash(false);
@@ -835,6 +850,9 @@ export default function App() {
           focusAmbientEngine.stop();
           sleepAudioEngine.stop();
           void stopNativeActiveAlarm();
+          if (isWakeUpCheckShortcut && baseId) {
+            setWakeUpCheckPending((curr) => (curr?.alarm.id === baseId ? null : curr));
+          }
           if (baseId === 'nap_timer') {
             setActiveNapEndsAtMs(null);
             setIsPreviewRing(false);
@@ -853,9 +871,12 @@ export default function App() {
           void clearNativePendingMission();
           setIsPreviewRing(false);
           setRingingAlarm(null);
+          if (isWakeUpCheckShortcut && baseId) {
+            setWakeUpCheckPending((curr) => (curr?.alarm.id === baseId ? null : curr));
+          }
           if (baseId === 'nap_timer') {
             setActiveNapEndsAtMs(null);
-          } else if (baseId !== 'test_lockscreen') {
+          } else if (baseId !== 'test_lockscreen' && !isWakeUpCheckShortcut) {
             const matched = baseId
               ? alarmsRef.current.find((a) => a.id === baseId)
               : undefined;
@@ -873,6 +894,9 @@ export default function App() {
           void stopNativeActiveAlarm();
           setIsPreviewRing(false);
           setRingingAlarm(null);
+          if (isWakeUpCheckShortcut && baseId) {
+            setWakeUpCheckPending((curr) => (curr?.alarm.id === baseId ? null : curr));
+          }
         }
       } else if (tab === 'notes') {
         if (!navStateRef.current.ringingAlarm) {
@@ -920,9 +944,10 @@ export default function App() {
       snoozedAlarms,
       db.preferences.notificationsEnabled,
       activeNapEndsAtMs,
-      snoozeUsedByAlarmId
+      snoozeUsedByAlarmId,
+      wakeUpCheckPending
     );
-  }, [db.alarms, snoozedAlarms, activeNapEndsAtMs, db.preferences.notificationsEnabled, snoozeUsedByAlarmId, nativeSyncTick]);
+  }, [db.alarms, snoozedAlarms, activeNapEndsAtMs, db.preferences.notificationsEnabled, snoozeUsedByAlarmId, wakeUpCheckPending, nativeSyncTick]);
 
   // Keep native Android Focus Lock completion / break-end notification synced for background / screen-off delivery
   useEffect(() => {
@@ -993,23 +1018,34 @@ export default function App() {
   blockerRemainingSecRef.current = activeFocus?.remainingSeconds ?? 0;
   blockerEndsAtMsRef.current = activeFocus?.endsAtMs ?? null;
 
-  // Sync native Android Flexible Mode App Blocker with active Focus timer lifecycle
+  // Sync native Android App Blocker + optional Anti-Bypass Guard with active Focus timer lifecycle
   const blockerEnabledPref = Boolean(db.preferences.focusAppBlockerEnabled);
+  const antiBypassPref = Boolean(db.preferences.focusAntiBypassGuard);
   const blockedPackagesKey = (db.preferences.focusBlockedAppPackages || []).join(',');
   useEffect(() => {
-    const blockedPackages = blockedPackagesKey
+    const userPackages = blockedPackagesKey
       ? blockedPackagesKey.split(',').filter(Boolean)
       : [];
-    const blockerActive = Boolean(
+    const sessionRunningUnpaused = Boolean(
       activeFocus &&
-        activeFocus.mode === 'Normal' &&
         activeFocus.isRunning &&
         !activeFocus.isPaused &&
         !activeFocus.autoPausedAway &&
-        !activeFocus.emergencyBreak?.active &&
-        blockerEnabledPref &&
-        blockedPackages.length > 0
+        !activeFocus.emergencyBreak?.active
     );
+    const includeUserApps =
+      sessionRunningUnpaused &&
+      activeFocus?.mode === 'Normal' &&
+      blockerEnabledPref &&
+      userPackages.length > 0;
+    const includeAntiBypass = sessionRunningUnpaused && antiBypassPref;
+    const effectivePackages = Array.from(
+      new Set([
+        ...(includeUserApps ? userPackages : []),
+        ...(includeAntiBypass ? ANTI_BYPASS_PACKAGES : []),
+      ])
+    );
+    const blockerActive = effectivePackages.length > 0;
 
     const pushBlockerState = () => {
       const endsAtMs = blockerActive
@@ -1019,17 +1055,17 @@ export default function App() {
         : 0;
       if (blockerActive) {
         void syncNativeAppBlockerState({
-          enabled: blockerEnabledPref,
+          enabled: true,
           active: true,
           endsAtMs,
-          blockedPackages,
+          blockedPackages: effectivePackages,
         });
       } else {
         void syncNativeAppBlockerState({
-          enabled: blockerEnabledPref,
+          enabled: blockerEnabledPref || antiBypassPref,
           active: false,
           endsAtMs: 0,
-          blockedPackages,
+          blockedPackages: userPackages,
         });
       }
     };
@@ -1054,6 +1090,7 @@ export default function App() {
     activeFocus?.emergencyBreak?.active,
     activeFocus?.endsAtMs,
     blockerEnabledPref,
+    antiBypassPref,
     blockedPackagesKey,
   ]);
 
@@ -1216,7 +1253,7 @@ export default function App() {
         if (
           nextState.mode === 'Strict' ||
           nextState.mode === 'DedicatedKiosk' ||
-          db.preferences.focusFullscreenPreferred
+          db.preferences.focusFullscreenPreferred !== false
         ) {
           try {
             document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1402,7 +1439,7 @@ export default function App() {
         due.mode === 'Strict' ||
         due.mode === 'DedicatedKiosk' ||
         due.autoFullscreen ||
-        db.preferences.focusFullscreenPreferred
+        db.preferences.focusFullscreenPreferred !== false
       ) {
         try {
           document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1609,15 +1646,17 @@ export default function App() {
       }
 
       // 0b. Check Wake-Up Check expiration (re-rings alarm if user fell back asleep)
-      if (wakeUpCheckPending && wakeUpCheckPending.expiresAtMs <= nowMs) {
+      if (wakeUpCheckPending && wakeUpCheckPending.expiresAtMs <= nativeGraceThresholdMs) {
         const reRingAlarm = wakeUpCheckPending.alarm;
         setWakeUpCheckPending(null);
-        sleepAudioEngine.stop();
-        setIsPreviewRing(false);
-        setRingingAlarm(reRingAlarm);
-        setActiveSection('alarm');
-        dispatchWakeNotification(reRingAlarm);
-        return;
+        if (!nativeHandlesScheduledAlarms) {
+          sleepAudioEngine.stop();
+          setIsPreviewRing(false);
+          setRingingAlarm(reRingAlarm);
+          setActiveSection('alarm');
+          dispatchWakeNotification(reRingAlarm);
+          return;
+        }
       }
 
       // 1. Check due snoozed alarms first
@@ -1780,7 +1819,7 @@ export default function App() {
     const newSession: FocusSession = {
       id: `fs_${nowMs}`,
       subjectId: currFocus.subjectId,
-      studyTarget: `${subjectName} — ${currFocus.studyTarget}`,
+      studyTarget: currFocus.studyTarget,
       mode: currFocus.mode,
       plannedMinutes: currFocus.plannedMinutes,
       actualMinutes,
@@ -2482,8 +2521,9 @@ export default function App() {
                 Focus Active
               </div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7]">
-                {String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:
-                {String(activeFocus.remainingSeconds % 60).padStart(2, '0')}
+                {activeFocus.remainingSeconds >= 3600
+                  ? `${String(Math.floor(activeFocus.remainingSeconds / 3600)).padStart(2, '0')}:${String(Math.floor((activeFocus.remainingSeconds % 3600) / 60)).padStart(2, '0')}:${String(activeFocus.remainingSeconds % 60).padStart(2, '0')}`
+                  : `${String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:${String(activeFocus.remainingSeconds % 60).padStart(2, '0')}`}
               </div>
               <div className="text-[11px] text-[#929B9B] truncate">
                 {activeFocusSubjectName}
@@ -3809,8 +3849,9 @@ export default function App() {
                   </div>
                 </div>
                 <span className="text-lg font-bold font-mono tabular-nums text-[#F5F7F7]">
-                  {String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:
-                  {String(activeFocus.remainingSeconds % 60).padStart(2, '0')}
+                  {activeFocus.remainingSeconds >= 3600
+                    ? `${String(Math.floor(activeFocus.remainingSeconds / 3600)).padStart(2, '0')}:${String(Math.floor((activeFocus.remainingSeconds % 3600) / 60)).padStart(2, '0')}:${String(activeFocus.remainingSeconds % 60).padStart(2, '0')}`
+                    : `${String(Math.floor(activeFocus.remainingSeconds / 60)).padStart(2, '0')}:${String(activeFocus.remainingSeconds % 60).padStart(2, '0')}`}
                 </span>
               </button>
             )}
@@ -4288,7 +4329,36 @@ export default function App() {
       )}
 
       {showFirstTimeGuide && !isStrictFocusActive && (
-        <FirstTimeGuideModal onClose={() => setShowFirstTimeGuide(false)} />
+        <FirstTimeGuideModal
+          profile={db.profile}
+          currentPresetModules={db.preferences.enabledNavSections}
+          onApplySetup={(patch) => {
+            setDb((prev) => ({
+              ...prev,
+              profile: {
+                ...prev.profile,
+                ...(patch.fullName !== undefined ? { fullName: patch.fullName } : {}),
+                ...(patch.examGoal !== undefined ? { examGoal: patch.examGoal } : {}),
+                ...(patch.dailyStudyTargetMinutes !== undefined
+                  ? { dailyStudyTargetMinutes: patch.dailyStudyTargetMinutes }
+                  : {}),
+                ...(patch.preferredWakeTime !== undefined
+                  ? { preferredWakeTime: patch.preferredWakeTime }
+                  : {}),
+              },
+              preferences: {
+                ...prev.preferences,
+                ...(patch.dailyStudyTargetMinutes !== undefined
+                  ? { dailyStudyGoalHours: Math.round(patch.dailyStudyTargetMinutes / 60) }
+                  : {}),
+                ...(patch.enabledNavSections
+                  ? { enabledNavSections: patch.enabledNavSections }
+                  : {}),
+              },
+            }));
+          }}
+          onClose={() => setShowFirstTimeGuide(false)}
+        />
       )}
 
       {showSplash && !isStrictFocusActive && (

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ProBadge } from '../../components/ProBadge';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   FileText,
@@ -2867,12 +2868,15 @@ export const PdfLibraryView: React.FC<PdfLibraryViewProps> = ({
       {/* Clean Aligned Library Header */}
       <div className="space-y-3 border-b border-white/[0.08] pb-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-            {libraryTab === 'flashcards'
-              ? 'Flashcards'
-              : libraryTab === 'notes'
-              ? 'Notes'
-              : 'Library'}
+          <h1 className="text-2xl font-semibold text-[#F5F7F7] flex items-center gap-2 min-w-0">
+            <span>
+              {libraryTab === 'flashcards'
+                ? 'Flashcards'
+                : libraryTab === 'notes'
+                ? 'Notes'
+                : 'Library'}
+            </span>
+            {(libraryTab === 'flashcards' || libraryTab === 'notes') && <ProBadge />}
           </h1>
 
           {libraryTab === 'pdfs' && (

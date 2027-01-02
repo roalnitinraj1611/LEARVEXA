@@ -38,6 +38,7 @@ import {
 } from '../../core/types';
 import { formatMinutesAsHours } from '../../core/storage';
 import { SetupModal } from '../../components/SetupModal';
+import { ProBadge } from '../../components/ProBadge';
 import {
   computeWindowDurationMinutes,
   focusCompletionRingEngine,
@@ -258,6 +259,10 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     db.preferences.focusAmbientSound ?? 'none';
   const ambientVolume = db.preferences.focusAmbientVolume ?? 45;
   const [localSetupVolume, setLocalSetupVolume] = useState(ambientVolume);
+  const localSetupVolumeRef = useRef(ambientVolume);
+  localSetupVolumeRef.current = localSetupVolume;
+  const onUpdateCompletionAlertPrefsRef = useRef(onUpdateCompletionAlertPrefs);
+  onUpdateCompletionAlertPrefsRef.current = onUpdateCompletionAlertPrefs;
   const selectedCompletionToneId: FocusCompletionToneId =
     db.preferences.focusCompletionToneId ?? 'classic_chime';
 
@@ -269,6 +274,10 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
     return () => {
       if (setupVolumeTimerRef.current !== null) {
         window.clearTimeout(setupVolumeTimerRef.current);
+        setupVolumeTimerRef.current = null;
+        onUpdateCompletionAlertPrefsRef.current({
+          focusAmbientVolume: localSetupVolumeRef.current,
+        });
       }
     };
   }, []);
@@ -596,7 +605,7 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
       });
     }
 
-    if (mode !== 'Normal' || db.preferences.focusFullscreenPreferred) {
+    if (mode !== 'Normal' || db.preferences.focusFullscreenPreferred !== false) {
       try {
         document.documentElement.requestFullscreen?.().catch(() => {});
       } catch {
@@ -820,8 +829,9 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xl font-bold font-mono tabular-nums text-[#F5F7F7]">
-              {String(Math.floor(activeSession.remainingSeconds / 60)).padStart(2, '0')}:
-              {String(activeSession.remainingSeconds % 60).padStart(2, '0')}
+              {activeSession.remainingSeconds >= 3600
+                ? `${String(Math.floor(activeSession.remainingSeconds / 3600)).padStart(2, '0')}:${String(Math.floor((activeSession.remainingSeconds % 3600) / 60)).padStart(2, '0')}:${String(activeSession.remainingSeconds % 60).padStart(2, '0')}`
+                : `${String(Math.floor(activeSession.remainingSeconds / 60)).padStart(2, '0')}:${String(activeSession.remainingSeconds % 60).padStart(2, '0')}`}
             </span>
             <button
               type="button"
@@ -1264,20 +1274,29 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                       setActiveProtocolId(null);
                       setMode(m.id);
                     }}
-                    className={`rounded-xl p-3 text-left border transition-colors ${
+                    className={`rounded-xl p-2.5 sm:p-3 text-left border transition-colors flex flex-col justify-between gap-1 ${
                       mode === m.id
                         ? 'bg-[#00D68F]/12 border-[#00D68F]'
                         : 'bg-[#0D1012] border-white/[0.08] hover:border-white/[0.16]'
                     }`}
                   >
-                    <div className="text-xs sm:text-sm font-semibold text-[#F5F7F7] flex items-center gap-1.5">
-                      {m.id !== 'Normal' && (
-                        <Lock className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                    <div className="flex items-center justify-between gap-1 min-h-[16px]">
+                      {m.id !== 'Normal' ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5 text-[#00D68F] shrink-0" />
+                          <ProBadge />
+                        </>
+                      ) : (
+                        <span aria-hidden="true" />
                       )}
-                      <span className="truncate">{m.title}</span>
                     </div>
-                    <div className="mt-0.5 text-[10px] sm:text-[11px] text-[#929B9B] leading-snug">
-                      {m.desc}
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-[#F5F7F7] leading-tight">
+                        {m.title}
+                      </div>
+                      <div className="mt-0.5 text-[10px] sm:text-[11px] text-[#929B9B] leading-snug">
+                        {m.desc}
+                      </div>
                     </div>
                   </button>
                 ))}
@@ -1463,13 +1482,17 @@ export const FocusLockView: React.FC<FocusLockViewProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setActiveProtocolId(null);
-                                  if (sound.id === 'none') {
+                                  if (sound.id === 'none' || previewingAmbientId !== sound.id) {
                                     if (ambientPreviewTimerRef.current !== null) {
                                       window.clearTimeout(ambientPreviewTimerRef.current);
                                       ambientPreviewTimerRef.current = null;
                                     }
-                                    focusAmbientEngine.stop();
-                                    setPreviewingAmbientId(null);
+                                    if (previewingAmbientId !== null) {
+                                      focusAmbientEngine.stop();
+                                      setPreviewingAmbientId(null);
+                                    } else if (sound.id === 'none') {
+                                      focusAmbientEngine.stop();
+                                    }
                                   }
                                   onUpdateCompletionAlertPrefs({
                                     focusAmbientSound: sound.id,

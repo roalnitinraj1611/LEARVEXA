@@ -54,6 +54,7 @@ import {
   getEnabledHealthModules,
   toggleHealthModule,
 } from '../../core/moduleControls';
+import { ProBadge } from '../../components/ProBadge';
 
 interface HealthHubViewProps {
   db: AppDatabaseState;
@@ -96,6 +97,7 @@ interface HealthDirectoryItem {
   group: 'Core' | 'Movement & Mind' | 'Daily Care' | 'Insights & Controls';
   description: string;
   icon: React.FC<{ className?: string }>;
+  isPro?: boolean;
 }
 
 const HEALTH_DIRECTORY: HealthDirectoryItem[] = [
@@ -112,6 +114,7 @@ const HEALTH_DIRECTORY: HealthDirectoryItem[] = [
     group: 'Movement & Mind',
     description: 'Outdoor runs & walks with live GPS distance & pace',
     icon: Footprints,
+    isPro: true,
   },
   {
     id: 'yoga',
@@ -119,6 +122,7 @@ const HEALTH_DIRECTORY: HealthDirectoryItem[] = [
     group: 'Movement & Mind',
     description: 'Morning stretch, desk breaks & mobility poses',
     icon: Activity,
+    isPro: true,
   },
   {
     id: 'breathing',
@@ -133,6 +137,7 @@ const HEALTH_DIRECTORY: HealthDirectoryItem[] = [
     group: 'Daily Care',
     description: '20-20-20 eye care, break timer & study posture guide',
     icon: Eye,
+    isPro: true,
   },
   {
     id: 'recovery',
@@ -319,8 +324,14 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
               <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7F7]">
                 Rest &amp; Exercise
               </h1>
-              <p className="text-xs text-cyan-400 font-medium mt-0.5">
-                {activeItem.label}
+              <p className="text-xs text-cyan-400 font-medium mt-0.5 flex items-center gap-1.5">
+                <span>{activeItem.label}</span>
+                {(activeItem.isPro ||
+                  activeSubSection === 'analytics' ||
+                  activeSubSection === 'calendar' ||
+                  activeSubSection === 'achievements' ||
+                  activeSubSection === 'nutrition' ||
+                  activeSubSection === 'gps') && <ProBadge />}
               </p>
             </div>
           </div>
@@ -468,9 +479,10 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold truncate inline-flex items-center gap-1.5">
+                      <span className="text-xs font-semibold truncate inline-flex items-center gap-1.5 min-w-0">
                         <Icon className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
-                        {item.label}
+                        <span className="truncate">{item.label}</span>
+                        {item.isPro && <ProBadge />}
                       </span>
                       {isLocked && (
                         <span className="text-[10px] text-[#929B9B] shrink-0">
@@ -531,8 +543,9 @@ export const HealthHubView: React.FC<HealthHubViewProps> = ({
                       {String(idx + 1).padStart(2, '0')} · {item.group}
                     </span>
                   </div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {item.label}
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                    <span>{item.label}</span>
+                    {item.isPro && <ProBadge />}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     {item.description}

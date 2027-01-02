@@ -1059,6 +1059,11 @@ export interface AppDatabaseState {
     focusAppBlockerEnabled?: boolean;
     focusBlockedAppPackages?: string[];
     focusBlockedAppLabels?: Record<string, string>;
+    focusHardPinEnabled?: boolean;
+    focusHardPinHash?: string;
+    focusExitChallengeMode?: 'phrase' | 'math' | 'qr';
+    focusExitQrPayload?: string;
+    focusAntiBypassGuard?: boolean;
     keepScreenOnDuringFocus?: boolean;
     biometricLockEnabled?: boolean;
     dashboardCardOrder?: DashboardCardId[];

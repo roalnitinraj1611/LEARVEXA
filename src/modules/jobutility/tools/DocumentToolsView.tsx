@@ -742,6 +742,7 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                       disabled={busy || imageFiles.length === 0}
                       onClick={async () => {
                         setBusy(true);
+                        setErrorMsg('');
                         try {
                           const bytes = await exportA4SheetOutput(
                             imageFiles.map((f) => f.file),
@@ -750,6 +751,10 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                           );
                           triggerDownloadBytes(bytes, 'A4_Photo_Sheet.pdf', 'application/pdf');
                           setStatusMsg('Exported print-ready A4 PDF.');
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : 'Failed to export A4 PDF.'
+                          );
                         } finally {
                           setBusy(false);
                         }
@@ -830,6 +835,7 @@ export const DocumentToolsView: React.FC<DocumentToolsViewProps> = ({
                     disabled={busy || imageFiles.length === 0}
                     onClick={async () => {
                       setBusy(true);
+                      setErrorMsg('');
                       try {
                         const bytes = await imagesToMultiPagePdf(
                           imageFiles.map((f) => f.file),

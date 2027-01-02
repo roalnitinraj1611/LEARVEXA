@@ -15,6 +15,7 @@ import {
   SleepSoundId,
   sleepAudioEngine,
 } from '../../core/sleepAudioEngine';
+import { ProBadge } from '../../components/ProBadge';
 
 interface SleepNapPanelProps {
   onQuickCreateAlarm: (timeHHMM: string, label: string) => void;
@@ -39,9 +40,15 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
   const [activeSound, setActiveSound] = useState<SleepSoundId | null>(() =>
     sleepAudioEngine.getActiveSound()
   );
-  const [soundVolume, setSoundVolume] = useState(55);
-  const [soundTimerMins, setSoundTimerMins] = useState<number>(30);
-  const [soundEndsAtMs, setSoundEndsAtMs] = useState<number | null>(null);
+  const [soundVolume, setSoundVolume] = useState<number>(() =>
+    Math.round(sleepAudioEngine.getVolume() * 100)
+  );
+  const [soundTimerMins, setSoundTimerMins] = useState<number>(() =>
+    sleepAudioEngine.getAutoStopMinutes()
+  );
+  const [soundEndsAtMs, setSoundEndsAtMs] = useState<number | null>(() =>
+    sleepAudioEngine.getAutoStopEndsAtMs()
+  );
 
   useEffect(() => {
     const hasFastTimer = Boolean(activeNapEndsAtMs || soundEndsAtMs);
@@ -53,23 +60,22 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
     return () => window.clearInterval(t);
   }, [activeNapEndsAtMs, soundEndsAtMs]);
 
-  // Keep UI in sync if an alarm interrupts ambient sleep sound globally
+  // Keep UI in sync with global sleep sound engine stop and auto-stop timer events
   useEffect(() => {
-    return sleepAudioEngine.subscribeStop(() => {
+    const unsubStop = sleepAudioEngine.subscribeStop(() => {
       setActiveSound(null);
       setSoundEndsAtMs(null);
     });
+    const unsubTimer = sleepAudioEngine.subscribeAutoStop((endsAt) => {
+      setSoundEndsAtMs(endsAt);
+    });
+    setActiveSound(sleepAudioEngine.getActiveSound());
+    setSoundEndsAtMs(sleepAudioEngine.getAutoStopEndsAtMs());
+    return () => {
+      unsubStop();
+      unsubTimer();
+    };
   }, []);
-
-  // Auto fade-out ambient sleep sound when timer hits 0
-  useEffect(() => {
-    if (!soundEndsAtMs || !activeSound) return;
-    if (nowMs >= soundEndsAtMs) {
-      sleepAudioEngine.fadeOutAndStop(2200);
-      setActiveSound(null);
-      setSoundEndsAtMs(null);
-    }
-  }, [nowMs, soundEndsAtMs, activeSound]);
 
   const cycleOptions = useMemo(
     () => computeSleepCycleOptions(cycleMode, targetWakeHHMM),
@@ -90,6 +96,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
 
   const handleToggleSound = (id: SleepSoundId) => {
     if (activeSound === id) {
+      sleepAudioEngine.cancelAutoStopTimer();
       sleepAudioEngine.fadeOutAndStop(600);
       setActiveSound(null);
       setSoundEndsAtMs(null);
@@ -97,7 +104,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
     }
     sleepAudioEngine.start(id, soundVolume / 100);
     setActiveSound(id);
-    setSoundEndsAtMs(soundTimerMins > 0 ? Date.now() + soundTimerMins * 60_000 : null);
+    sleepAudioEngine.setAutoStopTimer(soundTimerMins);
   };
 
   return (
@@ -248,6 +255,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
           <div className="flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-[#00D68F]" />
             <h2 className="text-sm font-semibold text-[#F5F7F7]">Sleep Sounds</h2>
+            <ProBadge />
           </div>
           {activeSound && soundEndsAtMs && (
             <span className="text-xs font-mono tabular-nums text-[#00D68F]">
@@ -311,7 +319,7 @@ export const SleepNapPanel: React.FC<SleepNapPanelProps> = ({
                   onClick={() => {
                     setSoundTimerMins(m);
                     if (activeSound) {
-                      setSoundEndsAtMs(m > 0 ? Date.now() + m * 60_000 : null);
+                      sleepAudioEngine.setAutoStopTimer(m);
                     }
                   }}
                   className={`flex-1 min-h-[42px] sm:min-h-[34px] rounded-lg text-xs sm:text-[11px] font-semibold font-mono border active:scale-95 transition-transform ${

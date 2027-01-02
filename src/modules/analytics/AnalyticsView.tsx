@@ -21,6 +21,7 @@ import { ExamFormModal } from '../exam/ExamFormModal';
 import { ExamDetailsModal } from '../exam/ExamDetailsModal';
 import { MockTestOmrPanel } from './MockTestOmrPanel';
 import { saveOrShareBlob } from '../../core/nativeAndroid';
+import { ProBadge } from '../../components/ProBadge';
 
 interface AnalyticsViewProps {
   db: AppDatabaseState;
@@ -169,12 +170,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   return (
     <div className="space-y-6 pb-8">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-        <h1 className="text-2xl font-semibold text-[#F5F7F7]">
-          {mode === 'exam'
-            ? 'Exams'
-            : mode === 'mock-test'
-            ? 'Mock Tests'
-            : 'Analytics'}
+        <h1 className="text-2xl font-semibold text-[#F5F7F7] flex items-center gap-2 min-w-0">
+          <span>
+            {mode === 'exam'
+              ? 'Exams'
+              : mode === 'mock-test'
+              ? 'Mock Tests'
+              : 'Analytics'}
+          </span>
+          {mode === 'discipline' && <ProBadge />}
         </h1>
 
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto max-w-full">

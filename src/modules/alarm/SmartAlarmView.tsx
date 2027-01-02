@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ProBadge } from '../../components/ProBadge';
 import QRCode from 'qrcode';
 import jsQR from 'jsqr';
 import {
@@ -546,13 +547,17 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     if (ringingAlarm) {
       stopSetupCamera();
       sleepAudioEngine.stop();
+      const hasToggleMission =
+        Boolean(ringingAlarm.challengesEnabled) &&
+        Boolean(
+          ringingAlarm.enableMathChallenge ||
+            ringingAlarm.enableMemoryChallenge ||
+            ringingAlarm.enableTypingChallenge ||
+            ringingAlarm.enableShakeChallenge ||
+            ringingAlarm.enableStepChallenge
+        );
       const isQrOnlyDismiss =
-        resolveAlarmDismissMethod(ringingAlarm) === 'qr' &&
-        !ringingAlarm.enableMathChallenge &&
-        !ringingAlarm.enableMemoryChallenge &&
-        !ringingAlarm.enableTypingChallenge &&
-        !ringingAlarm.enableShakeChallenge &&
-        !ringingAlarm.enableStepChallenge;
+        resolveAlarmDismissMethod(ringingAlarm) === 'qr' && !hasToggleMission;
 
       const phrasePool = TYPING_MISSION_PHRASES[ringingAlarm.difficulty] || TYPING_MISSION_PHRASES.Medium;
       setTypingPhrase(phrasePool[Math.floor(Math.random() * phrasePool.length)]);
@@ -1545,7 +1550,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     }
   };
 
-  const startMemoryRound = (round: number, difficulty: ChallengeDifficulty) => {
+  const startMemoryRound = (
+    round: number,
+    difficulty: ChallengeDifficulty,
+    errorMsg?: string
+  ) => {
     if (memoryHideTimerRef.current !== null) {
       clearTimeout(memoryHideTimerRef.current);
       memoryHideTimerRef.current = null;
@@ -1559,7 +1568,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
     setMemorySeq(seq);
     setMemoryVisible(true);
     setMemoryInput('');
-    setMemoryError('');
+    setMemoryError(errorMsg ?? '');
     memoryHideTimerRef.current = window.setTimeout(() => {
       setMemoryVisible(false);
       memoryHideTimerRef.current = null;
@@ -1600,8 +1609,11 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
         advanceAfterStep('memory');
       }
     } else {
-      setMemoryError('Sequence mismatch. Watch carefully and try again.');
-      startMemoryRound(memoryRound, ringingAlarm.difficulty);
+      startMemoryRound(
+        memoryRound,
+        ringingAlarm.difficulty,
+        'Sequence mismatch. Watch carefully and try again.'
+      );
     }
   };
 
@@ -2355,6 +2367,9 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
 
               {memoryVisible ? (
                 <div className="py-6 text-center space-y-2">
+                  {memoryError && (
+                    <p className="text-xs text-red-400 text-center pb-1">{memoryError}</p>
+                  )}
                   <p className="text-xs text-[#929B9B]">Memorize this sequence before it hides:</p>
                   <div className="text-4xl font-bold font-mono tracking-[0.25em] text-[#00D68F]">
                     {memorySeq}
@@ -2406,6 +2421,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   ) : (
                     <input
                       type="text"
+                      inputMode="numeric"
                       autoFocus
                       value={memoryInput}
                       onChange={(e) => setMemoryInput(e.target.value)}
@@ -2940,7 +2956,7 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
               shakeTargetCount: defaults.defaultShakeTargetCount,
               shakeSensitivity: defaults.defaultShakeSensitivity,
               stepTargetCount: defaults.defaultStepTargetCount,
-              soundId: 'dawn_birdsong_chime',
+              soundId: defaults.defaultSoundId || 'dawn_birdsong_chime',
               vibration: true,
               vibrationMode: defaults.defaultVibrationMode,
               alertMode: 'sound_vibration',
@@ -3599,7 +3615,10 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             }
                             className="accent-[#DCEAE7]"
                           />
-                          <span>Memory Sequence</span>
+                          <span className="inline-flex items-center gap-1.5 flex-wrap">
+                            <span>Memory Sequence</span>
+                            <ProBadge />
+                          </span>
                         </label>
                         <label className="rounded-xl bg-[#121719] border border-white/[0.08] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-[#F5F7F7] cursor-pointer hover:border-white/[0.18] transition-colors">
                           <input
@@ -3700,7 +3719,10 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                             }}
                             className="accent-[#DCEAE7]"
                           />
-                          <span>QR Code Scan</span>
+                          <span className="inline-flex items-center gap-1.5 flex-wrap">
+                            <span>QR Code Scan</span>
+                            <ProBadge />
+                          </span>
                         </label>
                       </div>
 
@@ -4312,11 +4334,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setEditingAlarm({
-                            ...editingAlarm,
-                            soundId: tone.id,
-                            alertMode: 'sound_vibration',
-                          });
                           void handleTogglePreviewTone(tone.id);
                         }}
                         className="min-h-[36px] min-w-[36px] rounded-lg bg-[#0D1012] border border-white/[0.08] flex items-center justify-center shrink-0 text-[#00D68F]"
@@ -4453,7 +4470,6 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        void handleSelectCustomRingtone(item);
                                         void handleTogglePreviewTone('custom_audio', {
                                           customRingtoneId: item.id,
                                         });
@@ -4824,7 +4840,10 @@ export const SmartAlarmView: React.FC<SmartAlarmViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#F5F7F7]">Wake-Up Check</span>
+                    <span className="text-[#F5F7F7] inline-flex items-center gap-1.5">
+                      <span>Wake-Up Check</span>
+                      <ProBadge />
+                    </span>
                     <div className="flex gap-1.5">
                       {([0, 2, 5] as const).map((m) => (
                         <button
